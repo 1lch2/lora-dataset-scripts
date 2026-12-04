@@ -66,7 +66,8 @@ const COSTUME_FILTER_LABELS = {
   alternate: '识别为换装',
   pending: '待补标',
   consistent: '已标注换装',
-  absent: '与标准服装一致',
+  absent: '可见部分一致',
+  minor: '局部差异',
   unobservable: '不可观察',
   ...RETRY_STATUS_LABELS,
 };
@@ -104,6 +105,13 @@ function getReferenceTags(sample: TagImage | undefined) {
 
 function getFindingTags(finding: TagAuditFinding) {
   return finding.tags ?? (finding.tag ? [finding.tag] : []);
+}
+
+function getAdditionRowTitle(row: AuditRow, costumeMode: boolean, featureTags?: string[]) {
+  if (row.status === 'minor') return COSTUME_STATUS_LABELS.minor;
+  const tags = row.finding ? getFindingTags(row.finding) : costumeMode ? [COSTUME_TAG] : featureTags;
+  const labels = costumeMode ? COSTUME_STATUS_LABELS : FEATURE_STATUS_LABELS;
+  return `${tags?.join(' + ')} · ${labels[row.status]}`;
 }
 
 function isRetryStatus(status: AuditFilter): status is AuditRetryStatus {
@@ -584,6 +592,7 @@ export function TagAuditPage() {
     row.finding?.status === 'pending' ? [row.finding.id] : [],
   );
   const pending = rows.filter((row) => row.status === 'pending').length;
+  const minor = rows.filter((row) => row.status === 'minor').length;
   const uncertain = rows.filter((row) => row.status === 'uncertain');
   const failed = rows.filter((row) => row.status === 'failed');
   const eligible = v.tags.allTargets.length;
@@ -611,6 +620,11 @@ export function TagAuditPage() {
     mutationFn: (data: AuditEditRequest) => updateReview(data, v.session.token),
     onMutate: () => v.setDatasetSwitching(true),
     onSuccess: async ({ result }, data) => {
+      if (data.action === 'save_costume_description_model') {
+        v.showToast('已保存标准服装描述模型设置。', 'success');
+        await refresh();
+        return;
+      }
       setSelected(new Set());
       const retry = data.retryStatus;
       const startCostume = data.action === 'start_costume_audit';
@@ -648,8 +662,12 @@ export function TagAuditPage() {
     },
     onError: (error: Error, data) => {
       const outdated =
-        ['retry_audit_samples', 'start_costume_audit', 'clear_audit_results'].includes(data.action) &&
-        error.message === '未知操作';
+        [
+          'retry_audit_samples',
+          'start_costume_audit',
+          'clear_audit_results',
+          'save_costume_description_model',
+        ].includes(data.action) && error.message === '未知操作';
       v.showToast(outdated ? '请重启 WebUI，使后端加载当前版本。' : error.message, 'error');
     },
     onSettled: () => v.setDatasetSwitching(false),
@@ -914,8 +932,8 @@ export function TagAuditPage() {
         ) : null}
         {costumeMode && costumeRun ? (
           <p>
-            已检查 {rows.length} / {Math.max(0, costumeRun.total - 1)} 份 · 待补标 {pending} 份 · 失败{' '}
-            {failed.length} 份
+            已检查 {rows.length} / {Math.max(0, costumeRun.total - 1)} 份 · 待补标 {pending} 份 · 局部差异{' '}
+            {minor} 份 · 失败 {failed.length} 份
           </p>
         ) : null}
         {costumeMode && costumeRun && !costumeRun.reference.description ? (
@@ -1000,7 +1018,7 @@ export function TagAuditPage() {
                   <span>{row.name}</span>
                   <strong>
                     {!anomalyMode
-                      ? `${finding ? getFindingTags(finding).join(' + ') : costumeMode ? COSTUME_TAG : latest?.feature.tags.join(' + ')} · ${(costumeMode ? COSTUME_STATUS_LABELS : FEATURE_STATUS_LABELS)[row.status]}`
+                      ? getAdditionRowTitle(row, costumeMode, latest?.feature.tags)
                       : finding
                         ? `${CATEGORY_LABELS[finding.category]} · ${finding.tag}`
                         : sampleStatus && RETRY_STATUS_LABELS[sampleStatus]}
@@ -1376,10 +1394,18 @@ export function TagAuditPage() {
           {item === 'settings' ? (
             <AuditSettings
               options={options}
+              costumeDescriptionModel={audit?.costumeDescriptionModel}
               forbidden={forbidden}
               disabled={disabled}
               unloadingForge={unloadForgeMutation.isPending}
               onOptionsChange={setOptions}
+              onSaveCostumeDescriptionModel={(modelOptions) =>
+                mutation.mutate({
+                  action: 'save_costume_description_model',
+                  runDir: v.state!.config.run_dir,
+                  modelOptions,
+                })
+              }
               onForbiddenChange={setForbidden}
               onUnloadForge={() => unloadForgeMutation.mutate()}
             />

@@ -41,7 +41,8 @@ def validate_costume_observation(value):
     regions = value.get('regions') if isinstance(value, dict) else None
     if not isinstance(regions, list) or len(regions) > len(COSTUME_REGIONS):
         raise ValueError('模型未返回有效的逐部位服装比较')
-    seen, matching, ambiguous, differences = set(), [], [], []
+    seen = set()
+    matching, minor, ambiguous, differences = [], [], [], []
     validated = []
     for item in regions:
         if not isinstance(item, dict):
@@ -70,14 +71,18 @@ def validate_costume_observation(value):
             differences.append(evidence)
         elif comparison == 'same':
             matching.append(evidence)
+        elif comparison == 'minor':
+            minor.append(evidence)
         else:
             ambiguous.append(evidence)
     if differences:
         return {'state': 'present', 'reason': ''.join(differences), 'regions': validated}
     if ambiguous:
         return {'state': 'uncertain', 'reason': '可见差异不足以确认换装。' + ''.join(ambiguous), 'regions': validated}
+    if minor:
+        return {'state': 'minor', 'reason': ''.join(minor), 'regions': validated}
     if matching:
-        return {'state': 'absent', 'reason': '可对照的服装结构一致。' + ''.join(matching), 'regions': validated}
+        return {'state': 'absent', 'reason': '可见部分一致。' + ''.join(matching), 'regions': validated}
     return {'state': 'unobservable', 'reason': '两张图缺少共同清楚可见的服装部位。', 'regions': validated}
 
 

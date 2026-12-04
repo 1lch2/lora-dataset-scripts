@@ -469,25 +469,35 @@ class TagAuditTests(unittest.TestCase):
             'same': ('blue', 'same', 'blue hair'),
             'hidden': ('black', 'different_construction', 'blue hair'),
             'motion': ('purple', 'minor', 'blue hair'),
+            'motion_with_same': ('yellow', 'minor', 'blue hair'),
+            'motion_uncertain': ('gray', 'minor', 'blue hair'),
             'failed': ('orange', 'invalid', 'blue hair'),
         }
+        additional_comparisons = {'change': 'uncertain', 'motion_with_same': 'same', 'motion_uncertain': 'uncertain'}
+        additional_by_color = {}
         states = {(255, 255, 255): 'same'}
         for name, (color, state, caption) in cases.items():
             image = Image.new('RGB', (100, 100), color)
             image.save(folder / f'{name}.png')
-            states[image.getpixel((0, 0))] = state
+            pixel = image.getpixel((0, 0))
+            states[pixel] = state
+            if name in additional_comparisons:
+                additional_by_color[pixel] = additional_comparisons[name]
             (folder / f'{name}.txt').write_text(caption + '\n', encoding='utf-8')
         selection = self.add_reference_sample()
         work = {Path(s['relative']).stem: self.run.tag_file(s['candidates'][0]['tag'])
                 for s in self.run.data['sources'].values()}
         original = {path: path.read_bytes() for path in [*work.values(), *folder.glob('*.txt')]}
         calls = []
+        request_options = []
         description = '上衣为白色衬衫，外套为深色长外套。'
         confirmed = '上衣为白色条纹衬衫，深色长外套带红色内衬。'
 
         class VisionHandler(BaseHTTPRequestHandler):
             def do_POST(self):
                 data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                request_options.append((self.server.server_port, {key: value for key, value in data.items()
+                                                                  if key != 'messages'}))
                 colors = []
                 content = data['messages'][0]['content']
                 for part in content:
@@ -506,11 +516,20 @@ class TagAuditTests(unittest.TestCase):
                         'target': {'different_type': '泳装上衣', 'minor': '同款条纹衬衫，衣摆被动作掀起',
                                    'different_construction': '仅露出衣领'}.get(comparison, '白色条纹衬衫'),
                     }]}
+                    additional = additional_by_color.get(colors[-1])
+                    if additional:
+                        observation['regions'].append({
+                            'region': 'bottom', 'comparison': additional,
+                            'referenceVisible': True, 'targetVisible': True, 'reference': '深色短裙',
+                            'target': '深色短裙' if additional == 'same' else '深色布料，剪裁难以确认',
+                        })
                 self.send_response(200)
                 self.end_headers()
                 self.wfile.write(json.dumps({'choices': [{'message': {'content': json.dumps(observation)}}]}).encode())
 
         endpoint = self.serve(ThreadingHTTPServer(('127.0.0.1', 0), VisionHandler))
+        description_server = ThreadingHTTPServer(('127.0.0.1', 0), VisionHandler)
+        description_endpoint = self.serve(description_server)
         url = self.serve(make_server(self.run.directory, 0))
         with requests.Session() as session:
             session.trust_env = False
@@ -538,23 +557,48 @@ class TagAuditTests(unittest.TestCase):
             self.assertEqual(draft.json()['result']['description'], description)
             self.assertEqual(calls, [([(0, 255, 255)], False)])
             self.assertNotIn('tag_audit', Run.load(self.run.directory).data)
+            default_description_request = request_options[-1]
+            self.assertEqual(default_description_request[1]['model'], options['model'])
+            description_model = {
+                'endpoint': description_endpoint + '/v1', 'model': 'description-model', 'max_tokens': 2048,
+                'temperature': 0.3, 'top_k': 8, 'repeat_penalty': 1.2, 'presence_penalty': -0.2,
+                'top_p': 0.8, 'min_p': None,
+            }
+            saved_model = edit('save_costume_description_model', runDir=str(self.run.directory),
+                               modelOptions=description_model)
+            self.assertTrue(saved_model.ok, saved_model.text)
+            self.assertEqual(audit_state()['costumeDescriptionModel'], description_model)
+            draft = edit('describe_costume', runDir=str(self.run.directory), audit={**options, 'model': ''},
+                         costumeReference=selection)
+            self.assertTrue(draft.ok, draft.text)
+            self.assertEqual(draft.json()['result']['description'], description)
+            self.assertEqual(calls[-1], ([(0, 255, 255)], False))
+            custom_request = {key: value for key, value in description_model.items()
+                              if key != 'endpoint' and value is not None}
+            self.assertEqual(request_options[-1], (description_server.server_port, custom_request))
             calls.clear()
+            request_options.clear()
             self.assertEqual(edit('start_costume_audit', audit=options, costumeReference=selection).status_code, 400)
             start = edit('start_costume_audit', audit=options, costumeReference=selection, costumeDescription=confirmed)
             self.assertEqual(start.status_code, 202, start.text)
             job = wait_job()
             self.assertEqual((job['status'], job['done'], job['failedCount']), ('complete', len(work), 1))
             self.assertCountEqual(calls, [([(0, 255, 255), color], True) for color in states])
+            self.assertEqual(set(port for port, _ in request_options), {default_description_request[0]})
+            self.assertTrue(all(data == default_description_request[1] for _, data in request_options))
             audit = audit_state()
+            self.assertEqual(audit['costumeDescriptionModel'], description_model)
             self.assertEqual(audit['costumeRun']['reference']['description'], confirmed)
             self.assertEqual({Path(s['name']).stem: s['status'] for s in audit['costumeRun']['samples']}, {
                 'a': 'absent', 'reference': 'absent', 'change': 'present', 'tagged': 'consistent',
-                'same': 'absent', 'hidden': 'unobservable', 'motion': 'uncertain', 'failed': 'failed',
+                'same': 'absent', 'hidden': 'unobservable', 'motion': 'minor', 'motion_with_same': 'minor',
+                'motion_uncertain': 'uncertain', 'failed': 'failed',
             })
             finding, = audit['findings']
             self.assertEqual((finding['category'], finding['tags']), ('costume', ['alternate costume']))
             result = audit['costumeRun']
             by_name = {Path(s['name']).stem: s for s in result['samples']}
+            self.assertIn('衣摆被动作掀起', by_name['motion']['reason'])
             self.assertEqual(by_name['hidden']['regions'], [{
                 'region': 'top', 'comparison': 'different_construction', 'referenceVisible': True,
                 'targetVisible': False, 'reference': '白色条纹衬衫', 'target': '仅露出衣领',
@@ -580,13 +624,27 @@ class TagAuditTests(unittest.TestCase):
                 else:
                     self.assertEqual(sample, by_name[Path(sample['name']).stem])
             persisted = Run.load(self.run.directory).data['tag_audit']
-            self.assertIn(by_name['hidden'], persisted['costumeRun']['samples'])
+            self.assertEqual(persisted['costumeRun']['samples'], retried['costumeRun']['samples'])
             self.assertEqual(persisted['executions'][result['id']], execution)
             self.assertEqual({path: path.read_bytes() for path in original}, original)
             self.assertTrue(edit('apply_audit', ids=[finding['id']]).ok)
             self.assertEqual(work['change'].read_text(encoding='utf-8').strip(), 'blue hair, alternate costume')
             self.assertEqual((folder / 'change.txt').read_bytes(), original[folder / 'change.txt'])
-            self.assertTrue(edit('undo_audit', batch=audit_state()['batches'][-1]['id']).ok)
+
+            legacy = Run.load(self.run.directory)
+            legacy_audit = legacy.data['tag_audit']
+            legacy_samples = {Path(s['name']).stem: s for s in legacy_audit['costumeRun']['samples']}
+            for name in ('motion', 'motion_with_same'):
+                legacy_samples[name].update(status='uncertain', reason='旧版不确定依据')
+            legacy_samples['motion_with_same'].pop('regions')
+            legacy.save()
+            reopened = audit_state()
+            reopened_samples = {Path(s['name']).stem: s for s in reopened['costumeRun']['samples']}
+            self.assertEqual(reopened_samples['motion'], by_name['motion'])
+            self.assertEqual(reopened_samples['motion_with_same'], legacy_samples['motion_with_same'])
+            self.assertEqual(reopened_samples['motion_uncertain'], by_name['motion_uncertain'])
+            self.assertEqual(reopened['batches'], legacy_audit['batches'])
+            self.assertTrue(edit('undo_audit', batch=reopened['batches'][-1]['id']).ok)
             self.assertEqual({path: path.read_bytes() for path in original}, original)
             legacy = Run.load(self.run.directory)
             legacy.data['tag_audit']['costumeRun'].pop('input')
@@ -631,6 +689,12 @@ class TagAuditTests(unittest.TestCase):
             Image.new('RGB', (31, 32), 'white').save(reference_path)
             self.assertEqual(audit_state()['findings'][0]['status'], 'stale')
             self.assertEqual(edit('apply_audit', ids=[finding['id']]).status_code, 400)
+
+            reset_model = edit('save_costume_description_model', runDir=str(self.run.directory), modelOptions=None)
+            self.assertTrue(reset_model.ok, reset_model.text)
+            draft = edit('describe_costume', runDir=str(self.run.directory), audit=options, costumeReference=selection)
+            self.assertTrue(draft.ok, draft.text)
+            self.assertEqual(request_options[-1], default_description_request)
 
     def test_feature_http_scan_batch_export_and_undo(self):
         folder = self.caption.parent

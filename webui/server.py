@@ -18,6 +18,7 @@ from core.dataset_pipeline.tag_audit import (AuditRetry, audit_run, audit_view, 
                                              clear_previous_audit_failures,
                                              describe_costume, edit_audit, eligible_samples, image_part,
                                              migrate_feature_run, prepare_feature_check, retry_result, retry_sample_indices,
+                                             save_costume_description_model, validate_model_options,
                                              validate_options as validate_audit_options)
 from core.dataset_pipeline.tagging import apply_filters, restore_captions, tag_run, validate_options
 from tools.analysis.job import AnalysisJob
@@ -633,8 +634,6 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     return
                 action = data.get('action')
                 if action == 'describe_costume':
-                    options = data.get('audit')
-                    options = validate_audit_options({**options, 'visual': True} if isinstance(options, dict) else options)
                     with mutex:
                         requested = data.get('runDir')
                         if directory is None or not isinstance(requested, str) or Path(requested).resolve() != directory:
@@ -642,6 +641,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         if job['status'] == 'running':
                             raise ValueError('任务正在运行，完成后可生成服装描述')
                         run = load_run(directory)
+                        model = run.data.get('tag_audit', {}).get('costumeDescriptionModel')
+                        options = validate_model_options(data.get('audit') if model is None else model)
                         reference = prepare_costume_reference(run, data.get('costumeReference'))
                         _, candidate = run.locate(reference['source'], reference['candidate'])
                         reference_image = image_part(asset(run.directory, candidate['tag']['image']))
@@ -699,6 +700,11 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     action = data["action"]
                     if action in ('apply_audit', 'ignore_audit', 'undo_audit'):
                         result = edit_audit(run, data)
+                    elif action == 'save_costume_description_model':
+                        requested = data.get('runDir')
+                        if not isinstance(requested, str) or Path(requested).resolve() != run.directory:
+                            raise ValueError('当前数据集已变化，请刷新后重试')
+                        result = save_costume_description_model(run, data['modelOptions'])
                     elif action == 'clear_audit_results':
                         requested = data.get('runDir')
                         if not isinstance(requested, str) or Path(requested).resolve() != run.directory:

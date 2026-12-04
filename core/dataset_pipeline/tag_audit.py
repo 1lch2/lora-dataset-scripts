@@ -77,16 +77,27 @@ def validate_options(value):
     if not isinstance(value, dict):
         raise ValueError('检查配置无效')
     visual = value.get('visual', False)
-    endpoint, model = value.get('endpoint', ''), value.get('model', '')
     forbidden = value.get('forbidden', [])
     concurrency = value.get('concurrency', 1)
-    if not isinstance(visual, bool) or not isinstance(endpoint, str) or not isinstance(model, str):
+    if not isinstance(visual, bool):
         raise ValueError('检查配置格式无效')
     if type(concurrency) is not int or not 1 <= concurrency <= 16:
         raise ValueError('并发请求数必须是 1–16 的整数')
     if not isinstance(forbidden, list) or len(forbidden) > 500 or any(not isinstance(t, str) or len(t) > 200 for t in forbidden):
         raise ValueError('禁用标签必须是文本列表，最多 500 项')
     forbidden = list(dict.fromkeys(normalize(t) for t in forbidden if normalize(t)))
+    if not visual and not forbidden:
+        raise ValueError('请启用视觉检查或填写当前数据集禁用标签')
+    return {'visual': visual, 'forbidden': forbidden, 'concurrency': concurrency,
+            **validate_model_options(value, visual)}
+
+
+def validate_model_options(value, visual=True):
+    if not isinstance(value, dict):
+        raise ValueError('模型配置无效')
+    endpoint, model = value.get('endpoint', ''), value.get('model', '')
+    if not isinstance(endpoint, str) or not isinstance(model, str):
+        raise ValueError('模型配置格式无效')
     if visual:
         address = urlparse(endpoint)
         if (address.scheme != 'http' or address.hostname not in ('127.0.0.1', 'localhost', '::1')
@@ -94,8 +105,6 @@ def validate_options(value):
             raise ValueError('第一版仅支持本机 HTTP 兼容接口，例如 http://127.0.0.1:1234/v1')
         if not model.strip():
             raise ValueError('请填写本地视觉模型 ID')
-    if not visual and not forbidden:
-        raise ValueError('请启用视觉检查或填写当前数据集禁用标签')
     generation = {key: value.get(key, default) for key, default in GENERATION_DEFAULTS.items()}
     if type(generation['max_tokens']) is not int or generation['max_tokens'] < 1:
         raise ValueError('最大输出 token 数必须是正整数')
@@ -115,9 +124,16 @@ def validate_options(value):
     if presence_penalty is not None and (type(presence_penalty) not in (int, float)
                                          or not -float('inf') < presence_penalty < float('inf')):
         raise ValueError('presence_penalty 必须是有限数值，或留空使用模型默认值')
-    return {'visual': visual, 'endpoint': endpoint.strip().rstrip('/'), 'model': model.strip(),
-            'forbidden': forbidden, 'concurrency': concurrency,
+    return {'endpoint': endpoint.strip().rstrip('/'), 'model': model.strip(),
             **{key: value[key] for key in GENERATION_DEFAULTS if key in value}}
+
+
+def save_costume_description_model(run, value):
+    options = validate_model_options(value) if value is not None else None
+    audit = run.data.setdefault('tag_audit', {'findings': [], 'batches': []})
+    audit['costumeDescriptionModel'] = options
+    run.save()
+    return {}
 
 
 def context_tags(tags, category, name):
@@ -375,6 +391,14 @@ def audit_view(run):
                     sample['status'] = 'stale'
             except (KeyError, ValueError, OSError, StopIteration):
                 sample['status'] = 'stale'
+            # 旧轮次曾把局部差异并入不确定。读取时只按完整证据恢复这一类结果。
+            if category == 'costume' and sample['status'] == 'uncertain' and 'regions' in sample:
+                try:
+                    observation = validate_costume_observation(sample)
+                except ValueError:
+                    continue
+                if observation['state'] == 'minor':
+                    sample.update(status='minor', reason=observation['reason'])
     return audit
 
 

@@ -133,11 +133,9 @@ export interface EditRequest {
 }
 export type TagImage = [Source, Candidate & { tag: Tag }];
 
-export interface TagAuditOptions {
-  visual: boolean;
+export interface TagAuditModelOptions {
   endpoint: string;
   model: string;
-  concurrency: number;
   max_tokens?: number;
   temperature?: number | null;
   top_k?: number | null;
@@ -145,6 +143,10 @@ export interface TagAuditOptions {
   presence_penalty?: number | null;
   top_p?: number | null;
   min_p?: number | null;
+}
+export interface TagAuditOptions extends TagAuditModelOptions {
+  visual: boolean;
+  concurrency: number;
   forbidden: string[];
 }
 export interface TagAuditFinding {
@@ -184,6 +186,9 @@ export interface TagAuditFeatureSample {
   reason?: string;
   error?: string;
   executionId?: string;
+}
+export interface TagAuditCostumeSample extends Omit<TagAuditFeatureSample, 'status'> {
+  status: TagAuditFeatureSample['status'] | 'minor';
   regions?: {
     region: 'top' | 'outerwear' | 'bottom' | 'footwear';
     referenceVisible: boolean;
@@ -195,6 +200,7 @@ export interface TagAuditFeatureSample {
 }
 export interface TagAuditInfo {
   options?: TagAuditOptions;
+  costumeDescriptionModel?: TagAuditModelOptions | null;
   findings: TagAuditFinding[];
   features?: Record<string, TagAuditFeature>;
   featureRuns?: Record<
@@ -206,7 +212,7 @@ export interface TagAuditInfo {
     reference: TagAuditReference & { name: string; description?: string };
     referenceError?: string;
     total: number;
-    samples: TagAuditFeatureSample[];
+    samples: TagAuditCostumeSample[];
   };
   samples?: {
     source: string;
