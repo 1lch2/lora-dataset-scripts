@@ -1,17 +1,11 @@
 import type { TaggingEvidence } from '../../api/types';
 
-export type ResultGroup = 'common' | 'wd' | 'pixai' | 'filtered';
-export type ResultView = ResultGroup | 'kept' | 'changes';
+export type TagSort = 'confidence' | 'alpha';
+export type TagSortOrder = 'desc' | 'asc';
 
-export interface ScoreRow {
-  key: string;
+export interface ScoredTag {
   name: string;
-  sample: string;
-  image: string;
-  wd?: number;
-  pixai?: number;
-  removed: boolean;
-  saved: boolean;
+  score: number;
 }
 
 export interface ScoredSample {
@@ -21,6 +15,5 @@ export interface ScoredSample {
   name: string;
   evidence: TaggingEvidence;
   removed: string[];
-  tags: string[];
   image: string;
 }
