@@ -233,3 +233,37 @@
   border-radius: var(--review-space-1);
   forced-color-adjust: none;
 }
+.retagDialog {
+  width: min(560px, calc(100vw - var(--review-space-8)));
+  height: fit-content;
+  max-height: 80dvh;
+  padding: var(--review-space-6);
+  overflow: auto;
+  color: var(--color-review-ink);
+  background: var(--color-review-surface);
+  border-radius: var(--review-panel-radius);
+}
+.retagDialog:modal {
+  overscroll-behavior: contain;
+}
+.retagDialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.retagDialog h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.retagDialog p {
+  margin-top: var(--review-space-3);
+}
+.retagDirectory {
+  overflow-wrap: anywhere;
+}
+.retagActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--review-space-2);
+  margin-top: var(--review-space-4);
+}

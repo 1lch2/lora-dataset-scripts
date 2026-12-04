@@ -31,8 +31,8 @@ features:
       - core/dataset_pipeline/costume_audit.py
       - webui/server.py
   - id: tagging
-    name: 独立打标、WD 与 PixAI 阈值合并、低分过滤与单图标签色阶
-    keywords: [打标, tagger, WD, PixAI, 混合, meta, highres, masterpiece, 置信度, 共同支持, 阈值, 色阶, 图例, 标签排序, 恢复TXT, 首次打标, 缩略图, 过滤标签]
+    name: 独立打标、WD 与 PixAI 阈值合并、低分过滤与标签色阶
+    keywords: [打标, tagger, WD, PixAI, 混合, meta, highres, masterpiece, 置信度, 共同支持, 阈值, 色阶, 图例, 标签排序, 全部结果, 恢复TXT, 首次打标, 重新打标, 确认覆盖, 缩略图, 过滤标签]
     doc: docs/features/tagging.md
     entrypoints:
       - app/src/Pages/TaggingPage/TaggingPage.tsx

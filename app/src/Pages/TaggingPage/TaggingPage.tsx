@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useIsFetching, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getRunInfo, updateReview } from '../../api/client';
@@ -46,6 +46,9 @@ function ThresholdControl({ label, value, disabled, onChange }: ThresholdControl
 export function TaggingPage() {
   const v = useReviewContext();
   const client = useQueryClient();
+  const retagDialog = useRef<HTMLDialogElement>(null);
+  const retagTitle = useId();
+  const retagDescription = useId();
   const refreshing = useIsFetching({ queryKey: ['run'], exact: true }) > 0;
   const [loadedJobId, setLoadedJobId] = useState(v.job.status === 'running' ? undefined : v.job.id);
   const [resultLoadError, setResultLoadError] = useState('');
@@ -97,16 +100,19 @@ export function TaggingPage() {
     return sampleKey ? [] : scored;
   }, [sampleKey, scored, selectedSample]);
   const preview = useMemo(() => {
-    let kept = 0;
-    let filtered = 0;
-    let tags: ScoredTag[] = [];
-    for (const sample of selected) {
-      const result = previewSampleTags(sample, filters);
-      kept += result.tags.length;
-      filtered += result.filtered;
-      if (selectedSample) tags = result.tags;
+    if (selectedSample) {
+      const { tags, filtered } = previewSampleTags(selectedSample, filters);
+      return { tags, sampleCounts: { kept: tags.length, filtered } };
     }
-    return { tags, kept, filtered };
+
+    const bestByName = new Map<string, ScoredTag>();
+    for (const sample of selected) {
+      for (const tag of previewSampleTags(sample, filters).tags) {
+        const best = bestByName.get(tag.name);
+        if (!best || tag.score > best.score) bestByName.set(tag.name, tag);
+      }
+    }
+    return { tags: [...bestByName.values()], sampleCounts: null };
   }, [selected, selectedSample, filters]);
   const sortedTags = useMemo(
     () =>
@@ -154,27 +160,34 @@ export function TaggingPage() {
     onSettled: () => v.setDatasetSwitching(false),
   });
   const disabled = v.processing || mutation.isPending || awaitingResults;
+  const canApplyFilters =
+    !disabled &&
+    selected.some(
+      ({ evidence: { filters: saved } }) =>
+        filters.wd !== saved.wd ||
+        filters.pixai !== saved.pixai ||
+        filters.commonWd !== saved.commonWd ||
+        filters.commonPixai !== saved.commonPixai,
+    );
   const prepared = v.state?.config.crop_mode === 'prepared';
   const hasResults = scored.length > 0 && !tagging && !awaitingResults;
-  const hasTags = v.samples.some((candidate) => candidate.tag?.tags.length);
+  const hasExistingTags = v.samples.some((candidate) => candidate.tag);
+  const canStart = !disabled && v.ready && v.samples.length > 0;
 
-  function handleStart() {
-    if (disabled || !v.ready) return;
+  function handleStart(replaceConfirmed: boolean) {
+    if (!canStart) return;
     if (v.box && (!v.candidate?.box || v.box.some((value, index) => value !== v.candidate?.box?.[index]))) {
       v.showToast('当前裁框尚未保存，请返回裁切页保存或取消修改。', 'error');
       return;
     }
-    if (
-      hasTags &&
-      !window.confirm(
-        `将重新打标全部 ${v.samples.length} 份已接受样本，替换工作目录内的原有标签、人工编辑和已应用的核心特征补标。\n\n${v.state?.config.run_dir}\n\n导入来源不变。${prepared ? '可通过“重新导入源 TXT”安全恢复完整图的原始标签。' : '原始素材不会被修改。'}`,
-      )
-    )
+    if (hasExistingTags && !replaceConfirmed) {
+      retagDialog.current?.showModal();
       return;
-    mutation.mutate({ action: 'start_tag', tagging: { mode, filters }, replaceConfirmed: true });
+    }
+    mutation.mutate({ action: 'start_tag', tagging: { mode, filters }, replaceConfirmed });
   }
   function handleApply() {
-    if (!selected.length || disabled) return;
+    if (!canApplyFilters) return;
     if (
       !window.confirm(
         `将当前阈值应用到所选 ${selected.length} 份样本，并替换工作标签（包括人工编辑和已应用的核心特征补标）。原始模型分数保留，可调低阈值恢复。`,
@@ -258,10 +271,11 @@ export function TaggingPage() {
         <button
           type='button'
           className='primary'
-          disabled={disabled || !v.ready || !v.samples.length}
-          onClick={handleStart}
+          disabled={!canStart}
+          aria-haspopup={hasExistingTags ? 'dialog' : undefined}
+          onClick={() => handleStart(false)}
         >
-          {tagging ? '正在打标…' : hasTags ? '重新打标' : '开始打标'}
+          {tagging ? '正在打标…' : hasExistingTags ? '重新打标' : '开始打标'}
         </button>
         {prepared ? (
           <button type='button' disabled={disabled} onClick={handleRestore}>
@@ -269,7 +283,39 @@ export function TaggingPage() {
           </button>
         ) : null}
       </div>
-      <p>打标范围为当前数据集全部 {v.samples.length} 份已接受样本。</p>
+      {hasExistingTags ? (
+        <dialog
+          ref={retagDialog}
+          className={styles.retagDialog}
+          aria-labelledby={retagTitle}
+          aria-describedby={retagDescription}
+          onClose={({ currentTarget }) => {
+            const confirmed = currentTarget.returnValue === 'confirm';
+            currentTarget.returnValue = '';
+            if (confirmed) handleStart(true);
+          }}
+        >
+          <h1 id={retagTitle}>确认重新打标</h1>
+          <p id={retagDescription}>
+            将重新打标当前数据集全部 {v.samples.length} 份已接受样本，并<strong>覆盖工作标签</strong>
+            ，包括「标签编辑」中已保存的修改和「标签检查」中已应用的修订。
+          </p>
+          <p className={styles.retagDirectory}>{v.state?.config.run_dir}</p>
+          {prepared ? <p>可通过「重新导入源 TXT」恢复完整图的导入标签。</p> : null}
+          <form className={styles.retagActions} method='dialog'>
+            <button type='submit' value='cancel' autoFocus>
+              取消
+            </button>
+            <button type='submit' className='primary' value='confirm' disabled={!canStart}>
+              确认重新打标
+            </button>
+          </form>
+        </dialog>
+      ) : null}
+      <p>
+        打标范围为当前数据集全部{hasResults && !sampleKey ? '' : ` ${v.samples.length} 份`}
+        已接受样本。
+      </p>
       {tagging ? (
         <p role='status'>
           已处理 {v.job.done} / {v.job.total} 份。
@@ -337,23 +383,26 @@ export function TaggingPage() {
           <div className={styles.toolbar}>
             {selected.length ? (
               <p>
-                {selectedSample ? '当前样本' : `全部 ${scored.length} 份有效样本`}
-                {' · '}预览保留 {preview.kept} 项，过滤 {preview.filtered} 项
+                {preview.sampleCounts
+                  ? `当前样本 · 预览保留 ${preview.sampleCounts.kept} 项，过滤 ${preview.sampleCounts.filtered} 项`
+                  : '全部有效样本'}
               </p>
             ) : (
               <p>该样本的打标结果已失效，请重新选择样本。</p>
             )}
-            <button type='button' disabled={disabled || !selected.length} onClick={handleApply}>
+            <button type='button' disabled={!canApplyFilters} onClick={handleApply}>
               应用阈值
             </button>
           </div>
         </section>
-        <section className={styles.tagPreview} aria-label='样本标签预览'>
-          {selectedSample ? (
+        <section className={styles.tagPreview} aria-label={selectedSample ? '样本标签预览' : '全部标签预览'}>
+          {selected.length ? (
             <>
-              <h2 className={styles.sampleName} title={selectedSample.name}>
-                {selectedSample.name}
-              </h2>
+              {selectedSample ? (
+                <h2 className={styles.sampleName} title={selectedSample.name}>
+                  {selectedSample.name}
+                </h2>
+              ) : null}
               <div className={styles.toolbar}>
                 <label htmlFor='taggingTagSort'>
                   排序
@@ -377,15 +426,17 @@ export function TaggingPage() {
                     <option value='asc'>升序</option>
                   </select>
                 </label>
-                <button
-                  className={styles.previewButton}
-                  type='button'
-                  onClick={() => v.setPreviewImage(selectedSample.image)}
-                >
-                  查看大图
-                </button>
+                {selectedSample ? (
+                  <button
+                    className={styles.previewButton}
+                    type='button'
+                    onClick={() => v.setPreviewImage(selectedSample.image)}
+                  >
+                    查看大图
+                  </button>
+                ) : null}
               </div>
-              <div className={styles.tagScroll} key={selectedSample.key}>
+              <div className={styles.tagScroll} key={selectedSample?.key}>
                 {sortedTags.length ? (
                   <ul className={styles.chips} role='list' aria-label='预览标签'>
                     {sortedTags.map(({ name, score }) => (
@@ -402,12 +453,10 @@ export function TaggingPage() {
                 )}
               </div>
             </>
-          ) : (
-            <p>选择左侧缩略图查看该样本的标签。</p>
-          )}
+          ) : null}
         </section>
         <footer className={styles.legend}>
-          <p>原始置信度 · 双模型取较高分</p>
+          <p>原始置信度 · {selectedSample ? '双模型取较高分' : '同名标签取最高分'}</p>
           <ul className={styles.legendScale} role='list' aria-label='置信度色阶'>
             {SCORE_TICKS.map((score) => (
               <li key={score}>
