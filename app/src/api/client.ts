@@ -50,10 +50,11 @@ export const describeAuditCostume = (
   costumeReference: TagAuditReference,
   audit: TagAuditOptions,
   token: string,
+  credential?: { endpoint: string; apiKey: string },
 ) =>
   request<{ result: { description: string } }>(
     '/api/edit',
-    { action: 'describe_costume', runDir, costumeReference, audit },
+    { action: 'describe_costume', runDir, costumeReference, audit, credential },
     token,
   );
 

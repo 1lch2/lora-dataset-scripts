@@ -1,13 +1,16 @@
-import type { TagAuditModelOptions, TagAuditOptions } from '../../../../api/types';
+import type { TagAuditCostumeDescriptionModelOptions, TagAuditOptions } from '../../../../api/types';
 
 export interface AuditSettingsProps {
   options: TagAuditOptions;
-  costumeDescriptionModel?: TagAuditModelOptions | null;
+  costumeDescriptionModel?: TagAuditCostumeDescriptionModelOptions | null;
   forbidden: string;
   disabled: boolean;
   unloadingForge: boolean;
   onOptionsChange: (options: TagAuditOptions) => void;
-  onSaveCostumeDescriptionModel: (options: TagAuditModelOptions | null) => void;
+  onSaveCostumeDescriptionModel: (
+    options: TagAuditCostumeDescriptionModelOptions | null,
+    apiKey?: string,
+  ) => void;
   onForbiddenChange: (value: string) => void;
   onUnloadForge: () => void;
 }

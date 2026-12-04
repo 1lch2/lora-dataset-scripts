@@ -10,6 +10,7 @@ import {
   updateReview,
 } from '../../api/client';
 import type {
+  TagAuditCostumeDescriptionModelOptions,
   TagAuditFeature,
   TagAuditFinding,
   TagAuditOptions,
@@ -21,6 +22,7 @@ import { useReviewContext } from '../../review/context';
 import { imageKey, imageUrl as getImageUrl, splitTags } from '../../review/utils';
 import { AuditSampleActions } from './__internal__/AuditSampleActions';
 import { AuditSettings } from './__internal__/AuditSettings';
+import { getCostumeDescriptionApiKey, saveCostumeDescriptionApiKey } from './costumeDescriptionKey';
 import type {
   AuditCategory,
   AuditConfirmation,
@@ -621,7 +623,6 @@ export function TagAuditPage() {
     onMutate: () => v.setDatasetSwitching(true),
     onSuccess: async ({ result }, data) => {
       if (data.action === 'save_costume_description_model') {
-        v.showToast('已保存标准服装描述模型设置。', 'success');
         await refresh();
         return;
       }
@@ -691,8 +692,12 @@ export function TagAuditPage() {
     onSettled: () => v.setDatasetSwitching(false),
   });
   const descriptionMutation = useMutation({
-    mutationFn: (reference: TagAuditReference) =>
-      describeAuditCostume(v.state!.config.run_dir, reference, options, v.session.token),
+    mutationFn: (reference: TagAuditReference) => {
+      const endpoint = audit?.costumeDescriptionModel?.endpoint;
+      const apiKey = endpoint && getCostumeDescriptionApiKey(endpoint);
+      const credential = endpoint && apiKey ? { endpoint, apiKey } : undefined;
+      return describeAuditCostume(v.state!.config.run_dir, reference, options, v.session.token, credential);
+    },
     onMutate: () => v.setDatasetSwitching(true),
     onSuccess: ({ result }) => {
       setDescriptionEdit({ text: result.description, previousRunId: costumeRun?.id });
@@ -717,6 +722,35 @@ export function TagAuditPage() {
     featureMutation.isPending ||
     descriptionMutation.isPending ||
     unloadForgeMutation.isPending;
+
+  async function handleSaveCostumeDescriptionModel(
+    modelOptions: TagAuditCostumeDescriptionModelOptions | null,
+    apiKey?: string,
+  ) {
+    const key = apiKey?.trim();
+    if (key && !/^[!-~]+$/.test(key)) {
+      v.showToast('API Key 格式无效，请检查是否包含空格或其他字符。', 'error');
+      return;
+    }
+    try {
+      await mutation.mutateAsync({
+        action: 'save_costume_description_model',
+        runDir: v.state!.config.run_dir,
+        modelOptions,
+      });
+    } catch {
+      return;
+    }
+    if (modelOptions && key !== undefined) {
+      try {
+        saveCostumeDescriptionApiKey(modelOptions.endpoint, key);
+      } catch {
+        v.showToast('模型设置已保存，当前浏览器无法更新 API Key。', 'error');
+        return;
+      }
+    }
+    v.showToast('已保存标准服装描述模型设置。', 'success');
+  }
 
   function handleFilter(nextStatus: AuditFilter, nextCategory = category) {
     setStatus(nextStatus);
@@ -1399,13 +1433,7 @@ export function TagAuditPage() {
               disabled={disabled}
               unloadingForge={unloadForgeMutation.isPending}
               onOptionsChange={setOptions}
-              onSaveCostumeDescriptionModel={(modelOptions) =>
-                mutation.mutate({
-                  action: 'save_costume_description_model',
-                  runDir: v.state!.config.run_dir,
-                  modelOptions,
-                })
-              }
+              onSaveCostumeDescriptionModel={handleSaveCostumeDescriptionModel}
               onForbiddenChange={setForbidden}
               onUnloadForge={() => unloadForgeMutation.mutate()}
             />

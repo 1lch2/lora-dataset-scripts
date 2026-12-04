@@ -18,7 +18,8 @@ from core.dataset_pipeline.tag_audit import (AuditRetry, audit_run, audit_view, 
                                              clear_previous_audit_failures,
                                              describe_costume, edit_audit, eligible_samples, image_part,
                                              migrate_feature_run, prepare_feature_check, retry_result, retry_sample_indices,
-                                             save_costume_description_model, validate_model_options,
+                                             save_costume_description_model, validate_costume_description_model,
+                                             validate_model_options,
                                              validate_options as validate_audit_options)
 from core.dataset_pipeline.tagging import apply_filters, restore_captions, tag_run, validate_options
 from tools.analysis.job import AnalysisJob
@@ -642,11 +643,20 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             raise ValueError('任务正在运行，完成后可生成服装描述')
                         run = load_run(directory)
                         model = run.data.get('tag_audit', {}).get('costumeDescriptionModel')
-                        options = validate_model_options(data.get('audit') if model is None else model)
+                        options = (validate_model_options(data.get('audit')) if model is None
+                                   else validate_costume_description_model(model))
+                        credential = data.get('credential')
+                        api_key = None
+                        if credential is not None:
+                            if (model is None or not isinstance(credential, dict)
+                                    or credential.get('endpoint') != options['endpoint']):
+                                raise ValueError('描述模型的接口地址已变化，请刷新数据集后重试')
+                            api_key = credential.get('apiKey', '')
                         reference = prepare_costume_reference(run, data.get('costumeReference'))
                         _, candidate = run.locate(reference['source'], reference['candidate'])
                         reference_image = image_part(asset(run.directory, candidate['tag']['image']))
-                    description = describe_costume(reference_image, options)
+                    description = describe_costume(reference_image, options, use_generation_defaults=model is None,
+                                                   api_key=api_key)
                     self.reply(200, {'ok': True, 'result': {'description': description}})
                     return
                 if action in ('start_tag', 'export', 'sync_sources', 'start_upscale', 'start_detect',

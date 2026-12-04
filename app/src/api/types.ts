@@ -144,6 +144,12 @@ export interface TagAuditModelOptions {
   top_p?: number | null;
   min_p?: number | null;
 }
+export type TagAuditCostumeEndpointType = 'openai' | 'deepseek';
+
+export interface TagAuditCostumeDescriptionModelOptions extends TagAuditModelOptions {
+  endpointType?: TagAuditCostumeEndpointType;
+  reasoning_effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+}
 export interface TagAuditOptions extends TagAuditModelOptions {
   visual: boolean;
   concurrency: number;
@@ -200,7 +206,7 @@ export interface TagAuditCostumeSample extends Omit<TagAuditFeatureSample, 'stat
 }
 export interface TagAuditInfo {
   options?: TagAuditOptions;
-  costumeDescriptionModel?: TagAuditModelOptions | null;
+  costumeDescriptionModel?: TagAuditCostumeDescriptionModelOptions | null;
   findings: TagAuditFinding[];
   features?: Record<string, TagAuditFeature>;
   featureRuns?: Record<

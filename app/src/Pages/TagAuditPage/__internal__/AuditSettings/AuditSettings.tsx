@@ -1,10 +1,16 @@
-import { useId, useState } from 'react';
-import type { TagAuditModelOptions } from '../../../../api/types';
+import { useId, useMemo, useRef, useState } from 'react';
+import type {
+  TagAuditCostumeDescriptionModelOptions,
+  TagAuditCostumeEndpointType,
+  TagAuditModelOptions,
+} from '../../../../api/types';
+import { costumeDescriptionEndpoint, getCostumeDescriptionApiKey } from '../../costumeDescriptionKey';
+import auditStyles from '../../styles.module.css';
 import type { AuditSettingsProps } from './types';
 import styles from './styles.module.css';
 
 const GENERATION_FIELDS = [
-  { key: 'max_tokens', label: '最大输出 token 数', min: 1, step: 1, placeholder: '8192' },
+  { key: 'max_tokens', label: '最大输出 token 数', min: 1, step: 1 },
   { key: 'temperature', label: '温度（Temperature）', min: 0, step: 'any' },
   { key: 'top_k', label: 'Top K', min: 0, step: 1 },
   { key: 'repeat_penalty', label: '重复惩罚（Repeat Penalty）', step: 'any' },
@@ -12,18 +18,32 @@ const GENERATION_FIELDS = [
   { key: 'top_p', label: 'Top P', min: 0, max: 1, step: 'any' },
   { key: 'min_p', label: '最小 P（Min P）', min: 0, max: 1, step: 'any' },
 ] as const;
+const REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+const DEEPSEEK_DESCRIPTION_MODEL = { endpoint: 'https://api.deepseek.com', model: 'deepseek-flash' };
 
 interface ModelFieldsProps {
   options: TagAuditModelOptions;
   onChange: (values: Partial<TagAuditModelOptions>) => void;
 }
 
-function ModelConnectionFields({ options, onChange }: ModelFieldsProps) {
+interface GenerationFieldsProps extends ModelFieldsProps {
+  useProjectDefaults?: boolean;
+}
+
+interface ModelConnectionFieldsProps extends ModelFieldsProps {
+  fixedEndpoint?: boolean;
+}
+
+function ModelConnectionFields({ options, onChange, fixedEndpoint }: ModelConnectionFieldsProps) {
   return (
     <>
       <label>
-        API 地址（包含 /v1）
-        <input value={options.endpoint} onChange={(event) => onChange({ endpoint: event.target.value })} />
+        API 基础地址
+        <input
+          value={options.endpoint}
+          readOnly={fixedEndpoint}
+          onChange={(event) => onChange({ endpoint: event.target.value })}
+        />
       </label>
       <label>
         模型 ID
@@ -33,30 +53,27 @@ function ModelConnectionFields({ options, onChange }: ModelFieldsProps) {
   );
 }
 
-function GenerationFields({ options, onChange }: ModelFieldsProps) {
+function GenerationFields({ options, onChange, useProjectDefaults }: GenerationFieldsProps) {
   return (
-    <>
-      <div className='grid grid-cols-2 gap-3'>
-        {GENERATION_FIELDS.map(({ key, label, step, ...limits }) => (
-          <label key={key}>
-            {label}
-            <input
-              type='number'
-              step={step}
-              placeholder='模型默认'
-              {...limits}
-              value={options[key] ?? ''}
-              onChange={(event) => {
-                const { value, valueAsNumber } = event.currentTarget;
-                const emptyValue = key === 'max_tokens' ? undefined : null;
-                onChange({ [key]: value === '' ? emptyValue : valueAsNumber });
-              }}
-            />
-          </label>
-        ))}
-      </div>
-      <p>输出上限包含思考和最终答复，留空使用 8192。采样参数留空时使用模型服务的默认值。</p>
-    </>
+    <div className='grid grid-cols-2 gap-3'>
+      {GENERATION_FIELDS.map(({ key, label, step, ...limits }) => (
+        <label key={key}>
+          {label}
+          <input
+            type='number'
+            step={step}
+            placeholder={key === 'max_tokens' && useProjectDefaults ? '8192' : '模型默认'}
+            {...limits}
+            value={options[key] ?? ''}
+            onChange={(event) => {
+              const { value, valueAsNumber } = event.currentTarget;
+              const emptyValue = key === 'max_tokens' ? undefined : null;
+              onChange({ [key]: value === '' ? emptyValue : valueAsNumber });
+            }}
+          />
+        </label>
+      ))}
+    </div>
   );
 }
 
@@ -73,18 +90,46 @@ export function AuditSettings({
 }: AuditSettingsProps) {
   const concurrencyId = useId();
   const unloadHintId = useId();
+  const apiKeyHintId = useId();
+  const noticeHeadingId = useId();
+  const noticeTextId = useId();
+  const externalModelNotice = useRef<HTMLDialogElement>(null);
+  const savedEndpointType = costumeDescriptionModel?.endpointType ?? 'openai';
   const [useCustomModel, setUseCustomModel] = useState(!!costumeDescriptionModel);
-  const [descriptionDraft, setDescriptionDraft] = useState(costumeDescriptionModel);
-  const { visual, concurrency, forbidden: _forbidden, ...sharedModel } = options;
-  const descriptionOptions = descriptionDraft ?? sharedModel;
+  const [endpointType, setEndpointType] = useState(savedEndpointType);
+  const [descriptionDrafts, setDescriptionDrafts] = useState<
+    Partial<Record<TagAuditCostumeEndpointType, TagAuditCostumeDescriptionModelOptions>>
+  >(() => (costumeDescriptionModel ? { [savedEndpointType]: costumeDescriptionModel } : {}));
+  const [apiKeyEdit, setApiKeyEdit] = useState<{ endpoint: string; value: string }>();
+  const { visual, concurrency, endpoint, model } = options;
+  const deepSeekEndpoint = endpointType === 'deepseek';
+  const descriptionOptions: TagAuditCostumeDescriptionModelOptions =
+    descriptionDrafts[endpointType] ?? (deepSeekEndpoint ? DEEPSEEK_DESCRIPTION_MODEL : { endpoint, model });
+  const descriptionEndpoint = costumeDescriptionEndpoint(descriptionOptions.endpoint);
+  const storedApiKey = useMemo(
+    () => (useCustomModel ? getCostumeDescriptionApiKey(descriptionEndpoint) : ''),
+    [descriptionEndpoint, useCustomModel],
+  );
+  const editedApiKey = apiKeyEdit?.endpoint === descriptionEndpoint ? apiKeyEdit.value : undefined;
 
-  function handleDescriptionChange(values: Partial<TagAuditModelOptions>) {
-    setDescriptionDraft({ ...descriptionOptions, ...values });
+  function handleDescriptionChange(values: Partial<TagAuditCostumeDescriptionModelOptions>) {
+    setDescriptionDrafts((drafts) => ({ ...drafts, [endpointType]: { ...descriptionOptions, ...values } }));
   }
 
   function handleCustomModelChange(checked: boolean) {
-    setUseCustomModel(checked);
-    if (checked && !descriptionDraft) setDescriptionDraft(sharedModel);
+    if (checked) {
+      externalModelNotice.current?.showModal();
+      return;
+    }
+    setUseCustomModel(false);
+  }
+
+  function handleExternalModelNoticeClose(dialog: HTMLDialogElement) {
+    const confirmed = dialog.returnValue === 'enable';
+    dialog.returnValue = '';
+    if (!confirmed) return;
+    setUseCustomModel(true);
+    setDescriptionDrafts((drafts) => ({ ...drafts, [endpointType]: descriptionOptions }));
   }
 
   function handleModelChange(values: Partial<TagAuditModelOptions>) {
@@ -96,7 +141,7 @@ export function AuditSettings({
       <h2>检查设置</h2>
       <p>通用设置随检查保存到当前数据集。</p>
       <fieldset disabled={disabled}>
-        <legend>视觉模型</legend>
+        <legend>本地视觉模型</legend>
         <ModelConnectionFields options={options} onChange={handleModelChange} />
         <div>
           <div className={styles.concurrencyHeader}>
@@ -116,7 +161,13 @@ export function AuditSettings({
             }
           />
         </div>
-        <GenerationFields options={options} onChange={handleModelChange} />
+        <details>
+          <summary>高级选项</summary>
+          <div className='mt-3 flex flex-col gap-3'>
+            <GenerationFields options={options} onChange={handleModelChange} useProjectDefaults />
+            <p>输出上限包含思考和最终答复，留空使用 8192。采样参数留空时使用模型服务的默认值。</p>
+          </div>
+        </details>
       </fieldset>
       <fieldset disabled={disabled}>
         <legend>标准服装描述模型</legend>
@@ -130,15 +181,75 @@ export function AuditSettings({
         </label>
         {useCustomModel ? (
           <>
-            <ModelConnectionFields options={descriptionOptions} onChange={handleDescriptionChange} />
-            <GenerationFields options={descriptionOptions} onChange={handleDescriptionChange} />
+            <label>
+              API 端点类型
+              <select
+                value={endpointType}
+                onChange={(event) =>
+                  setEndpointType(event.currentTarget.value === 'deepseek' ? 'deepseek' : 'openai')
+                }
+              >
+                <option value='openai'>OpenAI Chat Completions 兼容</option>
+                <option value='deepseek'>DeepSeek</option>
+              </select>
+            </label>
+            <ModelConnectionFields
+              options={descriptionOptions}
+              onChange={handleDescriptionChange}
+              fixedEndpoint={deepSeekEndpoint}
+            />
+            <label>
+              API Key（可选）
+              <input
+                type='password'
+                autoComplete='off'
+                spellCheck={false}
+                aria-describedby={apiKeyHintId}
+                value={editedApiKey ?? storedApiKey}
+                onChange={(event) =>
+                  setApiKeyEdit({ endpoint: descriptionEndpoint, value: event.currentTarget.value })
+                }
+              />
+            </label>
+            <p id={apiKeyHintId}>密钥按接口地址保存在当前浏览器。清空后保存可删除。</p>
+            <details>
+              <summary>高级选项</summary>
+              <div className='mt-3 flex flex-col gap-3'>
+                <GenerationFields options={descriptionOptions} onChange={handleDescriptionChange} />
+                <label>
+                  推理强度
+                  <select
+                    value={descriptionOptions.reasoning_effort ?? ''}
+                    onChange={(event) => {
+                      const value = event.currentTarget.value;
+                      handleDescriptionChange({
+                        reasoning_effort: REASONING_EFFORTS.find((effort) => effort === value),
+                      });
+                    }}
+                  >
+                    <option value=''>模型默认</option>
+                    {REASONING_EFFORTS.map((effort) => (
+                      <option key={effort} value={effort}>
+                        {effort}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p>只向模型接口发送已填写的高级选项。</p>
+              </div>
+            </details>
           </>
         ) : null}
-        <p>保存后生效。关闭时使用通用视觉模型配置。</p>
+        <p>保存后生效。关闭时使用本地视觉模型配置。</p>
         <button
           type='button'
           className='self-start'
-          onClick={() => onSaveCostumeDescriptionModel(useCustomModel ? descriptionOptions : null)}
+          onClick={() =>
+            onSaveCostumeDescriptionModel(
+              useCustomModel ? { ...descriptionOptions, endpointType } : null,
+              editedApiKey,
+            )
+          }
         >
           保存描述模型设置
         </button>
@@ -170,6 +281,31 @@ export function AuditSettings({
           />
         </label>
       </fieldset>
+      <dialog
+        ref={externalModelNotice}
+        className={auditStyles.confirmation}
+        aria-labelledby={noticeHeadingId}
+        aria-describedby={noticeTextId}
+        onClose={(event) => handleExternalModelNoticeClose(event.currentTarget)}
+      >
+        <div className={auditStyles.dialogHeading}>
+          <h2 id={noticeHeadingId}>使用外部模型前请核对参考图</h2>
+        </div>
+        <div className={auditStyles.confirmationBody}>
+          <p id={noticeTextId}>
+            使用外部端点生成描述时，标准服装参考图会发送给该服务。请确认参考图符合服务商的内容政策，避免误传
+            NSFW 内容，导致账号受限或封禁。
+          </p>
+        </div>
+        <form method='dialog' className={auditStyles.dialogActions}>
+          <button type='submit' value='cancel' autoFocus>
+            取消
+          </button>
+          <button type='submit' className='primary' value='enable' disabled={disabled}>
+            了解并启用
+          </button>
+        </form>
+      </dialog>
     </div>
   );
 }

@@ -559,10 +559,63 @@ class TagAuditTests(unittest.TestCase):
             self.assertNotIn('tag_audit', Run.load(self.run.directory).data)
             default_description_request = request_options[-1]
             self.assertEqual(default_description_request[1]['model'], options['model'])
+
+            remote_model = {'endpointType': 'deepseek', 'endpoint': 'https://api.deepseek.com', 'model': 'deepseek-flash'}
+            with patch('core.dataset_pipeline.tag_audit.requests.Session') as model_session:
+                post = model_session.return_value.__enter__.return_value.post
+                post.return_value.status_code = 401
+                post.return_value.json.return_value = {
+                    'choices': [{'message': {'content': json.dumps({'description': description})}}],
+                }
+                invalid_model = {**remote_model, 'endpoint': 'https://other.example.test/v1'}
+                rejected = edit('save_costume_description_model', runDir=str(self.run.directory),
+                                modelOptions=invalid_model)
+                self.assertEqual(rejected.status_code, 400)
+                saved_model = edit('save_costume_description_model', runDir=str(self.run.directory),
+                                   modelOptions=remote_model)
+                self.assertTrue(saved_model.ok, saved_model.text)
+                self.assertEqual(audit_state()['costumeDescriptionModel'], remote_model)
+                post.assert_not_called()
+                draft = edit('describe_costume', runDir=str(self.run.directory), audit=options,
+                             costumeReference=selection)
+                self.assertIn('HTTP 401', draft.json()['error'])
+                self.assertIsNone(post.call_args.kwargs['headers'])
+                post.reset_mock()
+
+                credential = {'endpoint': remote_model['endpoint'], 'apiKey': 'test-description-key'}
+                mismatch = {**credential, 'endpoint': 'https://other.example.test/v1'}
+                rejected = edit('describe_costume', runDir=str(self.run.directory), audit=options,
+                                costumeReference=selection, credential=mismatch)
+                self.assertEqual(rejected.status_code, 400)
+                post.assert_not_called()
+
+                post.return_value.status_code = 200
+                draft = edit('describe_costume', runDir=str(self.run.directory), audit=options,
+                             costumeReference=selection, credential=credential)
+                self.assertTrue(draft.ok, draft.text)
+                self.assertEqual(draft.json()['result']['description'], description)
+                post.assert_called_once()
+                self.assertEqual(post.call_args.args[0], remote_model['endpoint'] + '/chat/completions')
+                self.assertEqual(post.call_args.kwargs['json']['model'], remote_model['model'])
+                self.assertEqual(post.call_args.kwargs['headers'], {'Authorization': 'Bearer test-description-key'})
+                self.assertNotIn(credential['apiKey'], json.dumps(post.call_args.kwargs['json']))
+                self.assertFalse(post.call_args.kwargs['allow_redirects'])
+                self.assertNotIn(credential['apiKey'], (self.run.directory / 'manifest.json').read_text(encoding='utf-8'))
+            common_check = edit('start_costume_audit', audit={**options, **remote_model},
+                                costumeReference=selection, costumeDescription=confirmed)
+            self.assertEqual(common_check.status_code, 400)
+
+            description_model = {'endpoint': description_endpoint + '/v1', 'model': 'description-model'}
+            saved_model = edit('save_costume_description_model', runDir=str(self.run.directory),
+                               modelOptions=description_model)
+            self.assertTrue(saved_model.ok, saved_model.text)
+            draft = edit('describe_costume', runDir=str(self.run.directory), audit=options, costumeReference=selection)
+            self.assertTrue(draft.ok, draft.text)
+            self.assertEqual(request_options[-1], (description_server.server_port, {'model': 'description-model'}))
+
             description_model = {
-                'endpoint': description_endpoint + '/v1', 'model': 'description-model', 'max_tokens': 2048,
-                'temperature': 0.3, 'top_k': 8, 'repeat_penalty': 1.2, 'presence_penalty': -0.2,
-                'top_p': 0.8, 'min_p': None,
+                **description_model, 'max_tokens': 2048, 'temperature': 0, 'top_k': 8, 'presence_penalty': -0.2,
+                'min_p': None, 'reasoning_effort': 'xhigh',
             }
             saved_model = edit('save_costume_description_model', runDir=str(self.run.directory),
                                modelOptions=description_model)

@@ -71,6 +71,8 @@ GENERATION_DEFAULTS = {
     'top_p': 0.95,
     'min_p': 0,
 }
+REASONING_EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
+DEEPSEEK_DESCRIPTION_ENDPOINT = 'https://api.deepseek.com'
 
 
 def validate_options(value):
@@ -92,7 +94,7 @@ def validate_options(value):
             **validate_model_options(value, visual)}
 
 
-def validate_model_options(value, visual=True):
+def validate_model_options(value, visual=True, *, use_generation_defaults=True, allow_remote=False):
     if not isinstance(value, dict):
         raise ValueError('模型配置无效')
     endpoint, model = value.get('endpoint', ''), value.get('model', '')
@@ -100,13 +102,20 @@ def validate_model_options(value, visual=True):
         raise ValueError('模型配置格式无效')
     if visual:
         address = urlparse(endpoint)
-        if (address.scheme != 'http' or address.hostname not in ('127.0.0.1', 'localhost', '::1')
-                or address.username or address.password or address.query or address.fragment):
-            raise ValueError('第一版仅支持本机 HTTP 兼容接口，例如 http://127.0.0.1:1234/v1')
+        invalid_endpoint = (address.scheme not in ('http', 'https') or not address.hostname
+                            or address.username is not None or address.password is not None
+                            or address.query or address.fragment)
+        if allow_remote:
+            if invalid_endpoint:
+                raise ValueError('请填写 HTTP 或 HTTPS 兼容接口的基础地址，地址中请勿包含凭据、查询参数或片段')
+        elif invalid_endpoint or address.scheme != 'http' or address.hostname not in ('127.0.0.1', 'localhost', '::1'):
+            raise ValueError('通用视觉模型仅支持本机 HTTP 兼容接口，例如 http://127.0.0.1:1234/v1')
         if not model.strip():
             raise ValueError('请填写本地视觉模型 ID')
-    generation = {key: value.get(key, default) for key, default in GENERATION_DEFAULTS.items()}
-    if type(generation['max_tokens']) is not int or generation['max_tokens'] < 1:
+    generation = {key: value.get(key, default if use_generation_defaults else None)
+                  for key, default in GENERATION_DEFAULTS.items()}
+    max_tokens = generation['max_tokens']
+    if (use_generation_defaults or max_tokens is not None) and (type(max_tokens) is not int or max_tokens < 1):
         raise ValueError('最大输出 token 数必须是正整数')
     top_k = generation['top_k']
     if top_k is not None and (type(top_k) is not int or top_k < 0):
@@ -128,8 +137,25 @@ def validate_model_options(value, visual=True):
             **{key: value[key] for key in GENERATION_DEFAULTS if key in value}}
 
 
+def validate_costume_description_model(value):
+    options = validate_model_options(value, use_generation_defaults=False, allow_remote=True)
+    endpoint_type = value.get('endpointType', 'openai')
+    if endpoint_type not in ('openai', 'deepseek'):
+        raise ValueError('标准服装描述模型的 API 端点类型无效')
+    if endpoint_type == 'deepseek' and options['endpoint'] != DEEPSEEK_DESCRIPTION_ENDPOINT:
+        raise ValueError(f'DeepSeek 官方 API 的基础地址为 {DEEPSEEK_DESCRIPTION_ENDPOINT}')
+    if 'endpointType' in value:
+        options['endpointType'] = endpoint_type
+    effort = value.get('reasoning_effort')
+    if effort is not None:
+        if effort not in REASONING_EFFORTS:
+            raise ValueError('推理强度必须是 low、medium、high、xhigh 或 max')
+        options['reasoning_effort'] = effort
+    return options
+
+
 def save_costume_description_model(run, value):
-    options = validate_model_options(value) if value is not None else None
+    options = validate_costume_description_model(value) if value is not None else None
     audit = run.data.setdefault('tag_audit', {'findings': [], 'batches': []})
     audit['costumeDescriptionModel'] = options
     run.save()
@@ -195,9 +221,12 @@ def observe_feature(path, options, feature):
     return request_observation(options, content, validate_feature_observation)
 
 
-def describe_costume(reference_image, options):
+def describe_costume(reference_image, options, *, use_generation_defaults=True, api_key=None):
+    if api_key is not None and (not isinstance(api_key, str) or not re.fullmatch(r'[!-~]+', api_key)):
+        raise ValueError('API Key 格式无效')
     content = [{'type': 'text', 'text': DESCRIPTION_PROMPT}, reference_image]
-    return request_observation(options, content, validate_generated_description)
+    return request_observation(options, content, validate_generated_description,
+                               use_generation_defaults=use_generation_defaults, api_key=api_key)
 
 
 def observe_costume(path, options, reference_image, description):
@@ -211,17 +240,21 @@ def observe_costume(path, options, reference_image, description):
     return request_observation(options, content, validate_costume_observation)
 
 
-def request_observation(options, content, validate):
-    generation = {key: options.get(key, default) for key, default in GENERATION_DEFAULTS.items()}
+def request_observation(options, content, validate, *, use_generation_defaults=True, api_key=None):
+    generation = dict(GENERATION_DEFAULTS) if use_generation_defaults else {}
+    generation.update({key: options[key] for key in (*GENERATION_DEFAULTS, 'reasoning_effort') if key in options})
     payload = {'model': options['model'], 'messages': [{'role': 'user', 'content': content}],
                **{key: value for key, value in generation.items() if value is not None}}
-    # 禁止跟随重定向，图片仅发送到用户配置的本机服务。
+    # 禁止跟随重定向，图片仅发送到用户配置的服务地址。
     with requests.Session() as session:
         session.trust_env = False
+        headers = {'Authorization': f'Bearer {api_key}'} if api_key else None
         response = session.post(options['endpoint'] + '/chat/completions', timeout=(10, 180), allow_redirects=False,
-                                json=payload)
+                                json=payload, headers=headers)
+    if response.status_code == 401:
+        raise ValueError('视觉接口返回 HTTP 401，请检查 API Key 或接口鉴权设置')
     if response.status_code != 200:
-        raise ValueError(f'本地视觉接口返回 HTTP {response.status_code}')
+        raise ValueError(f'视觉接口返回 HTTP {response.status_code}')
     try:
         choice = response.json()['choices'][0]
         if choice.get('finish_reason') == 'length':
