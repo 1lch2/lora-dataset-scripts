@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { DisclosureSummary } from '../../components/DisclosureSummary';
+import formStyles from '../../components/FormControls/styles.module.css';
 import { getLoraFilesInfo, renameLoraFiles } from '../../api/client';
 import type { LoraFilesInfo } from '../../api/types';
 import type { LoraToolsPageProps } from './types';
@@ -55,7 +57,7 @@ export function LoraToolsPage({ token, defaultDirectory, active, onToast }: Lora
 
   return (
     <main id='loraView' role='tabpanel' aria-labelledby='loraTab' hidden={!active} className={styles.view}>
-      <div className={styles.content}>
+      <div className={`${styles.content} ${formStyles.controls}`}>
         <section className={styles.section}>
           <h2>LoRA 文件工具</h2>
           <p className={styles.hint}>默认读取项目 output 目录中的 .safetensors 文件；可输入其他本地目录。</p>
@@ -149,7 +151,7 @@ export function LoraToolsPage({ token, defaultDirectory, active, onToast }: Lora
               />
               {!info.prompts ? <p>没有符合“名称-序号.safetensors”格式的文件。</p> : null}
               <details>
-                <summary>查看 LoRA 文件列表</summary>
+                <DisclosureSummary>查看 LoRA 文件列表</DisclosureSummary>
                 <ul>
                   {info.files.map((name) => (
                     <li key={name}>{name}</li>

@@ -8,7 +8,7 @@
 
 - [Header](../../app/src/App/__internal__/Header/Header.tsx)：顶栏“标签检查”入口，与“标签编辑”并列，打开数据集后可用。
 - [TagAuditPage](../../app/src/Pages/TagAuditPage/TagAuditPage.tsx) 通过与数据集工具共用的 [SideTabLayout](../../app/src/components/SideTabLayout/SideTabLayout.tsx)，提供“错标检查”“漏标补充”“换装检查”和“检查设置”四个子页。漏标和换装共用参考图选择弹窗。三种检查共用图片预览、状态筛选、单项或批量处理及应用历史与撤销。
-- [AuditSettings](../../app/src/Pages/TagAuditPage/__internal__/AuditSettings/AuditSettings.tsx) 提供共用的 API 地址、模型 ID、并发数、禁用标签和错标视觉开关，以及独立保存的标准服装描述模型。往返设置时保留当前检查的操作状态。
+- [AuditSettings](../../app/src/Pages/TagAuditPage/__internal__/AuditSettings/AuditSettings.tsx) 以卡片展示 API 地址、模型 ID、并发数、禁用标签和错标视觉开关。标准服装描述模型通过卡片标题栏中的开关启用，端点和推理强度使用受控 [Select](../../app/src/components/Select/Select.tsx)，配置仍独立保存。往返设置时保留当前检查的操作状态。
 - [tag_audit.py](../../core/dataset_pipeline/tag_audit.py) 复用本地服务请求与图像预处理。`audit_run` 并发观察，后台任务线程逐样本合并和保存。漏标按特征 ID 保存最近一轮，错标和换装各自保存最近一轮，共用建议与批次处理。
 - [feature_audit.py](../../core/dataset_pipeline/feature_audit.py) 管理特征定义、参考图版本、禁用标签冲突及特征观察协议。
 - [costume_audit.py](../../core/dataset_pipeline/costume_audit.py) 管理标准服装参考图版本、描述和双图逐部位比较协议，并按可见性和差异类型得出结论。

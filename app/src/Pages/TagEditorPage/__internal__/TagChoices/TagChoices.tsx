@@ -1,3 +1,4 @@
+import formStyles from '../../../../components/FormControls/styles.module.css';
 import { useReviewContext } from '../../../../review/context';
 import { splitTags } from '../../../../review/utils';
 import type { TagChoicesProps } from './types';
@@ -20,7 +21,7 @@ export function TagChoices({ frequency = false }: TagChoicesProps) {
           );
         }
         return (
-          <div className='tagChoice' key={tag}>
+          <div className={`tagChoice ${formStyles.compactItems}`} key={tag}>
             <button
               className={`tagChip${selected ? ' active' : ''}`}
               data-tag={frequency ? tag : undefined}

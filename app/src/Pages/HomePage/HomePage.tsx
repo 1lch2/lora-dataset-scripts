@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import formStyles from '../../components/FormControls/styles.module.css';
 import { deleteDataset, getAllDatasetList, importDataset, openDataset } from '../../api/client';
 import type { DatasetImportRequest, DatasetInfo } from '../../api/types';
 import { useReviewContext } from '../../review/context';
@@ -214,7 +215,7 @@ export function HomePage() {
 
           {importing ? (
             <form
-              className={styles.form}
+              className={`${styles.form} ${formStyles.controls}`}
               onSubmit={(event) => {
                 event.preventDefault();
                 if (disabled || !cropMode || !directory.trim()) return;

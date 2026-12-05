@@ -1,5 +1,8 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { DisclosureSummary } from '../../../components/DisclosureSummary';
+import formStyles from '../../../components/FormControls/styles.module.css';
+import { Select } from '../../../components/Select';
 import { getAllDatasetList } from '../../../api/client';
 import {
   cancelDatasetProcessing,
@@ -131,24 +134,25 @@ export function BatchProcessingPage({ active, token, currentDirectory }: BatchPr
         </span>
       </header>
       <div className={styles.layout}>
-        <section className={styles.panel} aria-label='输入与处理范围'>
+        <section className={`${styles.panel} ${formStyles.controls}`} aria-label='输入与处理范围'>
           <h3>01 / 选择处理范围</h3>
           <fieldset disabled={busy} className={styles.fields}>
             <label>
               已有数据集
-              <select
+              <Select
                 value=''
-                onChange={(event) => {
-                  if (event.target.value) setDirectory(event.target.value);
+                onChange={(runDir) => {
+                  const dataset = datasets.data?.datasets.find((item) => item.runDir === runDir);
+                  if (dataset) setDirectory(dataset.inputDir);
                 }}
-              >
-                <option value=''>选择已导入的数据集来源目录</option>
-                {datasets.data?.datasets.map((dataset) => (
-                  <option key={dataset.runDir} value={dataset.inputDir}>
-                    {dataset.name} · {dataset.inputDir}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: '选择已导入的数据集来源目录' },
+                  ...(datasets.data?.datasets ?? []).map((dataset) => ({
+                    value: dataset.runDir,
+                    label: `${dataset.name} · ${dataset.inputDir}`,
+                  })),
+                ]}
+              />
             </label>
             {currentDirectory ? (
               <button type='button' onClick={() => setDirectory(currentDirectory)}>
@@ -181,12 +185,14 @@ export function BatchProcessingPage({ active, token, currentDirectory }: BatchPr
               <fieldset disabled={busy || !scanCurrent} className={styles.fields}>
                 <label>
                   子目录范围
-                  <select value={folder} onChange={(event) => setFolder(event.target.value)}>
-                    <option value=''>全部子目录</option>
-                    {folders.map((name) => (
-                      <option key={name}>{name}</option>
-                    ))}
-                  </select>
+                  <Select
+                    value={folder}
+                    onChange={setFolder}
+                    options={[
+                      { value: '', label: '全部子目录' },
+                      ...folders.map((name) => ({ value: name, label: name })),
+                    ]}
+                  />
                 </label>
                 <label>
                   筛选文件
@@ -244,19 +250,20 @@ export function BatchProcessingPage({ active, token, currentDirectory }: BatchPr
             <p className={styles.empty}>扫描后可按子目录、文件名筛选或逐张勾选。</p>
           )}
         </section>
-        <section className={styles.panel} aria-label='处理选项与结果'>
+        <section className={`${styles.panel} ${formStyles.controls}`} aria-label='处理选项与结果'>
           <h3>02 / 处理与另存</h3>
           <fieldset disabled={busy} className={styles.fields}>
             <label>
               工具
-              <select
+              <Select
                 value={operation}
-                onChange={(event) => setOperation(event.target.value as ToolsRequest['operation'])}
-              >
-                <option value='resize'>按最短边长缩放</option>
-                <option value='reverse'>水平镜像翻转</option>
-                <option value='deduplicate'>图片去重</option>
-              </select>
+                onChange={setOperation}
+                options={[
+                  { value: 'resize', label: '按最短边长缩放' },
+                  { value: 'reverse', label: '水平镜像翻转' },
+                  { value: 'deduplicate', label: '图片去重' },
+                ]}
+              />
             </label>
             {operation === 'resize' ? (
               <>
@@ -290,15 +297,14 @@ export function BatchProcessingPage({ active, token, currentDirectory }: BatchPr
                 </label>
                 <label>
                   重复项处理
-                  <select
+                  <Select
                     value={duplicateMode}
-                    onChange={(event) =>
-                      setDuplicateMode(event.target.value as ToolsRequest['duplicateMode'])
-                    }
-                  >
-                    <option value='separate'>分离保存：kept / duplicates</option>
-                    <option value='omit'>只导出去重结果</option>
-                  </select>
+                    onChange={setDuplicateMode}
+                    options={[
+                      { value: 'separate', label: '分离保存：kept / duplicates' },
+                      { value: 'omit', label: '只导出去重结果' },
+                    ]}
+                  />
                 </label>
                 <p>
                   沿用旧工具的 8×8
@@ -358,7 +364,7 @@ export function BatchProcessingPage({ active, token, currentDirectory }: BatchPr
               <div className={styles.previewList}>
                 {info.groups.map((group) => (
                   <details key={group.keep} open>
-                    <summary>保留：{group.keep}</summary>
+                    <DisclosureSummary>保留：{group.keep}</DisclosureSummary>
                     <ul>
                       {group.duplicates.map((name) => (
                         <li key={name}>重复：{name}</li>

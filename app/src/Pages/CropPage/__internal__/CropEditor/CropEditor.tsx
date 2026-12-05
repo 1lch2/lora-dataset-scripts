@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { DisclosureSummary } from '../../../../components/DisclosureSummary';
+import formStyles from '../../../../components/FormControls/styles.module.css';
+import { Select } from '../../../../components/Select';
 import type { Box } from '../../../../api/types';
 import { useReviewContext } from '../../../../review/context';
 import { CROP_NAMES, imageUrl } from '../../../../review/utils';
@@ -149,19 +152,20 @@ export function CropEditor() {
               接受本图全部待审裁框
             </button>
           </section>
-          <details className='imageSettings'>
-            <summary>倍率与主体</summary>
+          <details className={`imageSettings ${formStyles.controls}`}>
+            <DisclosureSummary>倍率与主体</DisclosureSummary>
             <label>
               工作图倍率
-              <select
+              <Select
                 id='scale'
                 value={v.fields.scale}
-                onChange={(event) => v.handleField('scale', event.target.value)}
-              >
-                <option value='1'>{formatScaleOption('不放大', 1, v.source?.original_size)}</option>
-                <option value='1.5'>{formatScaleOption('1.5 倍', 1.5, v.source?.original_size)}</option>
-                <option value='2'>{formatScaleOption('2 倍', 2, v.source?.original_size)}</option>
-              </select>
+                onChange={(value) => v.handleField('scale', value)}
+                options={[
+                  { value: '1', label: formatScaleOption('不放大', 1, v.source?.original_size) },
+                  { value: '1.5', label: formatScaleOption('1.5 倍', 1.5, v.source?.original_size) },
+                  { value: '2', label: formatScaleOption('2 倍', 2, v.source?.original_size) },
+                ]}
+              />
             </label>
             <button
               id='setScale'
@@ -181,15 +185,15 @@ export function CropEditor() {
               <>
                 <label>
                   主体
-                  <select
+                  <Select
                     id='person'
                     value={v.fields.person}
-                    onChange={(event) => v.handleField('person', event.target.value)}
-                  >
-                    {persons.map((p, i) => (
-                      <option key={i} value={i}>{`人物 ${i + 1} (${p.score.toFixed(2)})`}</option>
-                    ))}
-                  </select>
+                    onChange={(value) => v.handleField('person', value)}
+                    options={persons.map((person, index) => ({
+                      value: String(index),
+                      label: `人物 ${index + 1} (${person.score.toFixed(2)})`,
+                    }))}
+                  />
                 </label>
                 <button
                   id='setPerson'
@@ -204,7 +208,7 @@ export function CropEditor() {
             )}
           </details>
           <details>
-            <summary>检测提示</summary>
+            <DisclosureSummary>检测提示</DisclosureSummary>
             <p id='notes' className='hint'>
               {v.source?.error || (v.source?.notes || []).join('；')}
             </p>

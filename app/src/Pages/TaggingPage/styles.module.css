@@ -117,22 +117,17 @@
   min-width: 0;
   margin: 0;
 }
-.toolbar select {
+.toolbar [role='combobox'] {
   max-width: 100%;
 }
 .toolbar p {
   flex: 1;
 }
 .thresholds {
-  min-width: 0;
-  margin: 0;
-  padding: var(--review-space-2) var(--review-space-3) var(--review-space-3);
-  border: 1px solid var(--color-review-line);
-  border-radius: var(--review-radius);
+  max-width: 720px;
 }
-.thresholds legend {
-  padding-inline: var(--review-space-1);
-  font-weight: 600;
+.thresholds h3 {
+  margin-bottom: var(--review-space-2);
 }
 .thresholdGrid {
   display: grid;
@@ -153,13 +148,13 @@
 }
 .slider > span {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: var(--review-space-2);
 }
 .slider input {
   min-width: 0;
   width: 100%;
-  accent-color: var(--color-review-accent);
 }
 .tagPreview {
   display: flex;

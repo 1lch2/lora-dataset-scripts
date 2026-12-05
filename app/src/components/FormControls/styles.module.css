@@ -1,0 +1,100 @@
+.controls
+  :is(
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='file']),
+    textarea,
+    button:not([role='tab'], .compactItems *, .segmented *)
+  ),
+button.control {
+  padding: 0 var(--review-space-3);
+  border-radius: var(--review-radius);
+  font-size: 13px;
+  line-height: 1.5;
+
+  &:is(button, input) {
+    block-size: var(--review-control-height);
+  }
+
+  &:is(textarea) {
+    padding-block: var(--review-space-2);
+  }
+
+  &:not(:global(.primary)) {
+    border-color: var(--color-review-line);
+
+    &:hover:enabled {
+      border-color: var(--color-review-control);
+    }
+  }
+
+  &:focus-visible {
+    border-color: var(--color-review-accent);
+    outline: 2px solid transparent;
+    box-shadow: var(--review-control-focus-ring);
+
+    @media (forced-colors: active) {
+      outline-color: Highlight;
+    }
+  }
+}
+
+.valueBadge {
+  flex: none;
+  min-width: 28px;
+  padding: 2px var(--review-space-2);
+  background: var(--color-review-tint);
+  border-radius: var(--review-radius);
+  font-family: ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.segmented {
+  display: flex;
+  align-items: center;
+  gap: var(--review-space-1);
+  padding: 3px;
+  background: var(--color-review-tint);
+  border-radius: var(--review-radius);
+}
+
+.segmented > button {
+  flex: 1;
+  height: var(--review-control-compact-height);
+  padding: 0 var(--review-space-2);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-review-muted);
+  white-space: nowrap;
+}
+
+.segmented > button:hover:enabled {
+  color: var(--color-review-ink);
+}
+
+.segmented > button:is([aria-selected='true'], [aria-pressed='true']) {
+  color: var(--color-review-ink);
+  background: var(--color-review-surface);
+  font-weight: 600;
+  box-shadow: 0 1px 2px var(--color-review-shadow);
+}
+
+.segmented > button:focus-visible {
+  outline: 1px solid var(--color-review-accent);
+  outline-offset: -1px;
+  box-shadow: var(--review-control-focus-ring);
+}
+
+.fieldCard {
+  min-width: 0;
+  margin: 0;
+  padding: 20px var(--review-space-6);
+  border: 1px solid var(--color-review-line);
+  border-radius: var(--review-panel-radius);
+  background: var(--color-review-surface);
+}
+
+.fieldTitle {
+  font-size: var(--review-text-md);
+  font-weight: 600;
+}

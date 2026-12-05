@@ -1,0 +1,44 @@
+input.range[type='range'] {
+  width: 100%;
+  appearance: none;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: linear-gradient(
+      to right,
+      var(--color-review-accent) var(--range-fill),
+      var(--color-review-tint) var(--range-fill)
+    )
+    center / 100% 4px no-repeat;
+  cursor: pointer;
+}
+
+.range::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--color-review-accent);
+  border-radius: 50%;
+  background: var(--color-review-surface);
+  box-shadow: 0 1px 2px var(--color-review-shadow);
+}
+
+.range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--color-review-accent);
+  border-radius: 50%;
+  background: var(--color-review-surface);
+  box-shadow: 0 1px 2px var(--color-review-shadow);
+}
+
+input.range[type='range']:focus-visible {
+  outline: 1px solid var(--color-review-accent);
+  box-shadow: var(--review-control-focus-ring);
+}
+
+input.range[type='range']:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

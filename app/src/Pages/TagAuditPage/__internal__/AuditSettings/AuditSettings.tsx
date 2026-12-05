@@ -1,4 +1,9 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState, type PropsWithChildren } from 'react';
+import { DisclosureSummary } from '../../../../components/DisclosureSummary';
+import formStyles from '../../../../components/FormControls/styles.module.css';
+import { RangeInput } from '../../../../components/RangeInput';
+import { Select } from '../../../../components/Select';
+import { Switch } from '../../../../components/Switch';
 import type {
   TagAuditCostumeDescriptionModelOptions,
   TagAuditCostumeEndpointType,
@@ -20,6 +25,8 @@ const GENERATION_FIELDS = [
 ] as const;
 const REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 const DEEPSEEK_DESCRIPTION_MODEL = { endpoint: 'https://api.deepseek.com', model: 'deepseek-flash' };
+const MIN_CONCURRENCY = 1;
+const MAX_CONCURRENCY = 16;
 
 interface ModelFieldsProps {
   options: TagAuditModelOptions;
@@ -77,6 +84,15 @@ function GenerationFields({ options, onChange, useProjectDefaults }: GenerationF
   );
 }
 
+function AdvancedOptions({ children }: PropsWithChildren) {
+  return (
+    <details className={styles.advanced}>
+      <DisclosureSummary>高级选项</DisclosureSummary>
+      <div className={styles.advancedContent}>{children}</div>
+    </details>
+  );
+}
+
 export function AuditSettings({
   options,
   costumeDescriptionModel,
@@ -88,6 +104,7 @@ export function AuditSettings({
   onForbiddenChange,
   onUnloadForge,
 }: AuditSettingsProps) {
+  const sectionId = useId();
   const concurrencyId = useId();
   const unloadHintId = useId();
   const apiKeyHintId = useId();
@@ -137,61 +154,63 @@ export function AuditSettings({
   }
 
   return (
-    <div className={styles.settings}>
+    <div className={`${styles.settings} ${formStyles.controls}`}>
       <h2>检查设置</h2>
       <p>通用设置随检查保存到当前数据集。</p>
-      <fieldset disabled={disabled}>
-        <legend>本地视觉模型</legend>
+      <fieldset
+        className={`${formStyles.fieldCard} ${styles.card}`}
+        aria-labelledby={`${sectionId}-visual`}
+        disabled={disabled}
+      >
+        <h3 id={`${sectionId}-visual`}>本地视觉模型</h3>
         <ModelConnectionFields options={options} onChange={handleModelChange} />
-        <div>
-          <div className={styles.concurrencyHeader}>
-            <label htmlFor={concurrencyId}>并发请求数</label>
-            <output htmlFor={concurrencyId}>{concurrency}</output>
+        <div className={styles.concurrencyField}>
+          <label htmlFor={concurrencyId}>并发请求数</label>
+          <div className={styles.concurrencyRow}>
+            <RangeInput
+              id={concurrencyId}
+              min={MIN_CONCURRENCY}
+              max={MAX_CONCURRENCY}
+              step={1}
+              value={concurrency}
+              onChange={(event) =>
+                onOptionsChange({ ...options, concurrency: event.currentTarget.valueAsNumber })
+              }
+            />
+            <output className={formStyles.valueBadge} htmlFor={concurrencyId}>
+              {concurrency}
+            </output>
           </div>
-          <input
-            id={concurrencyId}
-            className={styles.concurrency}
-            type='range'
-            min={1}
-            max={16}
-            step={1}
-            value={concurrency}
-            onChange={(event) =>
-              onOptionsChange({ ...options, concurrency: event.currentTarget.valueAsNumber })
-            }
-          />
         </div>
-        <details>
-          <summary>高级选项</summary>
-          <div className='mt-3 flex flex-col gap-3'>
-            <GenerationFields options={options} onChange={handleModelChange} useProjectDefaults />
-            <p>输出上限包含思考和最终答复，留空使用 8192。采样参数留空时使用模型服务的默认值。</p>
-          </div>
-        </details>
+        <AdvancedOptions>
+          <GenerationFields options={options} onChange={handleModelChange} useProjectDefaults />
+          <p>输出上限包含思考和最终答复，留空使用 8192。采样参数留空时使用模型服务的默认值。</p>
+        </AdvancedOptions>
       </fieldset>
-      <fieldset disabled={disabled}>
-        <legend>标准服装描述模型</legend>
-        <label className={styles.check}>
-          <input
-            type='checkbox'
-            checked={useCustomModel}
-            onChange={(event) => handleCustomModelChange(event.target.checked)}
-          />
-          为标准服装描述使用独立模型
-        </label>
+      <fieldset
+        className={`${formStyles.fieldCard} ${styles.card}`}
+        aria-labelledby={`${sectionId}-description`}
+        disabled={disabled}
+      >
+        <div className={styles.cardHeading}>
+          <h3 id={`${sectionId}-description`}>标准服装描述模型</h3>
+          <Switch checked={useCustomModel} onChange={handleCustomModelChange}>
+            为标准服装描述使用独立模型
+          </Switch>
+        </div>
         {useCustomModel ? (
           <>
             <label>
               API 端点类型
-              <select
+              <Select
                 value={endpointType}
-                onChange={(event) =>
-                  setEndpointType(event.currentTarget.value === 'deepseek' ? 'deepseek' : 'openai')
-                }
-              >
-                <option value='openai'>OpenAI Chat Completions 兼容</option>
-                <option value='deepseek'>DeepSeek</option>
-              </select>
+                onChange={setEndpointType}
+                disabled={disabled}
+                options={[
+                  { value: 'openai', label: 'OpenAI Chat Completions 兼容' },
+                  { value: 'deepseek', label: 'DeepSeek' },
+                ]}
+              />
             </label>
             <ModelConnectionFields
               options={descriptionOptions}
@@ -212,32 +231,22 @@ export function AuditSettings({
               />
             </label>
             <p id={apiKeyHintId}>密钥按接口地址保存在当前浏览器。清空后保存可删除。</p>
-            <details>
-              <summary>高级选项</summary>
-              <div className='mt-3 flex flex-col gap-3'>
-                <GenerationFields options={descriptionOptions} onChange={handleDescriptionChange} />
-                <label>
-                  推理强度
-                  <select
-                    value={descriptionOptions.reasoning_effort ?? ''}
-                    onChange={(event) => {
-                      const value = event.currentTarget.value;
-                      handleDescriptionChange({
-                        reasoning_effort: REASONING_EFFORTS.find((effort) => effort === value),
-                      });
-                    }}
-                  >
-                    <option value=''>模型默认</option>
-                    {REASONING_EFFORTS.map((effort) => (
-                      <option key={effort} value={effort}>
-                        {effort}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p>只向模型接口发送已填写的高级选项。</p>
-              </div>
-            </details>
+            <AdvancedOptions>
+              <GenerationFields options={descriptionOptions} onChange={handleDescriptionChange} />
+              <label>
+                推理强度
+                <Select
+                  value={descriptionOptions.reasoning_effort ?? ''}
+                  disabled={disabled}
+                  onChange={(value) => handleDescriptionChange({ reasoning_effort: value || undefined })}
+                  options={[
+                    { value: '', label: '模型默认' },
+                    ...REASONING_EFFORTS.map((effort) => ({ value: effort, label: effort })),
+                  ]}
+                />
+              </label>
+              <p>只向模型接口发送已填写的高级选项。</p>
+            </AdvancedOptions>
           </>
         ) : null}
         <p>保存后生效。关闭时使用本地视觉模型配置。</p>
@@ -254,15 +263,23 @@ export function AuditSettings({
           保存描述模型设置
         </button>
       </fieldset>
-      <fieldset disabled={disabled}>
-        <legend>Forge 模型</legend>
+      <fieldset
+        className={`${formStyles.fieldCard} ${styles.card}`}
+        aria-labelledby={`${sectionId}-forge`}
+        disabled={disabled}
+      >
+        <h3 id={`${sectionId}-forge`}>Forge 模型</h3>
         <p id={unloadHintId}>建议在 WebUI Forge 空闲时卸载生图模型，为 LLM 检查腾出显存和内存空间。</p>
         <button type='button' className='self-start' aria-describedby={unloadHintId} onClick={onUnloadForge}>
           {unloadingForge ? '正在卸载 Forge 生图模型…' : '卸载 Forge 生图模型'}
         </button>
       </fieldset>
-      <fieldset disabled={disabled}>
-        <legend>检查规则</legend>
+      <fieldset
+        className={`${formStyles.fieldCard} ${styles.card}`}
+        aria-labelledby={`${sectionId}-rules`}
+        disabled={disabled}
+      >
+        <h3 id={`${sectionId}-rules`}>检查规则</h3>
         <label className={styles.check}>
           <input
             type='checkbox'

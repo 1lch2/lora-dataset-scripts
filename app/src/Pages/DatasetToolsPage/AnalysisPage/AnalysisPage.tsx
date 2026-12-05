@@ -1,3 +1,6 @@
+import { DisclosureSummary } from '../../../components/DisclosureSummary';
+import formStyles from '../../../components/FormControls/styles.module.css';
+import { Select } from '../../../components/Select';
 import { useAnalysis } from './useAnalysis';
 import { fmt, pct, ratio } from './utils';
 import { Histogram } from './__internal__/Histogram';
@@ -14,7 +17,7 @@ export function AnalysisPage({ token, active }: AnalysisPageProps) {
         <p className='hint'>
           本地只读分析 · 不上传图片 · 不展示缩略图 · 不修改源文件。只有点击开始后才读取指定目录。
         </p>
-        <form id='analysisForm' onSubmit={a.handleSubmit}>
+        <form id='analysisForm' className={formStyles.controls} onSubmit={a.handleSubmit}>
           <label>
             图片目录
             <input
@@ -65,7 +68,7 @@ export function AnalysisPage({ token, active }: AnalysisPageProps) {
             </label>
           </div>
           <details>
-            <summary>分析设置</summary>
+            <DisclosureSummary>分析设置</DisclosureSummary>
             <div className='analysisSettings'>
               <label>
                 相似比较图片上限
@@ -220,7 +223,7 @@ export function AnalysisPage({ token, active }: AnalysisPageProps) {
         </section>
         <section className='analysisSection'>
           <h3>逐图指标与筛选</h3>
-          <div className='analysisSettings'>
+          <div className={`analysisSettings ${formStyles.controls}`}>
             <label>
               文件名
               <input
@@ -233,31 +236,33 @@ export function AnalysisPage({ token, active }: AnalysisPageProps) {
             </label>
             <label>
               排序
-              <select
+              <Select
                 id='analysisSort'
                 value={a.fields.analysisSort}
-                onChange={(event) => a.setField('analysisSort', event.target.value)}
-              >
-                <option value='brightness'>平均亮度</option>
-                <option value='highlights'>高光占比</option>
-                <option value='shadows'>暗部占比</option>
-                <option value='contrast'>对比度</option>
-                <option value='saturation'>饱和度</option>
-                <option value='detail'>细节强度</option>
-                <option value='megapixels'>像素面积</option>
-                <option value='person_area'>人物占比</option>
-              </select>
+                onChange={(value) => a.setField('analysisSort', value)}
+                options={[
+                  { value: 'brightness', label: '平均亮度' },
+                  { value: 'highlights', label: '高光占比' },
+                  { value: 'shadows', label: '暗部占比' },
+                  { value: 'contrast', label: '对比度' },
+                  { value: 'saturation', label: '饱和度' },
+                  { value: 'detail', label: '细节强度' },
+                  { value: 'megapixels', label: '像素面积' },
+                  { value: 'person_area', label: '人物占比' },
+                ]}
+              />
             </label>
             <label>
               顺序
-              <select
+              <Select
                 id='analysisOrder'
                 value={a.fields.analysisOrder}
-                onChange={(event) => a.setField('analysisOrder', event.target.value)}
-              >
-                <option value='desc'>降序</option>
-                <option value='asc'>升序</option>
-              </select>
+                onChange={(value) => a.setField('analysisOrder', value)}
+                options={[
+                  { value: 'desc', label: '降序' },
+                  { value: 'asc', label: '升序' },
+                ]}
+              />
             </label>
           </div>
           <p
@@ -317,7 +322,7 @@ export function AnalysisPage({ token, active }: AnalysisPageProps) {
             </button>
           </div>
           <details>
-            <summary>读取失败的文件</summary>
+            <DisclosureSummary>读取失败的文件</DisclosureSummary>
             <div id='analysisErrors'>
               {a.report?.errors.map((e, i) => (
                 <p key={i}>{`${e.file} · ${e.error}`}</p>

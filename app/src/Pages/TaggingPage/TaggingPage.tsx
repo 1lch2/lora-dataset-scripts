@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useIsFetching, useMutation, useQueryClient } from '@tanstack/react-query';
+import formStyles from '../../components/FormControls/styles.module.css';
+import { RangeInput } from '../../components/RangeInput';
+import { Select } from '../../components/Select';
 import { getRunInfo, updateReview } from '../../api/client';
 import type { EditRequest, TaggingFilters, TaggingMode } from '../../api/types';
 import { useReviewContext } from '../../review/context';
@@ -27,14 +30,15 @@ function ThresholdControl({ label, value, disabled, onChange }: ThresholdControl
     <label className={styles.slider}>
       <span>
         {label}
-        <span aria-hidden='true'>{value.toFixed(2)}</span>
+        <span className={formStyles.valueBadge} aria-hidden='true'>
+          {value.toFixed(2)}
+        </span>
       </span>
-      <input
+      <RangeInput
         aria-label={label}
-        type='range'
-        min='0.01'
-        max='1'
-        step='0.01'
+        min={0.01}
+        max={1}
+        step={0.01}
         value={value}
         disabled={disabled}
         onChange={(event) => onChange(Number(event.target.value))}
@@ -49,6 +53,7 @@ export function TaggingPage() {
   const retagDialog = useRef<HTMLDialogElement>(null);
   const retagTitle = useId();
   const retagDescription = useId();
+  const thresholdsTitle = useId();
   const refreshing = useIsFetching({ queryKey: ['run'], exact: true }) > 0;
   const [loadedJobId, setLoadedJobId] = useState(v.job.status === 'running' ? undefined : v.job.id);
   const [resultLoadError, setResultLoadError] = useState('');
@@ -213,8 +218,14 @@ export function TaggingPage() {
   const showWd = mixed || mode === 'wd' || scored.some((sample) => sample.evidence.mode === 'wd');
   const showPixai = mixed || mode === 'pixai' || scored.some((sample) => sample.evidence.mode === 'pixai');
   const thresholds = (
-    <fieldset className={styles.thresholds} disabled={disabled}>
-      <legend>标签保留下限</legend>
+    <fieldset
+      className={`${formStyles.fieldCard} ${styles.thresholds}`}
+      aria-labelledby={thresholdsTitle}
+      disabled={disabled}
+    >
+      <h3 id={thresholdsTitle} className={formStyles.fieldTitle}>
+        标签保留下限
+      </h3>
       <div className={styles.thresholdGrid}>
         {showWd ? (
           <ThresholdControl
@@ -253,20 +264,21 @@ export function TaggingPage() {
     </fieldset>
   );
   const settings = (
-    <section className={styles.controls} aria-label='打标设置'>
+    <section className={`${styles.controls} ${formStyles.controls}`} aria-label='打标设置'>
       <h2>打标设置</h2>
       <div className={styles.toolbar}>
         <label>
           打标模型
-          <select
+          <Select
             value={mode}
             disabled={disabled}
-            onChange={(event) => setMode(event.target.value as TaggingMode)}
-          >
-            <option value='wd'>WD EVA02 Large v3</option>
-            <option value='pixai'>PixAI v1.0</option>
-            <option value='mixed'>混合 · WD + PixAI</option>
-          </select>
+            onChange={setMode}
+            options={[
+              { value: 'wd', label: 'WD EVA02 Large v3' },
+              { value: 'pixai', label: 'PixAI v1.0' },
+              { value: 'mixed', label: '混合 · WD + PixAI' },
+            ]}
+          />
         </label>
         <button
           type='button'
@@ -403,28 +415,30 @@ export function TaggingPage() {
                   {selectedSample.name}
                 </h2>
               ) : null}
-              <div className={styles.toolbar}>
+              <div className={`${styles.toolbar} ${formStyles.controls}`}>
                 <label htmlFor='taggingTagSort'>
                   排序
-                  <select
+                  <Select
                     id='taggingTagSort'
                     value={tagSort}
-                    onChange={(event) => handleTagSort(event.target.value as TagSort)}
-                  >
-                    <option value='confidence'>置信度</option>
-                    <option value='alpha'>字母顺序</option>
-                  </select>
+                    onChange={handleTagSort}
+                    options={[
+                      { value: 'confidence', label: '置信度' },
+                      { value: 'alpha', label: '字母顺序' },
+                    ]}
+                  />
                 </label>
                 <label htmlFor='taggingTagOrder'>
                   顺序
-                  <select
+                  <Select
                     id='taggingTagOrder'
                     value={tagOrder}
-                    onChange={(event) => setTagOrder(event.target.value as TagSortOrder)}
-                  >
-                    <option value='desc'>降序</option>
-                    <option value='asc'>升序</option>
-                  </select>
+                    onChange={setTagOrder}
+                    options={[
+                      { value: 'desc', label: '降序' },
+                      { value: 'asc', label: '升序' },
+                    ]}
+                  />
                 </label>
                 {selectedSample ? (
                   <button

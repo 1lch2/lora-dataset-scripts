@@ -1,3 +1,4 @@
+import { Select } from '../../../../components/Select';
 import { useReviewContext } from '../../../../review/context';
 import { CROP_NAMES, imageUrl } from '../../../../review/utils';
 import { TagChoices } from '../TagChoices';
@@ -9,21 +10,21 @@ export function TagFilters() {
       <div className='sampleFilterToolbar'>
         <label>
           裁切类型
-          <select
+          <Select
             id='kind'
-            name='kind'
             value={v.fields.kind}
-            onChange={(event) => v.handleField('kind', event.target.value)}
-          >
-            <option value=''>全部</option>
-            <option value='full'>完整图</option>
-            <option value='head'>头部</option>
-            <option value='upper'>腰上</option>
-            <option value='knees'>膝盖以上</option>
-            <option value='eyes_calf'>眼睛到小腿</option>
-            <option value='lower'>下半身</option>
-            <option value='manual'>手动</option>
-          </select>
+            onChange={(value) => v.handleField('kind', value)}
+            options={[
+              { value: '', label: '全部' },
+              { value: 'full', label: '完整图' },
+              { value: 'head', label: '头部' },
+              { value: 'upper', label: '腰上' },
+              { value: 'knees', label: '膝盖以上' },
+              { value: 'eyes_calf', label: '眼睛到小腿' },
+              { value: 'lower', label: '下半身' },
+              { value: 'manual', label: '手动' },
+            ]}
+          />
         </label>
         <button id='resetTagFilters' disabled={v.busy} onClick={() => v.handleAction('resetTagFilters')}>
           清除筛选
@@ -45,14 +46,15 @@ export function TagFilters() {
           </label>
           <label>
             包含逻辑
-            <select
+            <Select
               id='hasLogic'
               value={v.fields.hasLogic}
-              onChange={(event) => v.handleField('hasLogic', event.target.value)}
-            >
-              <option value='all'>AND · 同时包含</option>
-              <option value='any'>OR · 任意包含</option>
-            </select>
+              onChange={(value) => v.handleField('hasLogic', value)}
+              options={[
+                { value: 'all', label: 'AND · 同时' },
+                { value: 'any', label: 'OR · 任意' },
+              ]}
+            />
           </label>
         </div>
         <div className='fieldRow filterCondition'>
@@ -70,14 +72,15 @@ export function TagFilters() {
           </label>
           <label>
             排除逻辑
-            <select
+            <Select
               id='notLogic'
               value={v.fields.notLogic}
-              onChange={(event) => v.handleField('notLogic', event.target.value)}
-            >
-              <option value='any'>OR · 排除任意命中</option>
-              <option value='all'>AND · 排除全部命中</option>
-            </select>
+              onChange={(value) => v.handleField('notLogic', value)}
+              options={[
+                { value: 'any', label: 'OR · 排除任意' },
+                { value: 'all', label: 'AND · 排除全部' },
+              ]}
+            />
           </label>
         </div>
       </div>
@@ -127,39 +130,42 @@ export function TagFilters() {
         </label>
         <label>
           匹配
-          <select
+          <Select
             id='tagSearchMode'
             value={v.fields.tagSearchMode}
-            onChange={(event) => v.handleField('tagSearchMode', event.target.value)}
-          >
-            <option value='contains'>包含</option>
-            <option value='prefix'>前缀</option>
-            <option value='suffix'>后缀</option>
-            <option value='exact'>完整标签</option>
-            <option value='regex'>正则表达式</option>
-          </select>
+            onChange={(value) => v.handleField('tagSearchMode', value)}
+            options={[
+              { value: 'contains', label: '包含' },
+              { value: 'prefix', label: '前缀' },
+              { value: 'suffix', label: '后缀' },
+              { value: 'exact', label: '完整标签' },
+              { value: 'regex', label: '正则表达式' },
+            ]}
+          />
         </label>
         <label>
           排序
-          <select
+          <Select
             id='tagSort'
             value={v.fields.tagSort}
-            onChange={(event) => v.handleField('tagSort', event.target.value)}
-          >
-            <option value='frequency'>出现频率</option>
-            <option value='alpha'>字母顺序</option>
-          </select>
+            onChange={(value) => v.handleField('tagSort', value)}
+            options={[
+              { value: 'frequency', label: '出现频率' },
+              { value: 'alpha', label: '字母顺序' },
+            ]}
+          />
         </label>
         <label>
           顺序
-          <select
+          <Select
             id='tagOrder'
             value={v.fields.tagOrder}
-            onChange={(event) => v.handleField('tagOrder', event.target.value)}
-          >
-            <option value='desc'>降序</option>
-            <option value='asc'>升序</option>
-          </select>
+            onChange={(value) => v.handleField('tagOrder', value)}
+            options={[
+              { value: 'desc', label: '降序' },
+              { value: 'asc', label: '升序' },
+            ]}
+          />
         </label>
       </div>
       <p id='tagSearchError' className='error' role='status'>

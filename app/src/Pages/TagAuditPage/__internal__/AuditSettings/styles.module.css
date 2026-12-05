@@ -1,8 +1,8 @@
 .settings {
   display: flex;
   flex-direction: column;
-  gap: var(--review-space-3);
-  width: min(100%, 680px);
+  gap: var(--review-space-4);
+  width: min(100%, 720px);
 }
 
 .settings h2 {
@@ -14,15 +14,22 @@
   color: var(--color-review-muted);
 }
 
-.settings fieldset {
+.card {
   display: flex;
   flex-direction: column;
   gap: var(--review-space-3);
-  min-width: 0;
-  margin: 0;
-  padding: var(--review-space-3);
-  border: 1px solid var(--color-review-line);
-  border-radius: var(--review-radius);
+}
+
+.card h3 {
+  font-size: var(--review-text-md);
+  font-weight: 600;
+}
+
+.cardHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--review-space-2);
 }
 
 .settings label {
@@ -35,16 +42,37 @@
   gap: var(--review-space-2);
 }
 
-.concurrencyHeader {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--review-space-2);
+.cardHeading > label {
+  margin-inline-start: auto;
 }
 
-input.concurrency[type='range'] {
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  accent-color: var(--color-review-accent);
+.concurrencyField {
+  display: grid;
+  gap: var(--review-space-1);
+}
+
+.concurrencyRow {
+  display: flex;
+  align-items: center;
+  gap: var(--review-space-2);
+  max-width: 360px;
+}
+
+.concurrencyRow > input {
+  flex: 1;
+}
+
+.advanced {
+  border-top: 1px solid var(--color-review-line);
+}
+
+.advanced > summary {
+  margin-top: var(--review-space-1);
+}
+
+.advancedContent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--review-space-3);
+  padding-top: var(--review-space-2);
 }

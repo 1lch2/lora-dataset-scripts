@@ -6,7 +6,6 @@
   flex: 1;
 }
 .toolbar,
-.modes,
 .slider {
   display: flex;
   align-items: center;
@@ -19,11 +18,6 @@
   margin: 0;
   flex-direction: row;
   align-items: center;
-}
-.modes button[aria-pressed='true'] {
-  background: var(--color-review-tint);
-  border-color: var(--color-review-ink);
-  font-weight: 600;
 }
 .viewport {
   flex: 1;
@@ -76,5 +70,4 @@
 .slider input {
   flex: 1;
   min-width: 0;
-  accent-color: var(--color-review-ink);
 }

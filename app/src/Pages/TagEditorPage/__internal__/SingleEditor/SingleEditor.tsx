@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '../../../../components/DisclosureSummary';
 import { useReviewContext } from '../../../../review/context';
 import { CROP_NAMES, imageUrl } from '../../../../review/utils';
 
@@ -17,7 +18,7 @@ export function SingleEditor() {
         {v.tags.focused ? `${v.tags.focused[0].relative} · ${CROP_NAMES[v.tags.focused[1].kind]}` : ''}
       </p>
       <details>
-        <summary>图片预览</summary>
+        <DisclosureSummary>图片预览</DisclosureSummary>
         <img
           id='singlePreview'
           alt='当前编辑样本'

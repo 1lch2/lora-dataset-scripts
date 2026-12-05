@@ -1,5 +1,8 @@
 import { useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
+import formStyles from '../FormControls/styles.module.css';
+import { RangeInput } from '../RangeInput';
+import { Select } from '../Select';
 import type { ImageCompareProps } from './types';
 import styles from './styles.module.css';
 
@@ -27,7 +30,7 @@ export function ImageCompare({
   return (
     <div className={styles.compare}>
       <div className={styles.toolbar}>
-        <div role='group' aria-label='预览模式' className={styles.modes}>
+        <div role='group' aria-label='预览模式' className={formStyles.segmented}>
           {[
             ['compare', '对比'],
             ['original', '原图'],
@@ -40,11 +43,15 @@ export function ImageCompare({
         </div>
         <label>
           显示比例
-          <select value={zoom} onChange={(event) => setZoom(event.target.value)}>
-            <option value='fit'>{fitToViewport ? '适应窗口' : '适应宽度'}</option>
-            <option value='1'>100%</option>
-            <option value='2'>200%</option>
-          </select>
+          <Select
+            value={zoom}
+            onChange={setZoom}
+            options={[
+              { value: 'fit', label: fitToViewport ? '适应窗口' : '适应宽度' },
+              { value: '1', label: '100%' },
+              { value: '2', label: '200%' },
+            ]}
+          />
         </label>
         <span>
           {width} × {height}
@@ -91,11 +98,10 @@ export function ImageCompare({
       {mode === 'compare' ? (
         <label className={styles.slider}>
           原图
-          <input
+          <RangeInput
             aria-label='前后对比分割线'
-            type='range'
-            min='0'
-            max='100'
+            min={0}
+            max={100}
             value={split}
             onChange={(event) => setSplit(Number(event.target.value))}
           />

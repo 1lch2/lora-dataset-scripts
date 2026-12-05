@@ -1,0 +1,70 @@
+.switch {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--review-space-2);
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin: 0;
+  color: var(--color-review-muted);
+  cursor: pointer;
+}
+
+.switch input[type='checkbox'] {
+  position: absolute;
+  inset-inline-end: 0;
+  width: 34px;
+  height: 20px;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.switchTrack {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  border: 1px solid var(--color-review-control);
+  border-radius: 999px;
+  background: var(--color-review-tint);
+  pointer-events: none;
+}
+
+.switchTrack::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--color-review-control);
+  border-radius: 50%;
+  background: var(--color-review-surface);
+  transition: transform var(--review-duration) ease;
+}
+
+.switch input:checked + .switchTrack {
+  border-color: var(--color-review-accent);
+  background: var(--color-review-accent);
+}
+
+.switch input:checked + .switchTrack::after {
+  transform: translateX(14px);
+  border-color: var(--color-review-surface);
+}
+
+.switch input:focus-visible + .switchTrack {
+  outline: 1px solid var(--color-review-accent);
+  box-shadow: var(--review-control-focus-ring);
+}
+
+.switch input:disabled + .switchTrack {
+  opacity: 0.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switchTrack::after {
+    transition: none;
+  }
+}

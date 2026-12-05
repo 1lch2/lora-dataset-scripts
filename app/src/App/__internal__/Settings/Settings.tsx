@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { DisclosureSummary } from '../../../components/DisclosureSummary';
+import formStyles from '../../../components/FormControls/styles.module.css';
 import { request } from '../../../api/client';
 import { useReviewContext } from '../../../review/context';
 import type { SettingsInfo, SettingsProps, SettingsValues } from './types';
@@ -40,6 +42,7 @@ function SettingsForm({ info, token, busy, onClose }: SettingsFormProps) {
   }
   return (
     <form
+      className={formStyles.controls}
       onSubmit={(event) => {
         event.preventDefault();
         mutation.mutate();
@@ -66,7 +69,7 @@ function SettingsForm({ info, token, busy, onClose }: SettingsFormProps) {
         </p>
         <p>打标模型和置信度范围在“打标”页选择。标签整理 CSV 已内置，无需填写路径。</p>
         <details>
-          <summary>处理参数</summary>
+          <DisclosureSummary>处理参数</DisclosureSummary>
           <p>保存后用于当前及之后打开的数据集；不会自动重新处理图片。</p>
           {(
             [

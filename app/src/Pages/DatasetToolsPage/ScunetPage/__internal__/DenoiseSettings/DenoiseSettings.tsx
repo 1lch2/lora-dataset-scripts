@@ -1,5 +1,8 @@
 import { useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import formStyles from '../../../../../components/FormControls/styles.module.css';
+import { Select } from '../../../../../components/Select';
+import { Switch } from '../../../../../components/Switch';
 import { getAllScunetModelList } from '../../api';
 import imageStyles from '../../../imageTool.module.css';
 import type { DenoiseSettingsProps } from './types';
@@ -17,14 +20,15 @@ function ModelSelect({ id, label, value, models, onChange }: ModelSelectProps) {
   return (
     <label htmlFor={id}>
       {label}
-      <select id={id} name={id} value={value} onChange={(event) => onChange(event.target.value)}>
-        {!models.includes(value) ? <option value={value}>{value}</option> : null}
-        {models.map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
-        ))}
-      </select>
+      <Select
+        id={id}
+        value={value}
+        onChange={onChange}
+        options={[
+          ...(!models.includes(value) ? [{ value, label: value }] : []),
+          ...models.map((name) => ({ value: name, label: name })),
+        ]}
+      />
     </label>
   );
 }
@@ -49,7 +53,7 @@ export function DenoiseSettings({ active, values, onChange }: DenoiseSettingsPro
       aria-labelledby='scunetSettingsTab'
       hidden={!active}
     >
-      <div className={`${imageStyles.panel} ${styles.settings}`}>
+      <div className={`${imageStyles.panel} ${styles.settings} ${formStyles.controls}`}>
         <div className={styles.heading}>
           <h3>Forge 降噪模型</h3>
           <button type='button' disabled={modelList.isFetching} onClick={() => void modelList.refetch()}>
@@ -59,17 +63,15 @@ export function DenoiseSettings({ active, values, onChange }: DenoiseSettingsPro
         <fieldset className={imageStyles.fields}>
           <legend className='sr-only'>降噪模型设置</legend>
           <div className={styles.fusionRow}>
-            <label className={imageStyles.check}>
-              <input
-                type='checkbox'
-                name='fusion'
-                checked={values.fusion}
-                aria-describedby='scunetFusionHint'
-                onChange={(event) => onChange({ ...values, fusion: event.target.checked })}
-              />
+            <Switch
+              name='fusion'
+              checked={values.fusion}
+              aria-describedby='scunetFusionHint'
+              onChange={(fusion) => onChange({ ...values, fusion })}
+            >
               双模型降噪融合
-            </label>
-            <div className={styles.help}>
+            </Switch>
+            <div className={`${styles.help} ${formStyles.compactItems}`}>
               <button
                 type='button'
                 className={styles.helpButton}

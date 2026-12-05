@@ -1,6 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { DisclosureSummary } from '../../components/DisclosureSummary';
+import formStyles from '../../components/FormControls/styles.module.css';
+import { Select } from '../../components/Select';
 import {
   addAuditFeature,
   deleteAuditFeature,
@@ -373,8 +376,10 @@ function FeatureForm({
 
   return (
     <form action='/api/tag-audit/feature' method='post' onSubmit={handleSubmit} aria-labelledby={heading}>
-      <fieldset disabled={disabled}>
-        <legend id={heading}>{feature ? '编辑核心特征' : '新增核心特征'}</legend>
+      <fieldset className={formStyles.fieldCard} aria-labelledby={heading} disabled={disabled}>
+        <h3 id={heading} className={formStyles.fieldTitle}>
+          {feature ? '编辑核心特征' : '新增核心特征'}
+        </h3>
         <div className={styles.detail}>
           <div className={styles.toolbar}>
             <button
@@ -934,28 +939,32 @@ export function TagAuditPage() {
           {anomalyMode ? (
             <label>
               类型
-              <select
+              <Select
                 value={category}
                 disabled={!!retryStatus}
-                onChange={(event) => handleFilter(status, event.target.value as AuditCategory)}
-              >
-                <option value='all'>全部类型</option>
-                <option value='framing'>{CATEGORY_LABELS.framing}</option>
-                <option value='count'>{CATEGORY_LABELS.count}</option>
-                <option value='rule'>{CATEGORY_LABELS.rule}</option>
-              </select>
+                onChange={(value) => handleFilter(status, value)}
+                options={[
+                  { value: 'all', label: '全部类型' },
+                  { value: 'framing', label: CATEGORY_LABELS.framing },
+                  { value: 'count', label: CATEGORY_LABELS.count },
+                  { value: 'rule', label: CATEGORY_LABELS.rule },
+                ]}
+              />
             </label>
           ) : null}
           <label>
             状态
-            <select value={status} onChange={(event) => handleFilter(event.target.value as AuditFilter)}>
-              <option value='all'>全部状态</option>
-              {Object.entries(statusLabels).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
+            <Select
+              value={status}
+              onChange={(value) => handleFilter(value)}
+              options={[
+                { value: 'all', label: '全部状态' },
+                ...Object.entries(statusLabels).map(([value, label]) => ({
+                  value: value as AuditFilter,
+                  label,
+                })),
+              ]}
+            />
           </label>
         </div>
         {featureMode && latest ? (
@@ -1157,18 +1166,16 @@ export function TagAuditPage() {
             <>
               <label>
                 查看特征
-                <select
+                <Select
                   disabled={disabled || !!form || !features.length}
                   value={feature?.id || ''}
-                  onChange={(event) => handleFeatureChange(event.target.value)}
-                >
-                  {!features.length ? <option value=''>暂无特征</option> : null}
-                  {features.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={handleFeatureChange}
+                  options={
+                    features.length
+                      ? features.map((item) => ({ value: item.id, label: item.name }))
+                      : [{ value: '', label: '暂无特征' }]
+                  }
+                />
               </label>
               <div className={styles.toolbar}>
                 <button disabled={disabled || !!form} onClick={() => setForm('new')}>
@@ -1310,8 +1317,14 @@ export function TagAuditPage() {
             </div>
           ) : null}
           {featureMode && features.length ? (
-            <fieldset disabled={disabled || !!form}>
-              <legend>要检查的特征</legend>
+            <fieldset
+              className={formStyles.fieldCard}
+              aria-labelledby='auditFeatureChoicesTitle'
+              disabled={disabled || !!form}
+            >
+              <h3 id='auditFeatureChoicesTitle' className={formStyles.fieldTitle}>
+                要检查的特征
+              </h3>
               <div className={`${styles.toolbar} ${styles.featureChoices}`}>
                 {features.map((item) => (
                   <label key={item.id}>
@@ -1380,7 +1393,7 @@ export function TagAuditPage() {
             </p>
           ) : null}
           <details>
-            <summary>应用历史与撤销</summary>
+            <DisclosureSummary>应用历史与撤销</DisclosureSummary>
             <p>图片或标签有后续编辑时，需先撤销后续批次，或在标签编辑中手动恢复。</p>
             {[...(audit?.batches || [])].reverse().map((batch, index) => (
               <div key={batch.id} className={styles.toolbar}>
@@ -1419,7 +1432,9 @@ export function TagAuditPage() {
         <div
           key={item}
           id={panel}
-          className={item === 'settings' ? styles.settingsPanel : styles.checkPanel}
+          className={
+            item === 'settings' ? styles.settingsPanel : `${styles.checkPanel} ${formStyles.controls}`
+          }
           role='tabpanel'
           aria-labelledby={tab}
           hidden={item !== section}

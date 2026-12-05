@@ -1,5 +1,8 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import formStyles from '../../../components/FormControls/styles.module.css';
+import { Select } from '../../../components/Select';
+import { Switch } from '../../../components/Switch';
 import { executeDenoise, getDenoiseImageUrl, getDenoiseInfo, loadDenoiseModels } from './api';
 import { ImageCompare } from '../../../components/ImageCompare';
 import type { DenoiseOptions, DenoisePageProps } from './types';
@@ -94,7 +97,7 @@ export function DenoisePage({ active, token, processing }: DenoisePageProps) {
       </p>
       <div className={styles.layout}>
         <form
-          className={styles.panel}
+          className={`${styles.panel} ${formStyles.controls}`}
           onSubmit={(event) => {
             event.preventDefault();
             if (busy || !image || !valid || !model) return;
@@ -178,34 +181,27 @@ export function DenoisePage({ active, token, processing }: DenoisePageProps) {
             </label>
             <label>
               超分模型
-              <select
+              <Select
                 value={model}
-                onChange={(event) => setOptions({ ...options, model: event.target.value })}
-                required
-              >
-                {!info?.models.some((item) => item.name === model) ? (
-                  <option value={model}>{model || '请读取 Forge 模型'}</option>
-                ) : null}
-                {info?.models.map((item) => (
-                  <option key={item.name} value={item.name}>
-                    {item.name}
-                    {item.scale ? ` · ${item.scale}×` : ''}
-                  </option>
-                ))}
-              </select>
+                onChange={(value) => setOptions({ ...options, model: value })}
+                options={[
+                  ...(!info?.models.some((item) => item.name === model)
+                    ? [{ value: model, label: model || '请读取 Forge 模型' }]
+                    : []),
+                  ...(info?.models ?? []).map(({ name, scale }) => ({
+                    value: name,
+                    label: scale ? `${name} · ${scale}×` : name,
+                  })),
+                ]}
+              />
             </label>
             <button type='button' onClick={() => models.mutate()}>
               读取 / 刷新 Forge 模型
             </button>
             <small>沿用设置中的 Forge 地址，按需启动。使用所选模型的原生倍率。</small>
-            <label className={styles.check}>
-              <input
-                type='checkbox'
-                checked={options.l0}
-                onChange={(event) => setOptions({ ...options, l0: event.target.checked })}
-              />
+            <Switch checked={options.l0} onChange={(l0) => setOptions({ ...options, l0 })}>
               L0 梯度平滑
-            </label>
+            </Switch>
             <label>
               L0 强度（λ）
               <input

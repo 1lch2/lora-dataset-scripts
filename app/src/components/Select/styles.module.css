@@ -1,0 +1,55 @@
+.trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--review-space-1);
+  text-align: start;
+}
+
+.trigger svg,
+.option svg {
+  flex: none;
+}
+
+.value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu {
+  position: fixed;
+  z-index: 20;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--review-space-1);
+  color: var(--color-review-ink);
+  background: var(--color-review-surface);
+  border: 1px solid var(--color-review-line);
+  border-radius: var(--review-radius);
+  box-shadow: 0 4px 12px var(--color-review-shadow);
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--review-space-1);
+  min-height: var(--review-control-compact-height);
+  padding: var(--review-space-1) var(--review-space-2);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.option[aria-selected='true'] {
+  background: var(--color-review-canvas);
+  font-weight: 600;
+}
+
+.option[data-active='true'],
+.option:hover {
+  background: var(--color-review-tint);
+}

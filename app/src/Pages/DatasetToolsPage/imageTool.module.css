@@ -47,7 +47,7 @@
   margin: 0;
 }
 .fields input:not([type='checkbox']),
-.fields select {
+.fields [role='combobox'] {
   width: 100%;
   min-width: 0;
 }

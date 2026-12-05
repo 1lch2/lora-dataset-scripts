@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import formStyles from '../../../components/FormControls/styles.module.css';
 import { ImageCompare } from '../../../components/ImageCompare';
 import { useImageSelection } from '../useImageSelection';
 import { DenoiseSettings } from './__internal__/DenoiseSettings';
@@ -80,7 +81,7 @@ export function ScunetPage({ active, settingsActive, token, processing }: Scunet
         className={imageStyles.page}
       >
         <form
-          className={styles.workspace}
+          className={`${styles.workspace} ${formStyles.controls}`}
           onSubmit={(event) => {
             event.preventDefault();
             if (busy || invalidFusion) return;
@@ -110,8 +111,14 @@ export function ScunetPage({ active, settingsActive, token, processing }: Scunet
             </fieldset>
             {mode === 'batch' ? (
               <div className={imageStyles.panel}>
-                <fieldset disabled={busy} className={imageStyles.fields}>
-                  <legend className='mb-3 font-semibold'>处理目录</legend>
+                <fieldset
+                  disabled={busy}
+                  className={imageStyles.fields}
+                  aria-labelledby='scunetDirectoryTitle'
+                >
+                  <h3 id='scunetDirectoryTitle' className={formStyles.fieldTitle}>
+                    处理目录
+                  </h3>
                   <label>
                     输入目录
                     <input

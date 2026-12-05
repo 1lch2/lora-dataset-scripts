@@ -1,3 +1,4 @@
+import formStyles from '../../components/FormControls/styles.module.css';
 import { useReviewContext } from '../../review/context';
 import { handleTabKeys } from '../../review/utils';
 import { DatasetFilters } from '../../components/DatasetFilters';
@@ -31,14 +32,18 @@ export function TagEditorPage() {
         </div>
         <TagCards />
       </section>
-      <aside className='tagTools' aria-label='批量标签编辑'>
-        <div className='tagToolTabs' role='tablist' aria-label='标签工具' onKeyDown={handleTabKeys}>
+      <aside className={`tagTools ${formStyles.controls}`} aria-label='标签工具'>
+        <div
+          className={`tagToolTabs ${formStyles.segmented}`}
+          role='tablist'
+          aria-label='标签工具'
+          onKeyDown={handleTabKeys}
+        >
           <button
             id='filterToolTab'
             role='tab'
             aria-controls='filterToolPanel'
             aria-selected={v.tool === 'filter'}
-            className={v.tool === 'filter' ? 'active' : ''}
             disabled={v.busy}
             onClick={() => v.setTool('filter')}
             tabIndex={v.tool === 'filter' ? 0 : -1}
@@ -53,7 +58,6 @@ export function TagEditorPage() {
             tabIndex={v.tool === 'selection' ? 0 : -1}
             disabled={v.busy}
             onClick={() => v.setTool('selection')}
-            className={v.tool === 'selection' ? 'active' : ''}
           >
             {v.tags.imageFilter === null ? '图片过滤' : `图片过滤 (${v.tags.filterCount})`}
           </button>
@@ -65,7 +69,6 @@ export function TagEditorPage() {
             tabIndex={v.tool === 'batch' ? 0 : -1}
             disabled={v.busy}
             onClick={() => v.setTool('batch')}
-            className={v.tool === 'batch' ? 'active' : ''}
           >
             批量编辑
           </button>
@@ -77,7 +80,6 @@ export function TagEditorPage() {
             tabIndex={v.tool === 'single' ? 0 : -1}
             disabled={v.busy}
             onClick={() => v.setTool('single')}
-            className={v.tool === 'single' ? 'active' : ''}
           >
             单图编辑
           </button>

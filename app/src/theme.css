@@ -40,6 +40,9 @@
   --review-text-lg: 24px;
   --review-radius: 8px;
   --review-panel-radius: 12px;
+  --review-control-height: 34px;
+  --review-control-compact-height: 32px;
+  --review-control-focus-ring: 0 0 0 3px rgb(0 0 0 / 6%);
   --review-duration: 240ms;
 }
 

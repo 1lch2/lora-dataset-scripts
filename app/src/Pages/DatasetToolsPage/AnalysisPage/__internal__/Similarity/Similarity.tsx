@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '../../../../../components/DisclosureSummary';
 import { fmt, ratio } from '../../utils';
 import type { SimilarityProps } from './types';
 
@@ -9,7 +10,7 @@ interface PairsProps {
 function Pairs({ title, rows, count }: PairsProps) {
   return (
     <details>
-      <summary>{`${title} · ${count} ${rows.length < count ? '（仅展示前 ' + rows.length + ' 项）' : ''}`}</summary>
+      <DisclosureSummary>{`${title} · ${count} ${rows.length < count ? '（仅展示前 ' + rows.length + ' 项）' : ''}`}</DisclosureSummary>
       <ul>
         {rows.map((row, i) => (
           <li key={i}>{row}</li>

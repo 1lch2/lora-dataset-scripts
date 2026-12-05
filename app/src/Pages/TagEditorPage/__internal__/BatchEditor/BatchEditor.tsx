@@ -1,3 +1,6 @@
+import { DisclosureSummary } from '../../../../components/DisclosureSummary';
+import formStyles from '../../../../components/FormControls/styles.module.css';
+import { Select } from '../../../../components/Select';
 import { useReviewContext } from '../../../../review/context';
 import { handleTabKeys } from '../../../../review/utils';
 import { TagChoices } from '../TagChoices';
@@ -25,14 +28,15 @@ export function BatchEditor() {
       <div className='batchScope'>
         <label>
           操作范围
-          <select
+          <Select
             id='editScope'
             value={v.fields.editScope}
-            onChange={(event) => v.handleField('editScope', event.target.value)}
-          >
-            <option value='filtered'>当前筛选结果</option>
-            <option value='selected'>勾选的图片</option>
-          </select>
+            onChange={(value) => v.handleField('editScope', value)}
+            options={[
+              { value: 'filtered', label: '当前筛选结果' },
+              { value: 'selected', label: '勾选的图片' },
+            ]}
+          />
         </label>
         <strong id='selectedCount'>{`目标 ${v.tags.targets.length} 张`}</strong>
       </div>
@@ -43,7 +47,7 @@ export function BatchEditor() {
       </p>
       <div
         id='batchTabs'
-        className='compactActions'
+        className={formStyles.segmented}
         role='tablist'
         aria-label='批量操作'
         onKeyDown={handleTabKeys}
@@ -55,7 +59,6 @@ export function BatchEditor() {
           disabled={v.busy}
           onClick={() => v.setField('tagOperation', 'add')}
           tabIndex={v.mode === 'add' ? 0 : -1}
-          className={v.mode === 'add' ? 'active' : ''}
         >
           添加
         </button>
@@ -66,7 +69,6 @@ export function BatchEditor() {
           tabIndex={v.mode === 'match' ? 0 : -1}
           disabled={v.busy}
           onClick={() => v.setField('tagOperation', 'match')}
-          className={v.mode === 'match' ? 'active' : ''}
         >
           搜索替换
         </button>
@@ -77,23 +79,23 @@ export function BatchEditor() {
           tabIndex={v.mode === 'remove' ? 0 : -1}
           disabled={v.busy}
           onClick={() => v.setField('tagOperation', 'remove')}
-          className={v.mode === 'remove' ? 'active' : ''}
         >
           批量删除
         </button>
       </div>
       <label hidden={true}>
         操作
-        <select
+        <Select
           id='tagOperation'
           value={v.fields.tagOperation}
-          onChange={(event) => v.handleField('tagOperation', event.target.value)}
-        >
-          <option value='add'>添加标签／触发词</option>
-          <option value='remove'>删除标签</option>
-          <option value='replace'>替换标签</option>
-          <option value='match'>匹配替换／删除</option>
-        </select>
+          onChange={(value) => v.handleField('tagOperation', value)}
+          options={[
+            { value: 'add', label: '添加标签／触发词' },
+            { value: 'remove', label: '删除标签' },
+            { value: 'replace', label: '替换标签' },
+            { value: 'match', label: '匹配替换／删除' },
+          ]}
+        />
       </label>
       <label id='tagInputGroup' hidden={!['add', 'remove'].includes(v.mode)}>
         <span id='tagInputLabel'>{v.mode === 'remove' ? '待删除标签' : '添加标签／触发词'}</span>
@@ -169,17 +171,18 @@ export function BatchEditor() {
         <div className='fieldRow'>
           <label>
             匹配方式
-            <select
+            <Select
               id='matchMode'
               value={v.fields.matchMode}
-              onChange={(event) => v.handleField('matchMode', event.target.value)}
-            >
-              <option value='exact'>完整标签</option>
-              <option value='contains'>包含文本</option>
-              <option value='prefix'>前缀</option>
-              <option value='suffix'>后缀</option>
-              <option value='regex'>正则表达式</option>
-            </select>
+              onChange={(value) => v.handleField('matchMode', value)}
+              options={[
+                { value: 'exact', label: '完整标签' },
+                { value: 'contains', label: '包含文本' },
+                { value: 'prefix', label: '前缀' },
+                { value: 'suffix', label: '后缀' },
+                { value: 'regex', label: '正则表达式' },
+              ]}
+            />
           </label>
           <label id='matchCaseGroup' className='checkLabel'>
             <input
@@ -229,7 +232,7 @@ export function BatchEditor() {
             <strong>{`${v.preview.total} 张目标中，${v.preview.changed} 张将改变（尚未保存）`}</strong>
             {v.preview.examples.map((row, i) => (
               <details key={i}>
-                <summary>{row.name}</summary>
+                <DisclosureSummary>{row.name}</DisclosureSummary>
                 <p>修改前：{row.before.join(', ')}</p>
                 <p>修改后：{row.after.join(', ')}</p>
               </details>
@@ -261,42 +264,45 @@ export function BatchEditor() {
           </label>
           <label>
             匹配
-            <select
+            <Select
               id='frequencySearchMode'
               value={v.fields.frequencySearchMode}
-              onChange={(event) => v.handleField('frequencySearchMode', event.target.value)}
-            >
-              <option value='contains'>包含</option>
-              <option value='prefix'>前缀</option>
-              <option value='suffix'>后缀</option>
-              <option value='exact'>完整</option>
-              <option value='regex'>正则</option>
-            </select>
+              onChange={(value) => v.handleField('frequencySearchMode', value)}
+              options={[
+                { value: 'contains', label: '包含' },
+                { value: 'prefix', label: '前缀' },
+                { value: 'suffix', label: '后缀' },
+                { value: 'exact', label: '完整' },
+                { value: 'regex', label: '正则' },
+              ]}
+            />
           </label>
         </div>
         <div className='fieldRow'>
           <label>
             排序
-            <select
+            <Select
               id='frequencySort'
               value={v.fields.frequencySort}
-              onChange={(event) => v.handleField('frequencySort', event.target.value)}
-            >
-              <option value='alpha'>字母顺序</option>
-              <option value='frequency'>出现频率</option>
-              <option value='length'>标签长度</option>
-            </select>
+              onChange={(value) => v.handleField('frequencySort', value)}
+              options={[
+                { value: 'alpha', label: '字母顺序' },
+                { value: 'frequency', label: '出现频率' },
+                { value: 'length', label: '标签长度' },
+              ]}
+            />
           </label>
           <label>
             顺序
-            <select
+            <Select
               id='frequencyOrder'
               value={v.fields.frequencyOrder}
-              onChange={(event) => v.handleField('frequencyOrder', event.target.value)}
-            >
-              <option value='asc'>升序</option>
-              <option value='desc'>降序</option>
-            </select>
+              onChange={(value) => v.handleField('frequencyOrder', value)}
+              options={[
+                { value: 'asc', label: '升序' },
+                { value: 'desc', label: '降序' },
+              ]}
+            />
           </label>
         </div>
         <p id='frequencySearchError' className='error' role='status'>
@@ -319,7 +325,7 @@ export function BatchEditor() {
         </div>
       </section>
       <details>
-        <summary>恢复与导出清理</summary>
+        <DisclosureSummary>恢复与导出清理</DisclosureSummary>
         <p className='hint'>恢复会撤销选中图片的人工标签修改及构图自动删除。</p>
         <button
           data-mode='restore'
