@@ -34,10 +34,11 @@
 .switchTrack::after {
   content: '';
   position: absolute;
-  top: 2px;
+  inset-block: 0;
   left: 2px;
   width: 14px;
   height: 14px;
+  margin-block: auto;
   border: 1px solid var(--color-review-control);
   border-radius: 50%;
   background: var(--color-review-surface);

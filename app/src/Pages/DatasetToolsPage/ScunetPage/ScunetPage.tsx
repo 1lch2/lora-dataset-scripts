@@ -184,7 +184,7 @@ export function ScunetPage({ active, settingsActive, token, processing }: Scunet
                   ) : (
                     <button
                       type='button'
-                      className={styles.upload}
+                      className={`${styles.upload} ${formStyles.customButton}`}
                       disabled={busy}
                       onClick={() => picker.current?.click()}
                     >

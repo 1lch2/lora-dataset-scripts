@@ -2,7 +2,7 @@
   :is(
     input:not([type='checkbox'], [type='radio'], [type='range'], [type='file']),
     textarea,
-    button:not([role='tab'], .compactItems *, .segmented *)
+    button:not([role='tab'], .compactItems *, .segmented *, .customButton)
   ),
 button.control {
   padding: 0 var(--review-space-3);
