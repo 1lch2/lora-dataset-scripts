@@ -8,14 +8,14 @@
 
 - **数据集管理**：支持导入任意本地目录或子目录，区分**完整打标（`prepared`）**与**待处理（`manual`）**两种模式，并可自定义是否递归扫描子目录。运行记录保存在 `runs/`，导出结果位于 `dataset-ready/`；打开或刷新数据集时仅增量同步文件变化，不覆盖已编辑的工作标签，管理删除仅清理工作与导出目录。
 - **超分、主体识别与裁切审核**：待处理数据集支持按总像素阈值批量超分（低于 `1024² × 80%` 默认 1.5×）或单图调倍率；通过本地人物、头部与 DWPose 关键点检测自动生成头部、腰上、膝上、眼至小腿、下半身五类裁框候选，也可手动新建、调整或使用“裁切主体”替换底图（支持恢复至首次裁切前的原图）。
-- **独立打标与阈值合并**：通过 Forge 调用 WD EVA02 Large v3、PixAI v1.0 或双模型混合推理。基于保存的完整置信度证据实时预览阈值合并结果（支持独立阈值与双模型共同支持阈值），查看单图标签色阶，确认后写入工作标签；完整打标数据集支持从源 TXT 重新恢复。
+- **独立打标与阈值合并**通过 Forge 调用 WD EVA02 Large v3、PixAI v1.0 或双模型混合推理。使用已保存的模型分数预览独立阈值和双模型共同支持阈值的合并结果，查看单图标签色阶，确认后写入工作标签。完整打标数据集支持重新导入源 TXT。
 - **标签编辑与训练集导出**：提供多条件标签筛选（包含/排除、AND/OR、正则、频率排序）、手工图片过滤快照、单图编辑、批量前置/追加/替换/删除预览及全集一键去重。导出时结合内置 `data/tags/` 词表自动清理角色标签并整理 `角色名 (作品名)` 前缀，未替换底图的完整图直接复制原文件字节，不回写源目录。
 - **标签检查**：接入本地 OpenAI Chat Completions 兼容视觉模型，对已接受样本执行**错标检查**（人数/构图冲突与禁用标签规则）、**漏标补充**（基于参考图与自定义特征描述）以及**换装检查**（双图逐部位对比，建议补充 `alternate costume`）。标准服装描述支持单独配置独立接口（内置 DeepSeek 预设），检查设置页同时提供卸载 Forge 生图 checkpoint 以释放显存。所有建议均需人工确认后按批次应用，并支持安全撤销。
 
 ### 独立工具
 
 - **批量处理**：支持对任意本地目录预览并执行短边缩放（LANCZOS）、EXIF 校正水平镜像及基于 8×8 平均哈希的图片去重，处理结果另存至独立输出目录并保留同名 TXT。
-- **数据集分析**：完全离线运行，不依赖已导入数据集或 Forge。统计亮度、色彩、对比度、尺寸、精确/近似重复、标签分布及可选 DWPose 人物姿势覆盖率，支持导出 JSON/CSV 报告及在浏览器中加载历史报告进行均值对比（可通过 `?analysis` 参数直接进入独立分析会话）。
+- **数据集分析**可离线运行，无需导入数据集或连接 Forge。统计亮度、色彩、对比度、尺寸、精确和近似重复、标签分布及可选 DWPose 人物姿势覆盖率，支持导出 JSON/CSV，以及在浏览器加载历史报告进行均值对比。给 WebUI 地址加 `?analysis` 可直接打开分析子页。
 - **图像降噪与降噪设置**：调用 Forge 1× 超分接口，默认使用 ScuNET，可选双模型 YCbCr 亮度/色度融合（默认 `1x_Manhwa_Null` + ScuNET）或单模型“保留排线（实验性）”模式；支持单图分割对比下载与目录批量另存（目录以 `/**` 或 `\**` 结尾时递归处理）。
 - **去除 GPT 水印（实验性）**：通过 BOX 预缩小、Forge 原生倍率超分、LANCZOS 还原及可选 CPU L0 梯度平滑削弱 `gpt-image-2` 系列图片的水印噪点，支持单图对比与 PNG 下载（上限 20 MiB、400 万像素）。
 - **LoRA 文件工具**：扫描 `output/` 或指定目录的顶层 `.safetensors` 文件，按前缀分组连续编号重命名，并生成可直接复制的 `<lora:名称:1>` 对比提示词。
@@ -31,13 +31,13 @@
 
 ```
 
-脚本会检查工具链（缺少 uv 可通过 `winget install --id=astral-sh.uv -e` 安装，详见 [uv 官方文档](https://docs.astral.sh/uv/getting-started/installation/)），随后创建或复用 `.venv-preprocess`，按 [requirements-preprocess.txt](https://www.google.com/search?q=requirements-preprocess.txt) 安装 Python 依赖，并执行 `npm ci --prefix app` 安装前端依赖。
+脚本会检查工具链（缺少 uv 可通过 `winget install --id=astral-sh.uv -e` 安装，详见 [uv 官方文档](https://docs.astral.sh/uv/getting-started/installation/)），随后创建或复用 `.venv-preprocess`，按 [requirements-preprocess.txt](requirements-preprocess.txt) 安装 Python 依赖，并执行 `npm ci --prefix app` 安装前端依赖。
 
-安装脚本不包含 Forge、插件或模型权重：超分、打标与降噪需要预先准备好本地 SD WebUI Forge 及 [1lch2/stable-diffusion-webui-wd14-tagger](https://github.com/1lch2/stable-diffusion-webui-wd14-tagger) 插件（当前插件来源校验要求本机 Git 可用且 origin 指向该仓库）；首次主体检测和离线姿势分析需具备对应模型缓存或下载条件，细节见 [处理与审核说明](https://www.google.com/search?q=PREPROCESS.md) 与 [数据集分析说明](ANALYSIS.md)。
+超分、打标和降噪需另行准备本地 SD WebUI Forge 及 [1lch2/stable-diffusion-webui-wd14-tagger](https://github.com/1lch2/stable-diffusion-webui-wd14-tagger) 插件。保存设置时，项目通过本机 Git 校验插件 origin。首次主体检测可下载所需模型，离线姿势分析需要预先缓存模型。具体步骤见[处理与审核说明](PREPROCESS.md)和[数据集分析说明](ANALYSIS.md)。
 
 ## 启动与配置
 
-在仓库根目录双击 [start-webui.bat](https://www.google.com/search?q=start-webui.bat) 或执行：
+在仓库根目录双击 [start-webui.bat](start-webui.bat)，也可从终端运行以下命令。
 
 ```powershell
 .\start-webui.bat
@@ -87,6 +87,8 @@ docs/                        专题实现文档与功能索引
 ```
 
 整体架构上，前端仅面向桌面端，通过同源 `/api` 与 `/image` 接口与本地 Python 服务通信；`webui/` 负责编排并调用 `core/dataset_pipeline/` 和 `tools/`，底层流水线与工具模块不反向依赖 WebUI。
+
+按功能定位源码与专题说明可查阅[功能导航](docs/feature-map.yaml)。
 
 ## 开发与测试
 

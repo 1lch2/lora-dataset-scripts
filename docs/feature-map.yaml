@@ -1,7 +1,6 @@
 path_base: repository-root
-scope: 已核对审核前端、图像降噪、数据集分析、LoRA 文件工具、BAT 启动主链路，以及WebUI 处理入口与共享标签整理。
-not_yet_mapped:
-  - 检测、几何裁框与模型客户端的内部实现
+scope: 已核对 WebUI 启动与审核、数据集处理和训练集导出、检测与裁框、Forge 客户端、标签检查、独立数据集工具及 LoRA 文件工具的主要入口与调用链。
+not_yet_mapped: []
 features:
   - id: scunet-denoise
     name: 图像降噪（Forge 1× 与双模型融合）
@@ -21,7 +20,7 @@ features:
       - webui/server.py
   - id: tag-audit
     name: 错标检查、漏标补充、换装检查与批次撤销
-    keywords: [标签检查, 左侧导航, 检查设置, API 地址, 模型端点, 核心特征, 漏标, 补标, 补标确认, 换装, 标准服装描述, 服装部位可见性, alternate costume, 双图比较, start_costume_audit, describe_costume, 数据集参考图, 参考图选择弹窗, 标签组合, 多选, 多特征检查, featureRuns, 可观察描述, 工作标签, 目标标签, 视觉模型, 默认模型, 模型配置快照, 输出 token, max_tokens, 采样参数, top_k, top_p, min_p, repeat_penalty, presence_penalty, 观察协议版本, 逐部位原始观察, qwen3.5, 人物数量, solo, full body, 构图范围, 禁用标签, virtual youtuber, 异常, 撤销, 并发, 并发滑杆, 并发请求数, 失败原因, 不确定样本, 单项重试, 重试失败项, retry_audit_samples, retry_audit_failed, 筛选全选, 清空检查结果, clear_audit_results]
+    keywords: [标签检查, 左侧导航, 检查设置, API 地址, 模型端点, 核心特征, 漏标, 补标, 补标确认, 换装, 标准服装描述, DeepSeek, 外部模型, API Key, 服装部位可见性, alternate costume, 双图比较, start_costume_audit, describe_costume, 数据集参考图, 参考图选择弹窗, 标签组合, 多选, 多特征检查, featureRuns, 可观察描述, 工作标签, 目标标签, 视觉模型, 默认模型, 模型配置快照, 输出 token, max_tokens, 采样参数, top_k, top_p, min_p, repeat_penalty, presence_penalty, 观察协议版本, 逐部位原始观察, qwen3.5, 人物数量, solo, full body, 构图范围, 禁用标签, virtual youtuber, 异常, 撤销, 并发, 并发滑杆, 并发请求数, 失败原因, 不确定样本, 单项重试, 重试失败项, retry_audit_samples, retry_audit_failed, 筛选全选, 清空检查结果, clear_audit_results, 卸载 Forge 生图模型, unload-checkpoint, 显存]
     doc: docs/features/tag-audit.md
     entrypoints:
       - app/src/Pages/TagAuditPage/TagAuditPage.tsx
@@ -48,11 +47,21 @@ features:
       - tools/dataset.py
       - webui/server.py
   - id: dataset-utilities
-    name: 共享角色标签整理与旧工具迁移
-    keywords: [resize, reverse, edit_caption, addTags, deduplicate, 缩放, 翻转, 角色标签, 去重, 重合]
+    name: 训练集导出、共享角色标签整理与旧工具迁移
+    keywords: [导出, 训练集, dataset-ready, export_pending, 导出覆盖, 原文件名, resize, reverse, edit_caption, addTags, deduplicate, 缩放, 翻转, 角色标签, 去重, 重合]
     doc: docs/features/dataset-utilities.md
     entrypoints:
+      - core/dataset_pipeline/core.py
       - core/dataset_pipeline/edit_caption.py
+  - id: crop-processing
+    name: 工作图超分、人物检测、几何裁框与 Forge 客户端
+    keywords: [工作图, 超分, 倍率, start_upscale, start_detect, 主体识别, 人物检测, 头部检测, DWPose, imgutils, waifuc, 关键点, 裁框候选, IoU, 坐标映射, full_body_conflict, ForgeClient, upscalers, extra-single-image]
+    doc: docs/features/crop-processing.md
+    entrypoints:
+      - core/dataset_pipeline/datasets.py
+      - core/dataset_pipeline/vision.py
+      - core/dataset_pipeline/geometry.py
+      - core/dataset_pipeline/forge.py
   - id: review-app
     name: 启动主页、数据集导入与管理删除、React 审核前端
     keywords: [React, Vite, app/src, 主页, 欢迎页, IDE, 已有数据集, 导入, 递归遍历, 子目录, 完整打标, 待处理, 图片列表, 序号, 裁框, 删除裁切, 标签, 标签编辑, 页签切换, 批量编辑, 批量删除, 重复标签, 筛选, 预览, 导出, 数据集目录, 接入, 已裁切, 同步, 预处理, 放大, 倍率, 批量超分, 单图识别, 主体, 裁切主体, 替换完整图, 恢复原始图, 原文件名, 扩展名, Toast, 通知, 浮动提示]

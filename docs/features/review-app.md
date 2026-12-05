@@ -2,7 +2,7 @@
 
 [返回功能导航](../feature-map.yaml)
 
-核对日期：2026-10-22。覆盖 React 入口、启动主页、数据集接入/切换/同步、手动超分/识别与裁切/标签 API 主链路；检测模型内部未在本专题展开。
+核对日期为 2026-12-06。覆盖 React 入口、启动主页、数据集接入、切换、同步、裁切审核和标签编辑。工作图、检测模型及裁框算法见[检测与裁框专题](crop-processing.md)。
 
 ## 入口与职责
 
@@ -28,24 +28,23 @@
 - [styles.module.css](../../app/src/App/styles.module.css)：统一使用桌面审核布局，全局选择器用于保持已有 DOM 样式契约，局部 `.page` 不生成布局盒。[主页样式](../../app/src/Pages/HomePage/styles.module.css) 将操作栏、当前数据集和已有数据集列表按内容高度排列在居中的单栏内，溢出时由主页内容区滚动。
 - [app/src/theme.css](../../app/src/theme.css)：黑白灰语义色板与共享间距；页头、主页及普通工具页使用 `--review-page-gutter`，裁切和标签主体不增加外层留白，其数据集栏沿用 `--review-editor-gutter`。
 - 工作台的筛选、模型、目录和预览下拉框使用受控 [Select](../../app/src/components/Select/Select.tsx)。标签工具、打标、标签检查和数据集工具共用[控件样式](../../app/src/components/FormControls/styles.module.css)，并复用 [RangeInput](../../app/src/components/RangeInput/RangeInput.tsx)、[Switch](../../app/src/components/Switch/Switch.tsx) 和 [DisclosureSummary](../../app/src/components/DisclosureSummary/DisclosureSummary.tsx)。业务状态仍由各页面及 review 上下文管理。
-- 裁切和标签编辑 tab 隐藏左侧身份选择及顶部“切换数据集”入口，切换使用主页。裁切页将目录、全部图片处理范围、超分及主体识别按钮合为一行，说明由各按钮旁的问号提供悬停与键盘聚焦提示；打标和标签编辑页的数据集栏只显示类型及目录。页头 `#tagTab` 的页面名称为“标签编辑”，内部阶段标识仍为 `tag`。
+- 从顶栏“主页”切换数据集。裁切页将目录、全部图片处理范围、超分及主体识别按钮合为一行，说明由各按钮旁的问号提供悬停与键盘聚焦提示。打标和标签编辑页的数据集栏显示类型及目录。页头 `#tagTab` 的页面名称为“标签编辑”，内部阶段标识为 `tag`。导出入口显示在标签编辑和标签检查页。
 - [app/src/api/client.ts](../../app/src/api/client.ts)：同源请求与会话 token；请求 URL、操作载荷沿用 Python 协议。
 - [webui/server.py](../../webui/server.py)：API、图片、编辑/后台任务、会话，以及可选的 `app/dist` 静态资源。
 - [core/dataset_pipeline/datasets.py](../../core/dataset_pipeline/datasets.py)：发现运行、验证目录并生成独立路径；`import_config` 使用请求的 `cropMode=prepared/manual`，未传或为 `auto` 的旧请求仍按 TXT 存在与否判断；`import_sources` 只复制原始图片和按模式接入同名标签，保留未变化的审核记录；`upscale_source` 只更新工作图并映射已有裁框，`detect_source` 在当前工作图生成候选并保留已审核/编辑的裁框。
 - `datasets.replace_source_image` 负责 `crop_subject` / `restore_original`：新底图保存于工作目录，首轮主体裁切保存可恢复的 `original_backup`；每次替换重置倍率、全部裁框、检测结果和活动标签，完整图重新登记为已接受。输入目录不被覆盖，多次主体裁切仍可恢复首轮裁切前原图。`manual_processing` 阻止同步重新导入旧 TXT，并允许成品数据集中重置后的单图重新识别和超分；源文件内容变化后同步会丢弃旧底图替换状态。
 - [core/dataset_pipeline/core.py](../../core/dataset_pipeline/core.py)：保留原来的运行记录、预处理、标签与导出组织；其相邻模块的相对导入不变。
 - `atomic_json` 先写入并刷盘临时文件，再原子替换记录；Windows 访问/共享冲突（5/32/33）最多重试两秒，兼容页面轮询短暂读取 manifest。不会先删除旧记录；持续占用、权限不足及其他写入错误仍报告失败。
-- [core/dataset_pipeline/geometry.py](../../core/dataset_pipeline/geometry.py)：`default_scale` 决定按尺寸超分倍率；总像素小于 `1024² × 80%` 时为 1.5 倍，其余为 1 倍。网页 `start_upscale` 只处理需要提高倍率的图片；历史自动流程的内部 `Run.prepare_source` 保留运行记录兼容能力，手动或保存的 `scale_override` 优先。
 
-普通审核启动进入 `home`，首次只读取状态和已有运行列表，不加载目录；空白会话返回 `datasetLoaded=false`，裁切/标签 tab 在加载数据集前禁用。独立分析及 `?analysis` 入口直接打开“数据集工具 → 数据集分析”。显式导入、打开已有数据集或顶部刷新通过带会话 token 的 `sync_sources` 调用 `import_sources`，不执行图片处理；切换重置筛选和选择。完整打标数据集在没有待审裁框时进入标签页，待处理数据集进入裁切页；返回主页保留当前工作，继续按钮恢复本次会话的审核阶段。主页不会被后台打标完成自动跳转。
+普通审核启动进入 `home`，读取空白会话状态和已有运行列表。裁切、打标、标签编辑和标签检查在加载数据集前禁用。独立分析会话及普通会话的 `?analysis` 页面参数都可直达“数据集工具 → 数据集分析”。`/api/datasets/import`、`/api/datasets/open` 以及顶部刷新在后端启动 `sync_sources`，由 `import_sources` 同步目录。切换数据集会重置筛选和选择。完整打标数据集在没有待审裁框时进入标签编辑，待处理数据集进入裁切。返回主页保留当前工作，继续按钮恢复本次会话的审核阶段。后台打标完成后仍停留在主页。
 
 已导入数据集后可进入独立[打标页](tagging.md)，在右侧工作区顶部设置模型和重新打标。支持 WD / PixAI 单模型与混合打标，完成后可按阈值合并与过滤，从左侧缩略图查看单图标签色阶。完整数据集重新导入源 TXT 的恢复行为见该专题。
 
 主页“管理数据集”显示逐项删除操作，确认框列出工作目录和导出目录。`/api/datasets/delete` 校验会话 token、任务互斥和运行锁，通过 `datasets.delete_dataset` 清理项目 `runs/<名称>` 与同名 `dataset-ready/<名称>`，保留输入素材及共享模型；项目外、非独立目录、链接或与其他运行/输入目录重叠的目标拒绝删除。清理成功后刷新首页列表；删除当前运行时清空后端会话及前端审核选择，停留首页。删除过程中出错会报告错误，不承诺已删除文件可回滚。
 
-`start_upscale`、`start_detect`、`start_tag` 与导出共用任务互斥。顶部超分/主体识别不发送 `group`，作用于全部活跃图片；超分仅执行尺寸判定后需要放大的项。单图识别发送 `start_detect` 与 `source`，后端验证图片存在且活跃，只处理指定图片并保留已有审核和手动裁框。API 的超分/识别仍兼容 `group` 角色范围，单图 `source` 优先。完整打标模式禁止自动超分/识别，缺少对应 TXT 的图片以空标签导入并提示；待处理模式不导入源 TXT 标签。已有标签编辑优先，同一目录和角色以不同模式导入使用独立运行。导入成品保留原格式与尺寸，导出沿用实际图片扩展名，避免 JPEG 字节被错误命名为 PNG。
+`start_upscale`、`start_detect`、`start_tag` 与导出共用任务互斥。待处理模式的顶部超分和识别作用于全部活跃图片。API 仍兼容 `group` 角色范围，单图 `source` 优先。完整打标模式保留原格式和尺寸，缺少 TXT 时以空标签导入并提示。待处理模式只导入图片。同一目录和角色以不同模式导入会建立独立运行。
 
-文件名称由 `import_sources` 记录：`preserve_filename` 标记导入素材，原图片存入版本父目录并保留 `relative` 的原名、扩展名大小写与层级；`caption_name` 与标签的 `caption` 路径保留原 TXT 名称。旧记录同步时更新完整图及标签存储路径，保留当前编辑。`Run.tag_file` 统一读写已登记的标签路径；`_materialize` 对导入完整图返回原文件。`Run.export` 按原相对路径导出完整图和标签，图片直接复制源字节；标签先按角色清理再写入原路径，冲突在写入输出目录前报错。新裁片仍使用生成名称和 PNG，其他几何处理不受此命名规则影响。
+`import_sources` 用 `preserve_filename` 标记导入素材，并在版本父目录中保留 `relative` 记录的名称、扩展名大小写与层级。`caption_name` 和标签的 `caption` 路径记录原 TXT 名称。旧记录同步时更新存储路径并保留当前编辑。`Run.tag_file` 统一读写已登记的标签路径。完整图和裁片的输出路径及覆盖规则见[训练集导出](dataset-utilities.md#训练集导出)。
 
 主体裁切后的 `original` 指向新底图，`original_size` 与倍率选项同步更新；完整图打标和导出改为读取该底图，保留原相对文件名与扩展名，恢复后重新使用原始输入。`tag_key` 与超分缓存键包含主体底图身份，避免复用未裁切时的结果。刷新/重新打开保留未变化图片的主体底图及备份，历史标签不会自动回填为当前结果。
 
