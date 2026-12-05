@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { request } from '../../../api/client';
 import { useReviewContext } from '../../../review/context';
-import type { SettingsInfo, SettingsValues } from './types';
+import type { SettingsInfo, SettingsProps, SettingsValues } from './types';
 import styles from './styles.module.css';
 
 interface SettingsFormProps {
@@ -126,7 +126,7 @@ function SettingsForm({ info, token, busy, onClose }: SettingsFormProps) {
   );
 }
 
-export function Settings() {
+export function Settings({ icon }: SettingsProps) {
   const v = useReviewContext();
   const [opened, setOpened] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -146,7 +146,8 @@ export function Settings() {
   }
   return (
     <>
-      <button type='button' onClick={() => setOpened(true)}>
+      <button type='button' className={styles.trigger} onClick={() => setOpened(true)}>
+        {icon}
         设置
       </button>
       <dialog ref={dialog} className={styles.dialog} aria-labelledby='settingsTitle' onCancel={handleClose}>

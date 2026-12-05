@@ -13,9 +13,9 @@
 - [useReview](../../app/src/review/useReview.ts) 管理审核状态、裁框草稿、阶段切换、编辑 mutation 和任务轮询，并通过 `showToast` 发布短提示。服务端数据由 TanStack Query 管理，客户端状态使用 Hooks。
 - [Toast](../../app/src/components/Toast/Toast.tsx) 由工作台挂载，在视口右上角显示蓝色信息、红色错误和绿色成功通知。普通通知在 6 秒后关闭，悬停或聚焦时暂停。错误与处理中的通知保留到关闭或被后续消息替换。页面底部继续显示任务进度与处理结果。
 - 打标与标签检查使用各自带数据集标识的 React key。标签编辑与检查页通过 `Activity` 保留筛选和选择，隐藏时以较低优先级更新。
-- [HomePage](../../app/src/Pages/HomePage/HomePage.tsx) 提供已有数据集的名称和路径搜索、打开、刷新，以及完整打标和待处理数据集的导入表单。
+- [HomePage](../../app/src/Pages/HomePage/HomePage.tsx) 提供已有数据集的名称和路径搜索、打开、刷新，以及完整打标和待处理数据集的导入表单。当前数据集卡片读取 review 状态中的工作记录，继续按钮恢复原工作阶段。[DatasetThumbnail](../../app/src/Pages/HomePage/__internal__/DatasetThumbnail/DatasetThumbnail.tsx) 复用 `/image` 读取已接受头部裁片的 `candidate.tag.image`，按固定顺序尝试已有资源，全部不可用时显示占位。
 - [DatasetToolbar](../../app/src/App/__internal__/DatasetToolbar/DatasetToolbar.tsx) 在裁切、打标和标签编辑页显示当前目录。待处理模式的裁切页提供超分和主体识别按钮，作用于数据集全部图片。
-- 进入导入表单时，左侧标题和说明切换为右侧填写引导，原主按钮改为“返回已有数据集”，右侧面板以深色边框标明当前操作区域，焦点移到表单标题。左侧返回按钮与右侧“返回列表”均恢复列表并将焦点还给导入入口；返回保留未提交的表单内容。
+- 进入导入表单时，表单替换已有数据集列表，顶部导入按钮改为“返回已有数据集”，焦点移到表单标题。两个返回按钮均恢复列表并将焦点还给导入入口；返回保留未提交的表单内容。
 - 导入表单提供“递归遍历子目录”：选择完整打标类型时默认开启，选择待处理类型时默认关闭，可手动调整；`DatasetImportRequest.recursive` 经 `/api/datasets/import` 保存到运行配置。`import_config` 的图片校验、旧请求的自动类型判断与 `import_sources` 的实际同步使用相同扫描范围，关闭时仅扫描所选目录的直接文件。重新导入会更新该范围，打开与刷新沿用已保存的值；历史记录缺少此字段时继续递归扫描。
 - [useTags](../../app/src/review/useTags.ts)：筛选、选择、图片过滤篮、标签统计与操作范围。
 - [TagEditorPage](../../app/src/Pages/TagEditorPage/TagEditorPage.tsx) 组合标签工具页；[BatchEditor](../../app/src/Pages/TagEditorPage/__internal__/BatchEditor/BatchEditor.tsx) 提供批量添加、搜索替换、删除和标签列表，由 [TagChoices](../../app/src/Pages/TagEditorPage/__internal__/TagChoices/TagChoices.tsx) 渲染标签筛选与次级操作按钮。批量编辑的标签列表完整展开，滚动统一由外层 `#batchToolPanel` 承担，内层 `#frequencies` 不创建滚动容器。批量编辑只提供添加、搜索替换和批量删除；删除模式的标签主按钮和次级按钮均切换待删除项，不更改图片筛选、焦点或勾选。应用删除成功后，从待删除输入框清除本次提交的标签；失败时保留选择，保存期间新增的待删除项继续保留。`useTags.allTargets` 收集当前数据集全部已接受且标签有效的样本，供独立去重按钮使用，不受操作范围、筛选或勾选影响；其余批量操作仍使用 `targets`。
@@ -25,7 +25,7 @@
 - CropEditor 的完整图按钮右侧提供“裁切主体”：画布切换为当前完整底图，在原图坐标内手动画框后应用；恢复入口在存在 `original_backup` 时显示。取消只放弃草稿，应用及恢复调用 `useReview.replaceSourceImage` 并清理本图的编辑选择。
 - 工作区文件名后显示灰底分辨率标记，与左侧序号共用基础样式；普通裁切显示 `working_size`，主体裁切模式显示 `original_size`，对应当前画布的图片尺寸，不包含画布留白。
 - “删除裁切”对未保存画框丢弃草稿，对已保存候选调用 `delete_crop`；`Run.delete_crop` 保留删除历史并从活动候选数组移除对应项，完整图禁止删除。`advanceReview` 从删除项原位置继续定位待审候选。`/api/state` 隐藏旧版 `rejected` 记录，前端只展示待审/已接受状态；文件同步保留已删除后的候选清单。
-- [styles.module.css](../../app/src/App/styles.module.css)：统一使用桌面审核布局，无移动端或窄屏宽度断点；全局选择器用于保持已有 DOM 样式契约，局部 `.page` 不生成布局盒。主页样式位于 HomePage 同目录的 CSS Module，保留桌面窗口高度调整及减少动态效果的可访问性设置。
+- [styles.module.css](../../app/src/App/styles.module.css)：统一使用桌面审核布局，全局选择器用于保持已有 DOM 样式契约，局部 `.page` 不生成布局盒。[主页样式](../../app/src/Pages/HomePage/styles.module.css) 将操作栏、当前数据集和已有数据集列表按内容高度排列在居中的单栏内，溢出时由主页内容区滚动。
 - [app/src/theme.css](../../app/src/theme.css)：黑白灰语义色板与共享间距；页头、主页及普通工具页使用 `--review-page-gutter`，裁切和标签主体不增加外层留白，其数据集栏沿用 `--review-editor-gutter`。
 - 裁切和标签编辑 tab 隐藏左侧身份选择及顶部“切换数据集”入口，切换使用主页。裁切页将目录、全部图片处理范围、超分及主体识别按钮合为一行，说明由各按钮旁的问号提供悬停与键盘聚焦提示；打标和标签编辑页的数据集栏只显示类型及目录。页头 `#tagTab` 的页面名称为“标签编辑”，内部阶段标识仍为 `tag`。
 - [app/src/api/client.ts](../../app/src/api/client.ts)：同源请求与会话 token；请求 URL、操作载荷沿用 Python 协议。

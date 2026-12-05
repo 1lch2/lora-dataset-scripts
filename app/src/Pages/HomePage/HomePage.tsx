@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { deleteDataset, getAllDatasetList, importDataset, openDataset } from '../../api/client';
 import type { DatasetImportRequest, DatasetInfo } from '../../api/types';
 import { useReviewContext } from '../../review/context';
+import { DatasetThumbnail } from './__internal__/DatasetThumbnail';
 import styles from './styles.module.css';
 
 export function HomePage() {
@@ -73,6 +74,17 @@ export function HomePage() {
   const datasets = list.data?.datasets.filter((dataset) =>
     `${dataset.name} ${dataset.inputDir}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
   );
+  const currentRun = v.state?.datasetLoaded ? v.state : undefined;
+  const currentRunDir = currentRun?.config.run_dir;
+  const currentConfig = currentRun?.config;
+  const currentInputDir = currentConfig?.input_dir;
+  const currentIdentity = currentConfig && 'identity' in currentConfig ? currentConfig.identity : undefined;
+  const currentName =
+    (typeof currentIdentity === 'string' && currentIdentity) ||
+    currentInputDir?.split(/[\\/]/).filter(Boolean).at(-1) ||
+    currentInputDir;
+  const thumbnailVersion = encodeURIComponent(JSON.stringify([currentRunDir, currentRun?.updated_at]));
+  const showThumbnail = v.stage === 'home' && !mutation.isPending && !deletion.isPending;
 
   if (v.session.analysisOnly) return null;
   return (
@@ -84,37 +96,11 @@ export function HomePage() {
       hidden={v.stage !== 'home'}
     >
       <div className={styles.layout}>
-        <section className={styles.welcome} aria-labelledby='welcomeTitle'>
-          <h2 id='welcomeTitle'>
-            {importing ? (
-              <>
-                导入新的
-                <br />
-                数据集。
-              </>
-            ) : (
-              <>
-                从一个数据集
-                <br />
-                开始工作。
-              </>
-            )}
-          </h2>
-          <p className={styles.description}>
-            {importing ? (
-              <>
-                请在右侧选择数据集类型，
-                <br />
-                填写本地目录后，点击“导入并打开”。
-              </>
-            ) : (
-              <>
-                打开已有的工作记录，或导入新的素材。
-                <br />
-                从图片准备到标签导出，按你的节奏继续。
-              </>
-            )}
-          </p>
+        <div className={styles.pageHeading}>
+          <div>
+            <h2>数据集工作台</h2>
+            <p className={styles.description}>管理本地 LoRA 训练素材目录，快速衔接裁切、打标与标签校对。</p>
+          </div>
           <div className={styles.startActions}>
             <button
               type='button'
@@ -130,7 +116,7 @@ export function HomePage() {
             <button
               type='button'
               ref={importButtonRef}
-              className={`${styles.importButton} ${importing ? '' : 'primary'}`}
+              className={importing ? undefined : 'primary'}
               disabled={disabled}
               aria-expanded={importing}
               aria-controls='datasetWorkspace'
@@ -142,28 +128,48 @@ export function HomePage() {
                 </>
               ) : (
                 <>
-                  <span aria-hidden='true'>＋</span> 导入数据集 <span aria-hidden='true'>→</span>
+                  <span aria-hidden='true'>+</span> 导入数据集
                 </>
               )}
             </button>
-            {v.state?.datasetLoaded ? (
-              <button
-                type='button'
-                className={styles.resumeButton}
-                disabled={v.busy}
-                onClick={v.handleResumeDataset}
-              >
-                继续当前数据集 <span aria-hidden='true'>↗</span>
-              </button>
-            ) : null}
           </div>
-          <div className={styles.workflow}>
-            <p>
-              准备图片 <span aria-hidden='true'>/</span> 审核裁切 <span aria-hidden='true'>/</span> 编辑标签{' '}
-              <span aria-hidden='true'>/</span> 导出训练集
-            </p>
-          </div>
-        </section>
+        </div>
+
+        {currentRun ? (
+          <section className={styles.currentDataset} aria-label='当前数据集'>
+            {showThumbnail ? (
+              <DatasetThumbnail key={thumbnailVersion} sources={v.sources} version={thumbnailVersion} />
+            ) : (
+              <div className={styles.thumbnail} aria-hidden='true'>
+                无预览
+              </div>
+            )}
+            <div className={styles.currentDetails}>
+              <div className={styles.datasetHeading}>
+                <h2 title={currentName}>{currentName}</h2>
+                <span className={styles.badge}>
+                  {currentRun.config.crop_mode === 'prepared' ? '完整打标' : '待处理'}
+                </span>
+                <span className={styles.currentLabel}>当前</span>
+              </div>
+              <p className={styles.datasetMeta}>
+                <span>{v.sources.length} 张源图</span>
+                <span aria-hidden='true'>·</span>
+                <span className={styles.datasetPath} title={currentInputDir}>
+                  {currentInputDir}
+                </span>
+              </p>
+            </div>
+            <button
+              type='button'
+              className={styles.resumeButton}
+              disabled={v.busy || mutation.isPending || deletion.isPending}
+              onClick={v.handleResumeDataset}
+            >
+              继续当前数据集 <span aria-hidden='true'>↗</span>
+            </button>
+          </section>
+        ) : null}
 
         <section
           id='datasetWorkspace'
@@ -171,23 +177,38 @@ export function HomePage() {
           aria-labelledby='workspaceTitle'
         >
           <div className={styles.sectionHeading}>
-            <div>
+            <div className={styles.sectionTitle}>
               <h2 id='workspaceTitle' ref={workspaceTitleRef} tabIndex={importing ? -1 : undefined}>
                 {importing ? '导入数据集' : '已有数据集'}
               </h2>
+              {!importing && list.data ? (
+                <span className={styles.badge} title='数据集总数'>
+                  {list.data.datasets.length}
+                </span>
+              ) : null}
             </div>
             {importing ? (
               <button type='button' disabled={disabled} onClick={handleCloseImport}>
                 返回列表
               </button>
             ) : (
-              <button
-                type='button'
-                disabled={disabled || list.isFetching}
-                onClick={() => void list.refetch()}
-              >
-                {list.isFetching ? '刷新中…' : '刷新列表'}
-              </button>
+              <div className={styles.workspaceActions}>
+                <input
+                  className={styles.search}
+                  type='search'
+                  value={search}
+                  aria-label='搜索数据集'
+                  placeholder='搜索名称或目录...'
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+                <button
+                  type='button'
+                  disabled={disabled || list.isFetching}
+                  onClick={() => void list.refetch()}
+                >
+                  {list.isFetching ? '刷新中…' : '刷新列表'}
+                </button>
+              </div>
             )}
           </div>
 
@@ -296,15 +317,6 @@ export function HomePage() {
                   删除会清理当前项目内的独立工作记录、临时数据及导出产物，并移除首页条目。导入来源的原始素材保留。
                 </p>
               ) : null}
-              <label className={styles.search}>
-                搜索数据集
-                <input
-                  type='search'
-                  value={search}
-                  placeholder='按名称或目录搜索'
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-              </label>
               {list.isPending ? (
                 <p className={styles.empty} role='status'>
                   正在读取数据集列表…
@@ -317,10 +329,7 @@ export function HomePage() {
               ) : null}
               {datasets?.length === 0 && !list.error ? (
                 <div className={styles.empty}>
-                  <h3>{search.trim() ? '没有匹配的数据集' : '还没有已导入的数据集'}</h3>
-                  <p>
-                    {search.trim() ? '试试其他名称或目录。' : '从本地目录导入素材，工作记录会保存在这里。'}
-                  </p>
+                  <p>{search.trim() ? '没有匹配的数据集' : '还没有已导入的数据集'}</p>
                   {!search.trim() ? (
                     <button type='button' disabled={disabled} onClick={handleStartImport}>
                       导入第一个数据集
@@ -334,19 +343,22 @@ export function HomePage() {
                     <button
                       type='button'
                       className={styles.dataset}
+                      aria-current={dataset.runDir === currentRunDir ? 'true' : undefined}
                       disabled={disabled}
                       onClick={() => mutation.mutate(dataset.runDir)}
                     >
                       <span className={styles.datasetHeading}>
-                        <strong>{dataset.name}</strong>
+                        <strong title={dataset.name}>{dataset.name}</strong>
                         <span className={styles.badge}>
                           {dataset.cropMode === 'prepared' ? '完整打标' : '待处理'}
                         </span>
-                        {dataset.runDir === list.data?.currentRunDir ? (
+                        {dataset.runDir === currentRunDir ? (
                           <span className={styles.currentLabel}>当前</span>
                         ) : null}
                       </span>
-                      <span className={styles.datasetPath}>{dataset.inputDir}</span>
+                      <span className={styles.datasetPath} title={dataset.inputDir}>
+                        {dataset.inputDir}
+                      </span>
                       <span className={styles.openArrow} aria-hidden='true'>
                         ↗
                       </span>

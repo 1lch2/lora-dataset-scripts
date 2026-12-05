@@ -1,40 +1,39 @@
-/* 技术工具风格：面向本地素材管理，以非对称启动面板连接已有工作与新素材。 */
 .home {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: var(--review-space-6) var(--review-page-gutter) var(--review-space-3);
-  display: flex;
-  flex-direction: column;
+  padding: var(--review-space-6) var(--review-page-gutter);
 }
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  grid-template-rows: minmax(0, 1fr);
-  gap: var(--review-space-8);
-  width: 100%;
-  max-width: 1240px;
-  min-height: 0;
-  flex: 1;
-  margin: 0 auto;
+  gap: var(--review-space-6);
+  max-inline-size: 1040px;
+  margin-inline: auto;
+}
+
+.pageHeading,
+.sectionHeading {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  gap: var(--review-space-3);
 }
 
-.welcome {
-  max-height: 100%;
-  overflow: auto;
-  padding-block: var(--review-space-8);
-  animation: enter var(--review-duration) ease-out;
+.currentDataset,
+.workspace {
+  padding: var(--review-space-4) 20px;
+  border: 1px solid var(--color-review-line);
+  border-radius: var(--review-panel-radius);
+  background: var(--color-review-surface);
 }
 
-.welcome h2 {
-  margin-block: var(--review-space-4) var(--review-space-6);
-  font-size: clamp(2.8rem, 4.6vw, 4.8rem);
+.pageHeading h2 {
+  margin-bottom: var(--review-space-1);
+  font-size: var(--review-text-lg);
   font-weight: 600;
-  line-height: 1.12;
-  letter-spacing: -0.055em;
-  text-wrap: balance;
+  line-height: 1.25;
 }
 
 .description,
@@ -43,58 +42,78 @@
   line-height: 1.8;
 }
 
-.description {
-  font-size: var(--review-text-md);
+.startActions,
+.workspaceActions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--review-space-2);
+  margin-inline-start: auto;
 }
 
 .startActions {
-  display: grid;
-  justify-items: start;
-  gap: var(--review-space-3);
-  margin-top: var(--review-space-8);
+  flex-wrap: wrap;
 }
 
-.importButton,
+.startActions button,
+.workspaceActions button,
+.sectionHeading > button,
+.resumeButton,
+.search {
+  padding: var(--review-space-2) var(--review-space-3);
+}
+
+.workspaceActions button,
 .resumeButton {
+  flex: none;
+}
+
+.currentDataset {
   display: flex;
-  gap: var(--review-space-4);
   align-items: center;
-  padding: var(--review-space-3) var(--review-space-4);
-  font-size: var(--review-text-md);
+  gap: var(--review-space-4);
 }
 
-.resumeButton {
-  border-color: transparent;
-  background: transparent;
-  color: var(--color-review-accent);
-}
-
-.workflow {
-  margin-top: var(--review-space-8);
-  padding-top: var(--review-space-6);
-  border-top: 1px solid var(--color-review-line);
-}
-
-.workflow p {
-  margin-top: var(--review-space-3);
-  line-height: 1.8;
-}
-
-.workflow p span {
+.thumbnail {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 64px;
+  aspect-ratio: 1;
+  border-radius: var(--review-radius);
+  background: var(--color-review-tint);
   color: var(--color-review-muted);
-  margin-inline: var(--review-space-1);
+  font-size: var(--review-text-xs);
 }
 
-.workspace {
+.thumbnail img {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  border-radius: inherit;
+  object-fit: contain;
+}
+
+.currentDetails {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: var(--review-space-1);
+}
+
+.datasetMeta {
   display: flex;
-  flex-direction: column;
-  min-height: 0;
-  max-height: 100%;
-  overflow: auto;
-  padding: var(--review-space-6);
-  border: 1px solid var(--color-review-line);
-  border-radius: var(--review-panel-radius);
-  background: var(--color-review-surface);
+  align-items: center;
+  gap: var(--review-space-2);
+  color: var(--color-review-muted);
+  font-size: var(--review-text-xs);
+  white-space: nowrap;
+}
+
+.datasetMeta > span:not(.datasetPath) {
+  flex: none;
 }
 
 .importWorkspace {
@@ -102,44 +121,37 @@
 }
 
 .sectionHeading {
-  flex: none;
+  margin-bottom: var(--review-space-3);
+}
+
+.sectionTitle {
   display: flex;
-  justify-content: space-between;
-  gap: var(--review-space-3);
   align-items: center;
-  margin-bottom: var(--review-space-6);
+  gap: var(--review-space-2);
 }
 
-.sectionHeading h2 {
-  font-size: var(--review-text-lg);
-  line-height: 1.15;
-  letter-spacing: -0.02em;
-}
-
-.sectionHeading > button {
-  flex: none;
+.sectionTitle h2 {
+  font-size: var(--review-text-md);
 }
 
 .search {
-  flex: none;
-  margin: 0 0 var(--review-space-4);
-  color: var(--color-review-muted);
+  inline-size: 260px;
 }
 
-.search input,
+.search,
 .form input:not([type='radio']) {
-  padding: var(--review-space-3);
   background: var(--color-review-canvas);
   border-color: var(--color-review-control);
+}
+
+.form input:not([type='radio']) {
+  padding: var(--review-space-3);
 }
 
 .datasetList {
   list-style: none;
   padding: 0;
   margin: 0;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
 }
 
 .datasetList li + li {
@@ -155,7 +167,8 @@
 
 .manageActions > span {
   flex: 1;
-  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .manageActions > button {
@@ -163,15 +176,20 @@
 }
 
 .dataset {
-  position: relative;
   width: 100%;
   display: grid;
-  gap: var(--review-space-2);
-  padding: var(--review-space-4) var(--review-space-6) var(--review-space-4) var(--review-space-2);
+  grid-template-columns: minmax(0, 3fr) minmax(0, 7fr) auto;
+  align-items: center;
+  gap: var(--review-space-3);
+  padding: var(--review-space-3) var(--review-space-2);
   border: 1px solid transparent;
   border-radius: var(--review-radius);
   text-align: left;
   background: transparent;
+}
+
+.dataset[aria-current='true'] {
+  background: var(--color-review-canvas);
 }
 
 .dataset:hover {
@@ -185,14 +203,21 @@
 
 .datasetHeading {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--review-space-2);
 }
 
-.datasetHeading strong {
+.datasetHeading strong,
+.datasetHeading h2 {
   font-size: var(--review-text-md);
-  overflow-wrap: anywhere;
+}
+
+.datasetHeading strong,
+.datasetHeading h2,
+.datasetPath {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .badge,
@@ -220,30 +245,20 @@
   font-family: ui-monospace, monospace;
   font-size: var(--review-text-xs);
   color: var(--color-review-muted);
-  overflow-wrap: anywhere;
 }
 
 .openArrow {
-  position: absolute;
-  right: var(--review-space-2);
-  top: var(--review-space-4);
   color: var(--color-review-accent);
 }
 
 .empty {
-  padding-block: var(--review-space-8);
+  padding-block: var(--review-space-3);
   color: var(--color-review-muted);
   line-height: 1.8;
 }
 
-.empty h3 {
-  color: var(--color-review-ink);
-  font-size: var(--review-text-md);
-  margin-bottom: var(--review-space-2);
-}
-
 .empty button {
-  margin-top: var(--review-space-4);
+  margin-top: var(--review-space-2);
 }
 
 .form {
@@ -318,38 +333,4 @@
   margin-top: var(--review-space-4);
   color: var(--color-review-accent);
   overflow-wrap: anywhere;
-}
-
-@keyframes enter {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .welcome {
-    animation: none;
-  }
-}
-
-@media (max-height: 740px) {
-  .welcome {
-    padding-block: var(--review-space-4);
-  }
-  .welcome h2 {
-    font-size: clamp(2.8rem, 4vw, 4rem);
-    margin-bottom: var(--review-space-4);
-  }
-  .startActions {
-    margin-top: var(--review-space-4);
-  }
-  .workflow {
-    margin-top: var(--review-space-6);
-    padding-top: var(--review-space-4);
-  }
 }

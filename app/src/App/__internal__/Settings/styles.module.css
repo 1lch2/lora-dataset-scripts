@@ -1,3 +1,15 @@
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--review-space-1);
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.trigger > svg {
+  flex: none;
+}
+
 .dialog {
   width: min(640px, calc(100vw - 48px));
   max-height: calc(100dvh - 48px);

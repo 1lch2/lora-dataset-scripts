@@ -1,3 +1,9 @@
+import type { ReactNode } from 'react';
+
+export interface SettingsProps {
+  icon: ReactNode;
+}
+
 export interface SettingsValues {
   forge_dir: string;
   forge_url: string;

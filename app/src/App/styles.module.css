@@ -278,16 +278,31 @@ h3 {
   background: var(--color-review-surface);
   border-bottom: 1px solid var(--color-review-line);
 }
+:global(.appHeader) > :is(h1, button) {
+  flex: none;
+}
 :global(.tabs) {
   display: flex;
   align-self: center;
-  gap: 4px;
+  gap: var(--review-space-1);
+  margin: calc(-1 * var(--review-space-1));
+  padding: var(--review-space-1);
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 :global(.tabs) button {
-  padding: 8px 12px;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--review-space-1);
+  padding: var(--review-space-2) clamp(var(--review-space-1), 0.8vw, var(--review-space-3));
   border: 0;
   border-radius: var(--review-radius);
   background: transparent;
+  white-space: nowrap;
+}
+:global(.tabs) button > svg {
+  flex: none;
 }
 :global(.tabs) button:hover {
   background: var(--color-review-canvas);
@@ -302,12 +317,19 @@ h3 {
   align-items: center;
   justify-content: flex-end;
   flex: 1;
+  min-inline-size: min-content;
   gap: 8px;
 }
+:global(.stageActions) > button {
+  flex: none;
+}
 :global(#stageStatus) {
+  flex: 1;
+  inline-size: 0;
   color: var(--color-review-muted);
   font-size: 12px;
   overflow: hidden;
+  text-align: end;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
