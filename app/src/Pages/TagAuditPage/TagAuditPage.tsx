@@ -262,7 +262,7 @@ function ReferencePicker({
                   key={key}
                   ref={selected ? selectedTile : undefined}
                   type='button'
-                  className={styles.referenceTile}
+                  className={`${styles.referenceTile} ${formStyles.customButton}`}
                   title={label}
                   aria-pressed={selected}
                   onClick={() => handleSelectImage(key)}
@@ -408,7 +408,11 @@ function FeatureForm({
           ) : null}
           {!samples.length ? <p>没有带标签的有效样本</p> : null}
           {previewUrl ? (
-            <button type='button' className={styles.reference} onClick={() => onPreview(previewUrl)}>
+            <button
+              type='button'
+              className={`${styles.reference} ${formStyles.customButton}`}
+              onClick={() => onPreview(previewUrl)}
+            >
               <img src={previewUrl} alt='查看参考图' />
             </button>
           ) : null}
@@ -1051,7 +1055,7 @@ export function TagAuditPage() {
             return (
               <article key={row.id} className={styles.finding}>
                 <button
-                  className={styles.imageButton}
+                  className={`${styles.imageButton} ${formStyles.customButton}`}
                   aria-label={`查看 ${row.name}`}
                   onClick={() => v.setPreviewImage(url)}
                 >
@@ -1218,7 +1222,10 @@ export function TagAuditPage() {
                     </small>
                   ) : null}
                   {referenceUrl ? (
-                    <button className={styles.reference} onClick={() => v.setPreviewImage(referenceUrl)}>
+                    <button
+                      className={`${styles.reference} ${formStyles.customButton}`}
+                      onClick={() => v.setPreviewImage(referenceUrl)}
+                    >
                       <img src={referenceUrl} alt='查看参考图' />
                     </button>
                   ) : null}
@@ -1248,7 +1255,7 @@ export function TagAuditPage() {
               {costumeReferenceUrl ? (
                 <button
                   type='button'
-                  className={styles.reference}
+                  className={`${styles.reference} ${formStyles.customButton}`}
                   onClick={() => v.setPreviewImage(costumeReferenceUrl)}
                 >
                   <img src={costumeReferenceUrl} alt='查看标准服装参考图' />

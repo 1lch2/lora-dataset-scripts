@@ -20,7 +20,9 @@
 .menu {
   position: fixed;
   z-index: 20;
+  width: max-content;
   overflow: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   padding: var(--review-space-1);
   color: var(--color-review-ink);

@@ -120,6 +120,12 @@ export function Select<Value extends string>({
   const below = anchor ? window.innerHeight - anchor.bottom - MENU_GAP * 2 : 0;
   const above = anchor ? anchor.top - MENU_GAP * 2 : 0;
   const placeAbove = below < Math.min(MENU_MAX_HEIGHT, options.length * 34 + 10) && above > below;
+  const viewportWidth = anchor ? document.documentElement.clientWidth : 0;
+  const anchorLeft = anchor?.left ?? 0;
+  const anchorRight = anchor ? viewportWidth - anchor.right : 0;
+  const alignRight = anchorLeft > anchorRight;
+  const horizontalInset = Math.max(MENU_GAP, alignRight ? anchorRight : anchorLeft);
+  const menuMaxWidth = Math.max(0, viewportWidth - horizontalInset - MENU_GAP);
 
   return (
     <>
@@ -160,8 +166,10 @@ export function Select<Value extends string>({
               aria-labelledby={triggerId}
               className={styles.menu}
               style={{
-                left: anchor.left,
-                width: anchor.width,
+                left: alignRight ? undefined : horizontalInset,
+                right: alignRight ? horizontalInset : undefined,
+                minWidth: Math.min(anchor.width, menuMaxWidth),
+                maxWidth: menuMaxWidth,
                 top: placeAbove ? undefined : anchor.bottom + MENU_GAP,
                 bottom: placeAbove ? window.innerHeight - anchor.top + MENU_GAP : undefined,
                 maxHeight: Math.max(0, Math.min(MENU_MAX_HEIGHT, placeAbove ? above : below)),
