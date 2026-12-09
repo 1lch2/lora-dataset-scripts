@@ -25,7 +25,9 @@ import { useReviewContext } from '../../review/context';
 import { imageKey, imageUrl as getImageUrl, splitTags } from '../../review/utils';
 import { AuditSampleActions } from './__internal__/AuditSampleActions';
 import { AuditSettings } from './__internal__/AuditSettings';
-import { getCostumeDescriptionApiKey, saveCostumeDescriptionApiKey } from './costumeDescriptionKey';
+import { AuditUploadDialog } from './__internal__/AuditUploadDialog';
+import { SpecialtyAudit } from './__internal__/SpecialtyAudit';
+import { confirmedExternalRequest, saveCostumeDescriptionApiKey } from './costumeDescriptionKey';
 import type {
   AuditCategory,
   AuditConfirmation,
@@ -50,6 +52,12 @@ const SECTIONS = {
   anomaly: { section: 'anomaly', title: '错标检查', tab: 'auditAnomalyTab', panel: 'auditAnomalyView' },
   feature: { section: 'feature', title: '漏标补充', tab: 'auditFeatureTab', panel: 'auditFeatureView' },
   costume: { section: 'costume', title: '换装检查', tab: 'auditCostumeTab', panel: 'auditCostumeView' },
+  specialty: {
+    section: 'specialty',
+    title: '外套专项',
+    tab: 'auditSpecialtyTab',
+    panel: 'auditSpecialtyView',
+  },
   settings: { section: 'settings', title: '检查设置', tab: 'auditSettingsTab', panel: 'auditSettingsView' },
 } as const;
 const STATUS_LABELS = { pending: '待处理', ignored: '已保留', applied: '已应用', stale: '已过期' };
@@ -473,8 +481,10 @@ export function TagAuditPage() {
     if (v.job.auditCostume || (costumeRun && !latest && !v.job.auditFeature)) return 'costume';
     return latest || v.job.auditFeature ? 'feature' : 'anomaly';
   });
-  const [showSettings, setShowSettings] = useState(false);
-  const section = showSettings ? 'settings' : mode;
+  const [auxSection, setAuxSection] = useState<'specialty' | 'settings' | undefined>(() =>
+    v.job.auditSpecialty ? 'specialty' : undefined,
+  );
+  const section = auxSection ?? mode;
   const anomalyMode = mode === 'anomaly';
   const featureMode = mode === 'feature';
   const costumeMode = mode === 'costume';
@@ -489,6 +499,11 @@ export function TagAuditPage() {
   const [pickingCostumeReference, setPickingCostumeReference] = useState(false);
   const [costumeSelection, setCostumeSelection] = useState<{ key: string; previousRunId?: string }>();
   const [descriptionEdit, setDescriptionEdit] = useState<{ text: string; previousRunId?: string }>();
+  const [descriptionUpload, setDescriptionUpload] = useState<{
+    reference: TagAuditReference;
+    model: TagAuditCostumeDescriptionModelOptions;
+    image: { name: string; url: string };
+  }>();
   const costumeFormId = useId();
   const descriptionId = useId();
   const descriptionHelp = useId();
@@ -508,14 +523,18 @@ export function TagAuditPage() {
       )
     : undefined;
   const hasNewCostumeSelection = !!costumeSelection && costumeSelection.previousRunId === costumeRun?.id;
-  const savedCostumeReference = costumeRun?.reference;
+  const savedCostumeReference = audit?.costumeReference ?? costumeRun?.reference;
   const costumeKey = hasNewCostumeSelection
     ? costumeSelection.key
     : savedCostumeReference && `${savedCostumeReference.source}/${savedCostumeReference.candidate}`;
   const costumeSample = costumeMode
     ? costumeSamples.find(([source, candidate]) => imageKey(source, candidate) === costumeKey)
     : undefined;
-  const costumeReferenceError = hasNewCostumeSelection ? undefined : costumeRun?.referenceError;
+  const costumeReferenceError = hasNewCostumeSelection
+    ? undefined
+    : audit?.costumeReference
+      ? audit.costumeReferenceError
+      : costumeRun?.referenceError;
   const costumeDescription =
     descriptionEdit && descriptionEdit.previousRunId === costumeRun?.id
       ? descriptionEdit.text
@@ -566,13 +585,18 @@ export function TagAuditPage() {
     return samples.map((sample) => {
       const finding = sample.findingId ? byId.get(sample.findingId) : undefined;
       const status = finding?.status ?? (sample.status === 'present' ? 'stale' : sample.status);
+      const observed =
+        'observationState' in sample ? (sample.observationState ?? sample.status) : sample.status;
       return {
         ...sample,
         id: `${sample.source}/${sample.candidate}`,
         name: `${sample.name} · ${sample.candidate}`,
         status,
         alternate:
-          mode === 'costume' && (status === 'pending' || status === 'consistent' || status === 'applied'),
+          mode === 'costume' &&
+          (observed === 'present' || observed === 'consistent') &&
+          status !== 'stale' &&
+          status !== 'ignored',
         reason: sample.error || sample.reason,
         finding,
       };
@@ -582,7 +606,7 @@ export function TagAuditPage() {
   const visible = rows.filter((row) => {
     if (status === 'alternate') return row.alternate;
     if (costumeMode && status === 'consistent') {
-      return row.status === 'consistent' || row.status === 'applied';
+      return row.alternate && (row.status === 'consistent' || row.status === 'applied');
     }
     if (anomalyMode && isRetryStatus(row.status)) {
       return status === row.status || (status === 'all' && category === 'all');
@@ -625,7 +649,10 @@ export function TagAuditPage() {
   };
   const retryable = retryStatus ? retryCounts[retryStatus] : 0;
   const activeAudit =
-    v.job.action === 'start_audit' && v.job.status === 'running' && (!costumeMode || v.job.auditCostume);
+    v.job.action === 'start_audit' &&
+    v.job.status === 'running' &&
+    !v.job.auditSpecialty &&
+    (!costumeMode || v.job.auditCostume);
   const refresh = () => client.invalidateQueries({ queryKey: ['run'] });
   const mutation = useMutation({
     mutationFn: (data: AuditEditRequest) => updateReview(data, v.session.token),
@@ -633,6 +660,13 @@ export function TagAuditPage() {
     onSuccess: async ({ result }, data) => {
       if (data.action === 'save_costume_description_model') {
         await refresh();
+        return;
+      }
+      if (data.action === 'save_costume_reference') {
+        await refresh();
+        setCostumeSelection(undefined);
+        setDescriptionEdit(undefined);
+        v.showToast('已保存标准服装参考图和描述。', 'success');
         return;
       }
       setSelected(new Set());
@@ -701,11 +735,22 @@ export function TagAuditPage() {
     onSettled: () => v.setDatasetSwitching(false),
   });
   const descriptionMutation = useMutation({
-    mutationFn: (reference: TagAuditReference) => {
-      const endpoint = audit?.costumeDescriptionModel?.endpoint;
-      const apiKey = endpoint && getCostumeDescriptionApiKey(endpoint);
-      const credential = endpoint && apiKey ? { endpoint, apiKey } : undefined;
-      return describeAuditCostume(v.state!.config.run_dir, reference, options, v.session.token, credential);
+    mutationFn: ({
+      reference,
+      model,
+    }: {
+      reference: TagAuditReference;
+      model?: TagAuditCostumeDescriptionModelOptions;
+    }) => {
+      const external = model && confirmedExternalRequest(model);
+      return describeAuditCostume(
+        v.state!.config.run_dir,
+        reference,
+        options,
+        v.session.token,
+        external?.externalConsent,
+        external?.credential,
+      );
     },
     onMutate: () => v.setDatasetSwitching(true),
     onSuccess: ({ result }) => {
@@ -758,7 +803,7 @@ export function TagAuditPage() {
         return;
       }
     }
-    v.showToast('已保存标准服装描述模型设置。', 'success');
+    v.showToast('已保存服装描述与专项外部模型设置。', 'success');
   }
 
   function handleFilter(nextStatus: AuditFilter, nextCategory = category) {
@@ -769,8 +814,12 @@ export function TagAuditPage() {
   }
 
   function handleSectionChange(next: AuditSection) {
-    setShowSettings(next === 'settings');
-    if (next === 'settings' || next === mode) return;
+    if (next === 'settings' || next === 'specialty') {
+      setAuxSection(next);
+      return;
+    }
+    setAuxSection(undefined);
+    if (next === mode) return;
     setMode(next);
     handleFilter(next === 'costume' ? 'alternate' : 'pending', 'all');
   }
@@ -798,7 +847,37 @@ export function TagAuditPage() {
   function handleDescribeCostume() {
     if (!costumeSample || costumeReferenceError) return;
     const [source, candidate] = costumeSample;
-    descriptionMutation.mutate({ source: source.id, candidate: candidate.id });
+    descriptionMutation.mutate({ reference: { source: source.id, candidate: candidate.id } });
+  }
+
+  function handleExternalDescription() {
+    const model = audit?.costumeDescriptionModel;
+    if (!model || !costumeSample || costumeReferenceError) return;
+    const [source, candidate] = costumeSample;
+    setDescriptionUpload({
+      model,
+      reference: { source: source.id, candidate: candidate.id },
+      image: {
+        name: `标准服装参考图 · ${source.relative} · ${candidate.id}`,
+        url: getImageUrl(source, 'tag', updatedAt, candidate),
+      },
+    });
+  }
+
+  function handleDescriptionUploadClose(confirmed: boolean) {
+    setDescriptionUpload(undefined);
+    if (confirmed && descriptionUpload && !disabled) descriptionMutation.mutate(descriptionUpload);
+  }
+
+  function handleSaveCostumeReference() {
+    if (!costumeSample || costumeReferenceError || !costumeDescription.trim()) return;
+    const [source, candidate] = costumeSample;
+    mutation.mutate({
+      action: 'save_costume_reference',
+      runDir: v.state?.config.run_dir,
+      costumeReference: { source: source.id, candidate: candidate.id },
+      costumeDescription,
+    });
   }
 
   function handleStartAudit() {
@@ -919,6 +998,13 @@ export function TagAuditPage() {
     : '';
   const checkContent = (
     <>
+      {descriptionUpload ? (
+        <AuditUploadDialog
+          model={descriptionUpload.model}
+          images={[descriptionUpload.image]}
+          onClose={handleDescriptionUploadClose}
+        />
+      ) : null}
       {confirmation ? (
         <AuditConfirmationDialog
           confirmation={confirmation}
@@ -1295,7 +1381,9 @@ export function TagAuditPage() {
                       setDescriptionEdit({ text: event.target.value, previousRunId: costumeRun?.id })
                     }
                   />
-                  <p id={descriptionHelp}>核对可见的上衣、外套、下装和鞋袜，尤其是款式、剪裁和层次。</p>
+                  <p id={descriptionHelp}>
+                    核对可见的衣物款式、剪裁和层次，并描述有辨识度的帽子、发带或发饰。
+                  </p>
                   <button
                     type='button'
                     disabled={disabled || !!costumeReferenceError}
@@ -1304,8 +1392,24 @@ export function TagAuditPage() {
                     {descriptionMutation.isPending
                       ? '正在生成描述…'
                       : costumeDescription
-                        ? '重新生成描述'
-                        : '生成标准服装描述'}
+                        ? '用本地模型重新生成描述'
+                        : '用本地模型生成描述'}
+                  </button>
+                  {audit?.costumeDescriptionModel ? (
+                    <button
+                      type='button'
+                      disabled={disabled || !!costumeReferenceError}
+                      onClick={handleExternalDescription}
+                    >
+                      用外部模型生成描述
+                    </button>
+                  ) : null}
+                  <button
+                    type='button'
+                    disabled={disabled || !!costumeReferenceError || !costumeDescription.trim()}
+                    onClick={handleSaveCostumeReference}
+                  >
+                    保存参考图和描述
                   </button>
                 </form>
               ) : null}
@@ -1447,6 +1551,16 @@ export function TagAuditPage() {
           hidden={item !== section}
         >
           {item === mode ? checkContent : null}
+          {item === 'specialty' ? (
+            <SpecialtyAudit
+              options={options}
+              disabled={disabled}
+              onOpenCostumeReference={() => {
+                handleSectionChange('costume');
+                setPickingCostumeReference(true);
+              }}
+            />
+          ) : null}
           {item === 'settings' ? (
             <AuditSettings
               options={options}

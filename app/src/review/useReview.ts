@@ -129,7 +129,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
           job.status === 'failed'
             ? `处理未完成，已保存成功项，可重试。\n${job.errors.join('\n')}`
             : job.action === 'start_audit'
-              ? `标签检查完成，共 ${job.total} 份样本。请在标签检查中审核建议；工作 TXT 未修改。`
+              ? `标签检查完成，共 ${job.total} 份样本。请在标签检查中查看结果。工作 TXT 未修改。`
               : job.action === 'start_tag'
                 ? `打标完成，共 ${job.total} 份样本。可在打标页预览合并结果、调整置信度范围。`
                 : job.action === 'sync_sources'

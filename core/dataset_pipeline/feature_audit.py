@@ -2,7 +2,7 @@
 import re
 import secrets
 
-from .core import asset, digest, normalize
+from .core import asset, caption_tags, digest, normalize
 
 
 FEATURE_PROMPT = """Check the observable feature described below in the supplied training image.
@@ -63,7 +63,7 @@ def reference_sample(run, selection, tags):
         version = image_version(run, source, candidate)
     except (ValueError, OSError) as error:
         raise ValueError('参考样本已不可用，请重新选择参考图') from error
-    current = {normalize(value) for value in candidate['tag']['tags']}
+    current = {normalize(value) for value in caption_tags(candidate['tag']['tags'])}
     if not tags or not set(tags) <= current:
         raise ValueError('请从参考图目前的工作标签中选择目标标签')
     return version

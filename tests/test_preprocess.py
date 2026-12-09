@@ -12,6 +12,7 @@ from PIL import Image
 
 from core.dataset_pipeline.core import DEFAULTS, Run, asset, file_digest, prepare
 from core.dataset_pipeline.geometry import MIN_AREA, TARGET_AREA, area, expand_box, full_body_conflict, propose
+from core.dataset_pipeline.tagging import DEFAULT_FILTERS, MODELS
 from webui.server import make_server
 
 
@@ -269,6 +270,75 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(finished()['status'], 'complete')
             caption = Path(run.config['output_dir']) / source['group'] / f"{source['id']}_full.txt"
             self.assertIn('web trigger', caption.read_text(encoding='utf-8'))
+
+    def test_pixai_rating_is_saved_with_working_tags_and_hidden_from_caption_edits_and_export(self):
+        run, source = self.prepared()
+        for candidate in source['candidates']:
+            if candidate['status'] == 'pending':
+                run.change_crop(source['id'], candidate['id'], status='rejected')
+        self.assertEqual(run.tag_all(), [])
+        _, full = run.locate(source['id'], 'full')
+        work = run.tag_file(full['tag'])
+        ratings = {'general': .86, 'sensitive': .09, 'questionable': .03, 'explicit': .02}
+
+        def forge_request(method, route, **kwargs):
+            if (method, route) == ('GET', '/tagger/v1/interrogators'):
+                return {'models': [MODELS['pixai']]}
+            self.assertEqual((method, route), ('POST', '/tagger/v1/interrogate'))
+            return {'caption': {'tag': {'white_shirt': .95, 'rating:g': .86}, 'rating': ratings}}
+
+        server = make_server(run.directory, 0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f'http://127.0.0.1:{server.server_port}'
+
+        with requests.Session() as session, patch('core.dataset_pipeline.forge.ForgeClient.request', side_effect=forge_request):
+            session.trust_env = False
+            session.headers['X-Review-Token'] = session.get(url + '/api/session', timeout=5).json()['token']
+
+            def post(action, **data):
+                return session.post(url + '/api/edit', json={'action': action, **data}, timeout=5)
+
+            def finish():
+                for _ in range(100):
+                    result = session.get(url + '/api/job', timeout=5).json()
+                    if result['status'] != 'running':
+                        break
+                    time.sleep(.02)
+                self.assertEqual(result['status'], 'complete', result)
+
+            def sample_state():
+                candidates = session.get(url + '/api/state', timeout=5).json()['sources'][source['id']]['candidates']
+                return next(candidate for candidate in candidates if candidate['id'] == 'full')
+
+            options = {'mode': 'pixai', 'filters': DEFAULT_FILTERS}
+            self.assertEqual(post('start_tag', tagging=options, replaceConfirmed=True).status_code, 202)
+            finish()
+            self.assertEqual(sample_state()['tag']['ratingTags'], ['rating:g'])
+            self.assertEqual(sample_state()['tag']['tags'], ['white shirt'])
+            self.assertEqual(work.read_text(encoding='utf-8').strip(), 'white shirt, rating:g')
+            filtered = post('filter_tagging', selections=[{'source': source['id'], 'candidate': 'full'}],
+                            filters={**DEFAULT_FILTERS, 'pixai': .99})
+            self.assertTrue(filtered.ok, filtered.text)
+            self.assertEqual(work.read_text(encoding='utf-8').strip(), 'rating:g')
+            edited = post('tags', selections=[[source['id'], 'full']],
+                          operation={'mode': 'set', 'tags': ['manual caption']})
+            self.assertTrue(edited.ok, edited.text)
+            self.assertEqual(edited.json()['result']['examples'][0]['after'], ['manual caption'])
+            self.assertEqual(work.read_text(encoding='utf-8').strip(), 'manual caption, rating:g')
+            self.assertEqual(post('export').status_code, 202)
+            finish()
+            exported, = Path(run.config['output_dir']).rglob('*.txt')
+            exported_tags = exported.read_text(encoding='utf-8').strip().split(', ')
+            self.assertIn('manual caption', exported_tags)
+            self.assertFalse(any(tag.startswith('rating:') for tag in exported_tags))
+            self.assertEqual(work.read_text(encoding='utf-8').strip(), 'manual caption, rating:g')
+
+            ratings.update(general=.38, sensitive=.34, questionable=.25)
+            self.assertEqual(post('start_tag', tagging=options, replaceConfirmed=True).status_code, 202)
+            finish()
+            self.assertEqual(work.read_text(encoding='utf-8').strip(), 'white shirt')
 
 
 if __name__ == "__main__":

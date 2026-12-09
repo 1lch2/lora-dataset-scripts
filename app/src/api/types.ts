@@ -13,9 +13,11 @@ export interface TaggingEvidence {
   filters: TaggingFilters;
   scores: Partial<Record<'wd' | 'pixai', Record<string, number>>>;
 }
+export type RatingTag = 'rating:g' | 'rating:s' | 'rating:q' | 'rating:e';
 export interface Tag {
   evidence?: TaggingEvidence;
   tags: string[];
+  ratingTags?: RatingTag[];
   image: string;
   auto_removed: string[];
   restore_raw?: boolean;
@@ -116,6 +118,7 @@ export interface JobInfo {
   errors: string[];
   auditFeature?: Pick<TagAuditFeature, 'id' | 'name'> | null;
   auditCostume?: boolean;
+  auditSpecialty?: string | null;
   failedCount?: number;
 }
 export interface PreviewInfo {
@@ -171,6 +174,19 @@ export interface TagAuditFinding {
   executionId?: string;
 }
 export type TagAuditReference = Pick<TagAuditFinding, 'source' | 'candidate'>;
+export interface TagAuditCostumeReference extends TagAuditReference {
+  name: string;
+  description?: string;
+}
+export interface TagAuditExternalConsent {
+  endpoint: string;
+  model: string;
+  sfwConfirmed: true;
+}
+export interface TagAuditCredential {
+  endpoint: string;
+  apiKey: string;
+}
 export interface TagAuditFeatureFields {
   name: string;
   description: string;
@@ -195,18 +211,52 @@ export interface TagAuditFeatureSample {
 }
 export interface TagAuditCostumeSample extends Omit<TagAuditFeatureSample, 'status'> {
   status: TagAuditFeatureSample['status'] | 'minor';
+  observationState?: 'present' | 'absent' | 'minor' | 'unobservable' | 'uncertain';
   regions?: {
-    region: 'top' | 'outerwear' | 'bottom' | 'footwear';
+    region: 'top' | 'outerwear' | 'bottom' | 'footwear' | 'headwear';
     referenceVisible: boolean;
     targetVisible: boolean;
     reference: string;
     target: string;
-    comparison: 'same' | 'different_type' | 'different_construction' | 'minor' | 'uncertain';
+    comparison: 'same' | 'different_type' | 'different_construction' | 'minor' | 'uncertain' | 'wear_state';
   }[];
+}
+export type TagAuditSpecialtyState = 'worn' | 'partly_removed' | 'not_worn' | 'unknown';
+export interface TagAuditSpecialtyObservation {
+  model: string;
+  endpoint: string;
+  inputVersion: string;
+  imageVersion?: string;
+  executionId: string;
+  state?: TagAuditSpecialtyState;
+  observable?: boolean;
+  reason?: string;
+  status?: 'failed';
+  error?: string;
+  stale?: boolean;
+}
+export interface TagAuditSpecialtySample extends TagAuditReference {
+  local?: TagAuditSpecialtyObservation;
+  external?: TagAuditSpecialtyObservation;
+  review?: { state: TagAuditSpecialtyState; inputVersion: string; imageVersion: string; stale?: boolean };
+}
+export interface TagAuditSpecialtyRun {
+  id: string;
+  key: string;
+  kind: 'outerwear';
+  protocolVersion: string;
+  reference: TagAuditReference & { name: string; version: string };
+  name: string;
+  description: string;
+  referenceError?: string;
+  samples: TagAuditSpecialtySample[];
 }
 export interface TagAuditInfo {
   options?: TagAuditOptions;
   costumeDescriptionModel?: TagAuditCostumeDescriptionModelOptions | null;
+  costumeReference?: TagAuditCostumeReference;
+  costumeReferenceError?: string;
+  specialtyRuns?: Record<string, TagAuditSpecialtyRun>;
   findings: TagAuditFinding[];
   features?: Record<string, TagAuditFeature>;
   featureRuns?: Record<
@@ -215,7 +265,7 @@ export interface TagAuditInfo {
   >;
   costumeRun?: {
     id: string;
-    reference: TagAuditReference & { name: string; description?: string };
+    reference: TagAuditCostumeReference;
     referenceError?: string;
     total: number;
     samples: TagAuditCostumeSample[];
@@ -234,9 +284,10 @@ export interface TagAuditInfo {
     string,
     {
       roundId: string | null;
-      category: 'anomaly' | 'feature' | 'costume';
+      category: 'anomaly' | 'feature' | 'costume' | 'specialty';
       featureId?: string;
-      options: TagAuditOptions;
+      options: TagAuditOptions | TagAuditCostumeDescriptionModelOptions;
+      provider?: 'local' | 'external';
       protocolVersion: string | null;
     }
   >;

@@ -8,13 +8,15 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from .core import asset, file_digest, normalize
+from .core import RATING_TAGS, asset, file_digest, is_rating_tag, normalize
 from .geometry import full_body_conflict
 
 MODELS = {'wd': 'wd-eva02-large-tagger-v3', 'pixai': 'pixai-tagger-v1.0'}
 FLOOR = 0.01
 DEFAULT_FILTERS = {'wd': 0.3, 'pixai': 0.4, 'commonWd': 0.2, 'commonPixai': 0.2}
 META_PATH = Path(__file__).resolve().parents[2] / 'data/tags/pixai-tagger-v1.0/meta.json'
+RATING_THRESHOLD = 0.41
+RATING_CLASSES = {'general': 'g', 'sensitive': 's', 'questionable': 'q', 'explicit': 'e'}
 
 
 def validate_filters(value):
@@ -36,6 +38,8 @@ def merged_tags(evidence, filters):
     wd, pixai = evidence['scores'].get('wd', {}), evidence['scores'].get('pixai', {})
     tags = []
     for name in dict.fromkeys([*wd, *pixai]):
+        if is_rating_tag(name):
+            continue
         a, b = wd.get(name), pixai.get(name)
         if ((a is not None and a >= filters['wd']) or
                 (b is not None and b >= filters['pixai']) or
@@ -52,14 +56,31 @@ def normalize_scores(scores, excluded):
         if not isinstance(name, str) or isinstance(score, bool) or not isinstance(score, (float, int)) or not math.isfinite(score) or not 0 <= score <= 1:
             raise ValueError('Tagger 返回了无效标签或置信度')
         name = normalize(name)
-        if name and name not in excluded and score > FLOOR:
+        if name and not is_rating_tag(name) and name not in excluded and score > FLOOR:
             result[name] = max(result.get(name, 0), score)
     return result
+
+
+def rating_tag(scores):
+    if not isinstance(scores, dict):
+        return None
+    normalized = {}
+    for name, score in scores.items():
+        name = name.strip().lower().removeprefix('rating:')
+        tag = 'rating:' + RATING_CLASSES.get(name, name)
+        if tag in RATING_TAGS and type(score) in (int, float) and 0 <= score <= 1:
+            normalized[tag] = max(normalized.get(tag, 0), score)
+    if not normalized:
+        return None
+    highest = max(normalized.values())
+    winners = [tag for tag, score in normalized.items() if score == highest]
+    return winners[0] if highest >= RATING_THRESHOLD and len(winners) == 1 else None
 
 
 def tag_run(run, options, progress):
     mode, filters = options['mode'], options['filters']
     models = MODELS if mode == 'mixed' else {mode: MODELS[mode]}
+    rating_family = 'pixai' if 'pixai' in models else 'wd'
     available = run.client.request('GET', '/tagger/v1/interrogators')['models']
     missing = set(models.values()) - set(available)
     if missing:
@@ -83,18 +104,27 @@ def tag_run(run, options, progress):
                         'metaFilter': 'model-category-table' if 'pixai' in models else None, 'scores': {}}
             # 两个模型必须读取同一底图；任一推理失败都不覆盖该样本的已有标签。
             def interrogate(image):
+                rating = None
                 for family, model in models.items():
-                    scores = run.client.tag(image, model=model, threshold=FLOOR)
+                    if family == rating_family:
+                        caption = run.client.interrogate(image, model=model, threshold=FLOOR)
+                        rating = rating_tag(caption.get('rating'))
+                        scores = caption['tag']
+                    else:
+                        scores = run.client.tag(image, model=model, threshold=FLOOR)
                     evidence['scores'][family] = normalize_scores(scores, excluded if family == 'pixai' else set())
+                return rating
             if candidate['box'] is None:
-                interrogate(asset(run.directory, source['original']))
+                rating = interrogate(asset(run.directory, source['original']))
             else:
                 with Image.open(asset(run.directory, source['working'])) as image:
                     with ImageOps.exif_transpose(image).crop(candidate['box']) as crop:
-                        interrogate(crop)
+                        rating = interrogate(crop)
             key = run.tag_key(source, candidate)
             relative = run._materialize(source, candidate, key)
             raw = merged_tags(evidence, filters)
+            if rating:
+                raw.append(rating)
             removed = ['full body'] if full_body_conflict(candidate['box'], source['detection'], source['working_size']) else []
             tag = {'key': key, 'image': relative, 'raw': raw, 'tags': [t for t in raw if t not in removed],
                    'scores': {}, 'auto_removed': removed, 'operations': [], 'suggestions': [],
@@ -137,7 +167,7 @@ def apply_filters(run, data):
     for candidate in targets:
         tag = copy.deepcopy(candidate['tag'])
         tag['evidence']['filters'] = filters
-        tag['raw'] = merged_tags(tag['evidence'], filters)
+        tag['raw'] = merged_tags(tag['evidence'], filters) + [t for t in tag['tags'] if is_rating_tag(t)]
         tag['tags'] = [t for t in tag['raw'] if t not in tag['auto_removed']]
         tag.update(operations=[], restore_raw=False)
         candidate.setdefault('tag_history', []).append(copy.deepcopy(candidate['tag']))

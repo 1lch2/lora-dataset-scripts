@@ -8,17 +8,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from core.dataset_pipeline.core import DEFAULTS, Run, asset, run_lock
+from core.dataset_pipeline.core import DEFAULTS, Run, asset, caption_tags, is_rating_tag, run_lock
 from core.dataset_pipeline.costume_audit import prepare_costume_reference, validate_costume_description
 from core.dataset_pipeline.datasets import delete_dataset, detect_source, import_config, import_sources, list_datasets, replace_source_image, upscale_source
 from core.dataset_pipeline.forge import ForgeClient
 from core.dataset_pipeline.geometry import default_scale
 from core.dataset_pipeline.feature_audit import edit_feature
 from core.dataset_pipeline.tag_audit import (AuditRetry, audit_run, audit_view, check_costume_conflict, clear_audit_results,
-                                             clear_previous_audit_failures,
+                                             clear_previous_audit_failures, confirmed_external_model,
                                              describe_costume, edit_audit, eligible_samples, image_part,
-                                             migrate_feature_run, prepare_feature_check, retry_result, retry_sample_indices,
-                                             save_costume_description_model, validate_costume_description_model,
+                                             migrate_feature_run, prepare_feature_check, prepare_specialty_check,
+                                             retry_result, retry_sample_indices, run_specialty_check,
+                                             save_confirmed_costume_reference, save_costume_description_model,
+                                             save_specialty_review, save_specialty_scope,
                                              validate_model_options,
                                              validate_options as validate_audit_options)
 from core.dataset_pipeline.tagging import apply_filters, restore_captions, tag_run, validate_options
@@ -208,7 +210,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
         return Run.load(folder, config_overrides=overrides)
 
     def process_job(action, group=None, source_id=None, tagging=None, audit=None, audit_features=(), audit_retry=None,
-                    costume_reference=None):
+                    costume_reference=None, specialty=None):
         try:
             with run_lock(directory):
                 run = load_run(directory)
@@ -251,14 +253,17 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         with mutex:
                             job['failedCount'] += 1
 
-                    for feature in features:
-                        with mutex:
-                            job['auditFeature'] = feature
-                        audit_run(run, audit, audit_progress, feature['id'] if feature else None, report_failure,
-                                  retry=audit_retry, costume_reference=costume_reference)
-                        with mutex:
-                            offset = job['done']
-                        remaining -= 1
+                    if specialty:
+                        run_specialty_check(run, audit_progress, report_failure, **specialty)
+                    else:
+                        for feature in features:
+                            with mutex:
+                                job['auditFeature'] = feature
+                            audit_run(run, audit, audit_progress, feature['id'] if feature else None, report_failure,
+                                      retry=audit_retry, costume_reference=costume_reference)
+                            with mutex:
+                                offset = job['done']
+                            remaining -= 1
                     # 样本失败已写入检查记录，任务错误只用于整轮检查异常中断。
                     errors = []
                 elif action == 'start_tag' and tagging is not None:
@@ -282,9 +287,10 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 job.update(status="failed", errors=[str(error)])
 
     def start_job(action, group=None, source_id=None, tagging=None, replace_confirmed=False, audit=None,
-                  feature_id=None, audit_retry=None, costume_selection=None, costume_description=None, feature_ids=None):
+                  feature_id=None, audit_retry=None, costume_selection=None, costume_description=None, feature_ids=None,
+                  specialty_request=None):
         costume = action == 'start_costume_audit'
-        if costume:
+        if costume or specialty_request is not None:
             action = 'start_audit'
         with mutex:
             if directory is None:
@@ -300,7 +306,14 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
             with run_lock(directory):
                 run = load_run(directory)
                 audit_features, costume_reference, audit_total = [], None, 0
-                if action == 'start_audit':
+                specialty = None
+                if specialty_request is not None:
+                    requested = specialty_request.get('runDir')
+                    if not isinstance(requested, str) or Path(requested).resolve() != directory:
+                        raise ValueError('当前数据集已变化，请刷新后重试')
+                    specialty = prepare_specialty_check(run, specialty_request)
+                    audit_total = len(specialty['pairs'])
+                elif action == 'start_audit':
                     if feature_ids is not None:
                         if (feature_id is not None or not isinstance(feature_ids, list) or not feature_ids
                                 or any(not isinstance(key, str) or not key for key in feature_ids)):
@@ -358,9 +371,11 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
             job.update(id=secrets.token_hex(8), status="running", action=action, errors=[], count=None,
                        total=audit_total, done=0, explicitTagging=tagging is not None,
                        auditFeature=audit_features[0] if audit_features else None,
-                       auditCostume=costume or bool(audit_retry and audit_retry.category == 'costume'), failedCount=0)
+                       auditCostume=costume or bool(audit_retry and audit_retry.category == 'costume'),
+                       auditSpecialty=specialty['scope_id'] if specialty else None, failedCount=0)
         threading.Thread(target=process_job,
-                         args=(action, group, source_id, tagging, audit, audit_features, audit_retry, costume_reference),
+                         args=(action, group, source_id, tagging, audit, audit_features, audit_retry, costume_reference,
+                               specialty),
                          daemon=True).start()
 
     class Handler(BaseHTTPRequestHandler):
@@ -467,11 +482,16 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             source['candidates'] = [c for c in source.get('candidates', []) if c['status'] != 'rejected']
                             for candidate in source.get("candidates", []):
                                 candidate["tag_current"] = run.current_tag(source, candidate) if source.get("prepare_key") else False
+                                candidate.pop('contentRating', None)
+                                if tag := candidate.get('tag'):
+                                    tag['ratingTags'] = [t.strip().lower() for t in tag['tags'] if is_rating_tag(t)]
+                                    tag['tags'] = caption_tags(tag['tags'])
                         self.reply(200, data)
                 elif route.path == "/api/job":
                     with mutex:
                         data = dict(job)
-                    if data.get('action') not in ('start_upscale', 'start_detect', 'start_audit', 'denoise', 'denoise_models', 'scunet') and not data.get('explicitTagging'):
+                    if data.get('action') not in ('start_upscale', 'start_detect', 'start_audit',
+                                                  'denoise', 'denoise_models', 'scunet') and not data.get('explicitTagging'):
                         run = load_run(directory)
                         samples = [(s, c) for s in run.data["sources"].values() if s.get("active", True)
                                    for c in s["candidates"] if c["status"] == "accepted"]
@@ -642,22 +662,24 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         if job['status'] == 'running':
                             raise ValueError('任务正在运行，完成后可生成服装描述')
                         run = load_run(directory)
-                        model = run.data.get('tag_audit', {}).get('costumeDescriptionModel')
-                        options = (validate_model_options(data.get('audit')) if model is None
-                                   else validate_costume_description_model(model))
+                        external = data.get('externalConsent')
                         credential = data.get('credential')
-                        api_key = None
-                        if credential is not None:
-                            if (model is None or not isinstance(credential, dict)
-                                    or credential.get('endpoint') != options['endpoint']):
-                                raise ValueError('描述模型的接口地址已变化，请刷新数据集后重试')
-                            api_key = credential.get('apiKey', '')
+                        if external is not None:
+                            options, api_key = confirmed_external_model(run, external, credential)
+                        else:
+                            if credential is not None:
+                                raise ValueError('请确认外部模型发送范围')
+                            options, api_key = validate_model_options(data.get('audit')), None
                         reference = prepare_costume_reference(run, data.get('costumeReference'))
                         _, candidate = run.locate(reference['source'], reference['candidate'])
                         reference_image = image_part(asset(run.directory, candidate['tag']['image']))
-                    description = describe_costume(reference_image, options, use_generation_defaults=model is None,
+                    description = describe_costume(reference_image, options, use_generation_defaults=external is None,
                                                    api_key=api_key)
                     self.reply(200, {'ok': True, 'result': {'description': description}})
+                    return
+                if action == 'start_specialty_audit':
+                    start_job(action, specialty_request=data)
+                    self.reply(202, {'ok': True, 'result': {}})
                     return
                 if action in ('start_tag', 'export', 'sync_sources', 'start_upscale', 'start_detect',
                               'start_audit', 'retry_audit_failed', 'retry_audit_samples', 'start_costume_audit'):
@@ -710,11 +732,20 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     action = data["action"]
                     if action in ('apply_audit', 'ignore_audit', 'undo_audit'):
                         result = edit_audit(run, data)
-                    elif action == 'save_costume_description_model':
+                    elif action in ('save_costume_description_model', 'save_costume_reference',
+                                    'save_specialty_scope', 'save_specialty_review'):
                         requested = data.get('runDir')
                         if not isinstance(requested, str) or Path(requested).resolve() != run.directory:
                             raise ValueError('当前数据集已变化，请刷新后重试')
-                        result = save_costume_description_model(run, data['modelOptions'])
+                        if action == 'save_costume_description_model':
+                            result = save_costume_description_model(run, data['modelOptions'])
+                        elif action == 'save_costume_reference':
+                            result = save_confirmed_costume_reference(run, data.get('costumeReference'),
+                                                                      data.get('costumeDescription'))
+                        elif action == 'save_specialty_scope':
+                            result = save_specialty_scope(run, data)
+                        else:
+                            result = save_specialty_review(run, data)
                     elif action == 'clear_audit_results':
                         requested = data.get('runDir')
                         if not isinstance(requested, str) or Path(requested).resolve() != run.directory:

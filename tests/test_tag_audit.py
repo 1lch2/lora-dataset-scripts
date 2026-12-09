@@ -467,8 +467,9 @@ class TagAuditTests(unittest.TestCase):
             'change': ('red', 'different_type', 'blue hair'),
             'tagged': ('green', 'different_type', 'alternate_costume'),
             'same': ('blue', 'same', 'blue hair'),
+            'headwear_only': ('pink', 'same', 'blue hair'),
             'hidden': ('black', 'different_construction', 'blue hair'),
-            'motion': ('purple', 'minor', 'blue hair'),
+            'motion': ('purple', 'wear_state', 'blue hair'),
             'motion_with_same': ('yellow', 'minor', 'blue hair'),
             'motion_uncertain': ('gray', 'minor', 'blue hair'),
             'failed': ('orange', 'invalid', 'blue hair'),
@@ -511,12 +512,21 @@ class TagAuditTests(unittest.TestCase):
                 else:
                     comparison = states[colors[-1]]
                     observation = {'regions': [{
-                        'region': 'top', 'comparison': comparison, 'referenceVisible': True,
-                        'targetVisible': colors[-1] != (0, 0, 0), 'reference': '白色条纹衬衫',
+                        'region': 'outerwear' if comparison == 'wear_state' else 'top',
+                        'comparison': comparison, 'referenceVisible': True,
+                        'targetVisible': colors[-1] != (0, 0, 0),
+                        'reference': '双排扣长外套' if comparison == 'wear_state' else '白色条纹衬衫',
                         'target': {'different_type': '泳装上衣', 'minor': '同款条纹衬衫，衣摆被动作掀起',
+                                   'wear_state': '同款外套，右袖已脱下',
                                    'different_construction': '仅露出衣领'}.get(comparison, '白色条纹衬衫'),
                     }]}
                     additional = additional_by_color.get(colors[-1])
+                    if colors[-1] in ((255, 0, 0), (255, 192, 203)):
+                        observation['regions'].append({
+                            'region': 'headwear', 'comparison': 'different_construction',
+                            'referenceVisible': True, 'targetVisible': True,
+                            'reference': '双环发带带菱形扣', 'target': '单条发带带圆形扣',
+                        })
                     if additional:
                         observation['regions'].append({
                             'region': 'bottom', 'comparison': additional,
@@ -576,8 +586,9 @@ class TagAuditTests(unittest.TestCase):
                 self.assertTrue(saved_model.ok, saved_model.text)
                 self.assertEqual(audit_state()['costumeDescriptionModel'], remote_model)
                 post.assert_not_called()
+                consent = {'endpoint': remote_model['endpoint'], 'model': remote_model['model'], 'sfwConfirmed': True}
                 draft = edit('describe_costume', runDir=str(self.run.directory), audit=options,
-                             costumeReference=selection)
+                             costumeReference=selection, externalConsent=consent)
                 self.assertIn('HTTP 401', draft.json()['error'])
                 self.assertIsNone(post.call_args.kwargs['headers'])
                 post.reset_mock()
@@ -585,13 +596,13 @@ class TagAuditTests(unittest.TestCase):
                 credential = {'endpoint': remote_model['endpoint'], 'apiKey': 'test-description-key'}
                 mismatch = {**credential, 'endpoint': 'https://other.example.test/v1'}
                 rejected = edit('describe_costume', runDir=str(self.run.directory), audit=options,
-                                costumeReference=selection, credential=mismatch)
+                                costumeReference=selection, externalConsent=consent, credential=mismatch)
                 self.assertEqual(rejected.status_code, 400)
                 post.assert_not_called()
 
                 post.return_value.status_code = 200
                 draft = edit('describe_costume', runDir=str(self.run.directory), audit=options,
-                             costumeReference=selection, credential=credential)
+                             costumeReference=selection, externalConsent=consent, credential=credential)
                 self.assertTrue(draft.ok, draft.text)
                 self.assertEqual(draft.json()['result']['description'], description)
                 post.assert_called_once()
@@ -611,6 +622,11 @@ class TagAuditTests(unittest.TestCase):
             self.assertTrue(saved_model.ok, saved_model.text)
             draft = edit('describe_costume', runDir=str(self.run.directory), audit=options, costumeReference=selection)
             self.assertTrue(draft.ok, draft.text)
+            self.assertEqual(request_options[-1], default_description_request)
+            consent = {**description_model, 'sfwConfirmed': True}
+            draft = edit('describe_costume', runDir=str(self.run.directory), audit=options,
+                         costumeReference=selection, externalConsent=consent)
+            self.assertTrue(draft.ok, draft.text)
             self.assertEqual(request_options[-1], (description_server.server_port, {'model': 'description-model'}))
 
             description_model = {
@@ -622,7 +638,7 @@ class TagAuditTests(unittest.TestCase):
             self.assertTrue(saved_model.ok, saved_model.text)
             self.assertEqual(audit_state()['costumeDescriptionModel'], description_model)
             draft = edit('describe_costume', runDir=str(self.run.directory), audit={**options, 'model': ''},
-                         costumeReference=selection)
+                         costumeReference=selection, externalConsent=consent)
             self.assertTrue(draft.ok, draft.text)
             self.assertEqual(draft.json()['result']['description'], description)
             self.assertEqual(calls[-1], ([(0, 255, 255)], False))
@@ -644,21 +660,23 @@ class TagAuditTests(unittest.TestCase):
             self.assertEqual(audit['costumeRun']['reference']['description'], confirmed)
             self.assertEqual({Path(s['name']).stem: s['status'] for s in audit['costumeRun']['samples']}, {
                 'a': 'absent', 'reference': 'absent', 'change': 'present', 'tagged': 'consistent',
-                'same': 'absent', 'hidden': 'unobservable', 'motion': 'minor', 'motion_with_same': 'minor',
+                'same': 'absent', 'headwear_only': 'uncertain', 'hidden': 'unobservable', 'motion': 'minor', 'motion_with_same': 'minor',
                 'motion_uncertain': 'uncertain', 'failed': 'failed',
             })
             finding, = audit['findings']
             self.assertEqual((finding['category'], finding['tags']), ('costume', ['alternate costume']))
             result = audit['costumeRun']
             by_name = {Path(s['name']).stem: s for s in result['samples']}
-            self.assertIn('衣摆被动作掀起', by_name['motion']['reason'])
+            self.assertIn('右袖已脱下', by_name['motion']['reason'])
+            self.assertIn('单条发带带圆形扣', by_name['headwear_only']['reason'])
+            self.assertIn('头部配饰', by_name['change']['reason'])
             self.assertEqual(by_name['hidden']['regions'], [{
                 'region': 'top', 'comparison': 'different_construction', 'referenceVisible': True,
                 'targetVisible': False, 'reference': '白色条纹衬衫', 'target': '仅露出衣领',
             }])
             self.assertNotIn('regions', by_name['failed'])
             execution = audit['executions'][by_name['change']['executionId']]
-            self.assertEqual(execution['protocolVersion'], 'described_regions_v1')
+            self.assertEqual(execution['protocolVersion'], 'described_regions_v2')
             self.assertEqual(execution['options'], {**options, 'visual': True})
             calls.clear()
             retry = edit('retry_audit_samples', audit={**options, 'model': 'retry-costume'}, retryCategory='costume',
@@ -748,6 +766,126 @@ class TagAuditTests(unittest.TestCase):
             draft = edit('describe_costume', runDir=str(self.run.directory), audit=options, costumeReference=selection)
             self.assertTrue(draft.ok, draft.text)
             self.assertEqual(request_options[-1], default_description_request)
+
+    def test_specialty_records_scope_visibility_retry_and_external_review(self):
+        folder = self.caption.parent
+        for stem, color in (('partly', 'red'), ('absent', 'blue'), ('cropped', 'black')):
+            Image.new('RGB', (80, 80), color).save(folder / f'{stem}.png')
+            (folder / f'{stem}.txt').write_text('blue hair\n', encoding='utf-8')
+        reference = self.add_reference_sample()
+        costume = {**prepare_costume_reference(self.run, reference), 'description': '深色外套有双排扣。'}
+        with patch('core.dataset_pipeline.tag_audit.observe_costume',
+                   return_value={'state': 'minor', 'reason': '配饰有差异', 'regions': []}):
+            audit_run(self.run, self.options, lambda *_: None, costume_reference=costume)
+        legacy = audit_view(self.run)
+        work = {self.run.tag_file(s['candidates'][0]['tag']) for s in self.run.data['sources'].values()}
+        captions = {path: path.read_bytes() for path in work | set(folder.glob('*.txt'))}
+        targets = {Path(s['relative']).stem: {'source': s['id'], 'candidate': s['candidates'][0]['id']}
+                   for s in self.run.data['sources'].values()}
+        calls = []
+        failed_once = set()
+
+        class VisionHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                content = data['messages'][0]['content']
+                images = [part for part in content if part['type'] == 'image_url']
+                calls.append((data['model'], self.headers.get('Authorization'), images))
+                with Image.open(io.BytesIO(base64.b64decode(images[-1]['image_url']['url'].split(',', 1)[1]))) as image:
+                    pixel = image.getpixel((0, 0))
+                if pixel == (255, 0, 0) and not failed_once:
+                    failed_once.add(pixel)
+                    self.send_response(503)
+                    self.end_headers()
+                    return
+                state = {(255, 255, 255): 'worn',
+                         (255, 0, 0): 'partly_removed'}.get(pixel, 'not_worn')
+                observation = {'observable': pixel != (0, 0, 0), 'state': state, 'reason': '测试视觉依据'}
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps({'choices': [{'message': {'content': json.dumps(observation)}}]}).encode())
+
+        endpoint = self.serve(ThreadingHTTPServer(('127.0.0.1', 0), VisionHandler)) + '/v1'
+        external = self.serve(ThreadingHTTPServer(('127.0.0.1', 0), VisionHandler)) + '/v1'
+        url = self.serve(make_server(self.run.directory, 0))
+        with requests.Session() as session:
+            session.trust_env = False
+            session.headers['X-Review-Token'] = session.get(url + '/api/session', timeout=5).json()['token']
+
+            def edit(action, **data):
+                return session.post(url + '/api/edit', json={'action': action, 'runDir': str(self.run.directory), **data},
+                                    timeout=5)
+
+            def state():
+                return session.get(url + '/api/state', timeout=5).json()['tag_audit']
+
+            def check(scope_id, **data):
+                response = edit('start_specialty_audit', auditRunId=scope_id,
+                                audit={**self.options, 'endpoint': endpoint, 'model': 'local'}, **data)
+                self.assertEqual(response.status_code, 202, response.text)
+                for _ in range(100):
+                    job = session.get(url + '/api/job', timeout=5).json()
+                    if job['status'] != 'running':
+                        break
+                    time.sleep(.02)
+                self.assertEqual(job['status'], 'complete', job)
+                return job
+
+            def observations(key):
+                return {sample['source']: sample for sample in state()['specialtyRuns'][key]['samples']}
+
+            self.assertNotIn('specialtyRuns', state())
+            saved_reference = edit('save_costume_reference', costumeReference=reference, costumeDescription=costume['description'])
+            self.assertTrue(saved_reference.ok, saved_reference.text)
+            self.assertEqual(state()['costumeRun'], legacy['costumeRun'])
+            self.assertEqual(edit('save_specialty_scope', specialtyKind='outerwear', description='双排扣外套').status_code, 400)
+            outerwear = edit('save_specialty_scope', specialtyKind='outerwear', description='双排扣外套', hasOuterwear=True)
+            self.assertTrue(outerwear.ok, outerwear.text)
+            self.assertEqual(edit('save_specialty_scope', specialtyKind='accessory').status_code, 400)
+            outerwear_id = outerwear.json()['result']['id']
+            model = {'endpoint': external, 'model': 'external-review'}
+            self.assertTrue(edit('save_costume_description_model', modelOptions=model).ok)
+
+            check(outerwear_id)
+            before_retry = observations('outerwear')
+            selected = targets['partly']
+            self.assertEqual(before_retry[selected['source']]['local']['status'], 'failed')
+            self.assertEqual({model_id for model_id, _, _ in calls}, {'local'})
+            self.assertEqual(check(outerwear_id, retryStatus='failed', specialtyTarget=selected)['total'], 1)
+            coat = observations('outerwear')
+            self.assertEqual({name: coat[target['source']]['local']['state'] for name, target in targets.items()
+                              if name != 'reference'},
+                             {'a': 'worn', 'partly': 'partly_removed', 'absent': 'not_worn', 'cropped': 'unknown'})
+            self.assertEqual(coat[targets['a']['source']], before_retry[targets['a']['source']])
+
+            review = edit('save_specialty_review', auditRunId=outerwear_id, specialtyTarget=selected, specialtyState='worn')
+            self.assertTrue(review.ok, review.text)
+            consent = {**model, 'sfwConfirmed': True}
+            credential = {'endpoint': external, 'apiKey': 'test-specialty-key'}
+            call_count = len(calls)
+            for bad in ({'specialtyTarget': selected, 'externalConsent': model},
+                        {'specialtyTarget': reference, 'externalConsent': consent}, {'externalConsent': consent}):
+                self.assertEqual(edit('start_specialty_audit', auditRunId=outerwear_id, **bad).status_code, 400)
+            self.assertEqual(len(calls), call_count)
+            check(outerwear_id, specialtyTarget=selected, externalConsent=consent, credential=credential)
+            expected_images = []
+            for pair in (reference, selected):
+                _, candidate = self.run.locate(pair['source'], pair['candidate'])
+                expected_images.append(image_part(asset(self.run.directory, candidate['tag']['image'])))
+            self.assertEqual(calls[call_count:], [('external-review', 'Bearer test-specialty-key', expected_images)])
+
+        persisted = Run.load(self.run.directory)
+        reopened = audit_view(persisted)
+        self.assertEqual(reopened['costumeRun'], legacy['costumeRun'])
+        self.assertEqual(reopened['findings'], legacy['findings'])
+        result = reopened['specialtyRuns']['outerwear']
+        sample = next(item for item in result['samples'] if item['source'] == selected['source'])
+        self.assertEqual((sample['local']['state'], sample['external']['state'], sample['review']['state']),
+                         ('partly_removed', 'partly_removed', 'worn'))
+        self.assertEqual(sample['external']['inputVersion'], result['id'])
+        self.assertEqual(reopened['executions'][sample['external']['executionId']]['protocolVersion'], 'outerwear_wear_v1')
+        self.assertNotIn('test-specialty-key', (self.run.directory / 'manifest.json').read_text(encoding='utf-8'))
+        self.assertEqual({path: path.read_bytes() for path in captions}, captions)
 
     def test_feature_http_scan_batch_export_and_undo(self):
         folder = self.caption.parent

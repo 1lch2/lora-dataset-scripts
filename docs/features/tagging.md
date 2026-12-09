@@ -2,7 +2,7 @@
 
 [返回功能导航](../feature-map.yaml)
 
-核对日期为 2026-12-06。覆盖独立打标页、Forge 模型调用、阈值合并、置信度色阶及源 TXT 恢复。
+核对日期为 2026-12-09。覆盖独立打标页、Forge 模型调用、阈值合并、置信度色阶、源 TXT 恢复及 PixAI 内容分级。
 
 ## 入口与实现
 
@@ -12,7 +12,7 @@
 - [tagging.py](../../core/dataset_pipeline/tagging.py)：输入校验、双模型同图推理、完整证据保存、合并和源标签恢复。任一模型失败保留该样本原有标签并报告错误；任务逐样本写入，已成功样本不会因后续样本失败回滚。重新运行会重新请求全部已接受样本，不复用旧标签跳过推理。
 - [forge.py](../../core/dataset_pipeline/forge.py)：单次调用接受明确模型及采集阈值；使用现有 `/tagger/v1/interrogators` 和 `/tagger/v1/interrogate`。
 - [server.py](../../webui/server.py)：`start_tag` 的 `tagging` 参数开启新流程，`replaceConfirmed` 防止未确认覆盖；`filter_tagging` 和 `restore_captions` 均受会话、运行锁及后台任务互斥保护。旧的无 `tagging` 参数调用仍保留历史行为。
-- [PixAI 类别资源](../../data/tags/pixai-tagger-v1.0/README.md)：固定版本完整 meta 表。当前插件分类阈值仅有 UI 支持，HTTP 不支持；客户端在证据与 TXT 合并前过滤全部 meta 和 `masterpiece`。rating 响应不参与训练标签。
+- [PixAI 类别资源](../../data/tags/pixai-tagger-v1.0/README.md)：固定版本完整 meta 表。客户端在普通标签证据与 TXT 合并前过滤 PixAI meta 和 `masterpiece`，内容分级走独立于普通阈值的生成逻辑。
 
 ## 分数与工作标签
 
@@ -27,6 +27,12 @@
 标签成功写入后沿用现有 `tag_current` 和导出协议。完成打标保留在打标 tab；前往标签页可继续既有编辑和导出。模式与过滤参数记录在运行的 `tagging_options` 中。
 
 打标或导入 TXT 后可从顶栏进入“标签检查”。可观察人数与构图、核对数据集禁用标签，也可按选中的核心特征为缺少目标标签的图片生成补标建议。[错标检查与漏标补充](tag-audit.md)
+
+## 图片内容分级
+
+`ForgeClient.interrogate` 读取单图响应的 `caption.tag` 和 `caption.rating`。单模型打标使用该模型的分级，混合打标使用 PixAI 分级。以达到 0.41 的唯一最高分为准，将结果映射为 `rating:g`、`rating:s`、`rating:q` 或 `rating:e`，并随工作标签写入 TXT。缺少有效分数或最高分并列时，样本显示未分级。现有数据集可通过正常打标生成分级。
+
+打标页显示分级标签并支持筛选图片。筛选只改变缩略图列表，应用阈值仍沿用单图或全部结果的范围。标签编辑与标签检查隐藏四种分级标签，编辑和应用阈值保留已有分级。`Run.export` 从最终训练集 TXT 过滤这四个标签。[训练集导出](dataset-utilities.md)
 
 ## 验证边界
 

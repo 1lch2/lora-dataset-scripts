@@ -32,6 +32,9 @@ DEFAULTS = {
 EXTENSIONS = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".bmp", ".tif", ".tiff", ".gif"}
 
 
+RATING_TAGS = frozenset(('rating:g', 'rating:s', 'rating:q', 'rating:e'))
+
+
 def digest(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
@@ -527,7 +530,7 @@ class Run:
         if mode == "sort":
             counts = {}
             for _, candidate in targets:
-                for text in set(candidate["tag"]["tags"]):
+                for text in set(caption_tags(candidate["tag"]["tags"])):
                     counts[text] = counts.get(text, 0) + 1
             operation["counts"] = counts
         # Calculate every result before writing, including regex/replacement validation.
@@ -548,7 +551,8 @@ class Run:
                             "name": f"{source['relative']} / {candidate['kind']}",
                             "before": before, "after": after})
         result = {"total": len(targets), "changed": sum(c["before"] != c["after"] for c in changes),
-                  "examples": [c for c in changes if c["before"] != c["after"]][:20]}
+                  "examples": [{**c, 'before': caption_tags(c['before']), 'after': caption_tags(c['after'])}
+                               for c in changes if c['before'] != c['after']][:20]}
         if preview:
             return result
         for (_, candidate), change in zip(targets, changes):
@@ -626,7 +630,7 @@ class Run:
                 protected = manual_additions(tag)
                 extra_drop = self.data.get("drop_tags_override", self.config["drop_tags"])
                 drop = (character_tags | {normalize(t) for t in extra_drop}) - protected
-                tags = [t for t in tag["tags"] if t not in drop]
+                tags = [t for t in caption_tags(tag["tags"]) if t not in drop]
                 # Existing caption routine skips an empty file; seed its identity in that case.
                 caption = ", ".join(tags) or f"{source['group']} ({self.config['copyright']})"
                 caption_file = asset(captions, Path(source['group']) / f'{name}.txt')
@@ -671,11 +675,20 @@ def normalize(tag):
     return tag.replace("_", " ").strip()
 
 
+def is_rating_tag(tag):
+    return normalize(tag).lower() in RATING_TAGS
+
+
+def caption_tags(tags):
+    return [tag for tag in tags if not is_rating_tag(tag)]
+
+
 def edited_tags(tag):
-    tags = [t for t in tag["raw"] if tag.get("restore_raw") or t not in tag["auto_removed"]]
+    ratings = [t for t in tag.get('tags', tag['raw']) if is_rating_tag(t)]
+    tags = [t for t in caption_tags(tag['raw']) if tag.get('restore_raw') or t not in tag['auto_removed']]
     for operation in tag["operations"]:
-        tags = apply_tag_operation(tags, operation)
-    return list(dict.fromkeys(t for t in tags if t))
+        tags = caption_tags(apply_tag_operation(tags, operation))
+    return list(dict.fromkeys(t for t in tags + ratings if t))
 
 
 def apply_tag_operation(tags, operation):

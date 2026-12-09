@@ -2,16 +2,17 @@
 
 [返回功能导航](../feature-map.yaml)
 
-核对日期为 2026-12-06。覆盖顶栏入口、左侧导航、检查设置、后台检查、本地观察、独立服装描述模型、数据集参考图、人工应用、忽略和批次撤销。打标或导入 TXT 后都可使用。
+核对日期为 2026-12-09。覆盖顶栏入口、左侧导航、检查设置、带头部配饰的换装对照、外套专项、基准服装参考图、人工应用、忽略和批次撤销。打标或导入 TXT 后都可使用。
 
 ## 入口和实现
 
 - [Header](../../app/src/App/__internal__/Header/Header.tsx)：顶栏“标签检查”入口，与“标签编辑”并列，打开数据集后可用。
-- [TagAuditPage](../../app/src/Pages/TagAuditPage/TagAuditPage.tsx) 通过与数据集工具共用的 [SideTabLayout](../../app/src/components/SideTabLayout/SideTabLayout.tsx)，提供“错标检查”“漏标补充”“换装检查”和“检查设置”四个子页。漏标和换装共用参考图选择弹窗。三种检查共用图片预览、状态筛选、单项或批量处理及应用历史与撤销。
-- [AuditSettings](../../app/src/Pages/TagAuditPage/__internal__/AuditSettings/AuditSettings.tsx) 以卡片展示 API 地址、模型 ID、并发数、禁用标签和错标视觉开关。标准服装描述模型通过卡片标题栏中的开关启用，端点和推理强度使用受控 [Select](../../app/src/components/Select/Select.tsx)，配置仍独立保存。往返设置时保留当前检查的操作状态。
+- [TagAuditPage](../../app/src/Pages/TagAuditPage/TagAuditPage.tsx) 通过与数据集工具共用的 [SideTabLayout](../../app/src/components/SideTabLayout/SideTabLayout.tsx)，提供错标检查、漏标补充、换装检查、外套专项和检查设置。漏标和换装共用参考图选择弹窗，补标及删除建议共用应用历史与撤销。
+- [AuditSettings](../../app/src/Pages/TagAuditPage/__internal__/AuditSettings/AuditSettings.tsx) 管理本地视觉模型、并发数、禁用标签和错标视觉开关，以及独立的“服装描述与专项外部模型”设置。
+- [SpecialtyAudit](../../app/src/Pages/TagAuditPage/__internal__/SpecialtyAudit/SpecialtyAudit.tsx) 管理专项对象、状态筛选、图片预览、单图外部复核和人工结论。[AuditUploadDialog](../../app/src/Pages/TagAuditPage/__internal__/AuditUploadDialog/AuditUploadDialog.tsx) 共用于参考描述和专项请求，显示模型及完整发送范围。
 - [tag_audit.py](../../core/dataset_pipeline/tag_audit.py) 复用本地服务请求与图像预处理。`audit_run` 并发观察，后台任务线程逐样本合并和保存。漏标按特征 ID 保存最近一轮，错标和换装各自保存最近一轮，共用建议与批次处理。
 - [feature_audit.py](../../core/dataset_pipeline/feature_audit.py) 管理特征定义、参考图版本、禁用标签冲突及特征观察协议。
-- [costume_audit.py](../../core/dataset_pipeline/costume_audit.py) 管理标准服装参考图版本、描述和双图逐部位比较协议，并按可见性和差异类型得出结论。
+- [costume_audit.py](../../core/dataset_pipeline/costume_audit.py) 管理基准服装版本、包括头部配饰的双图比较协议，以及原设外套的专项提示词和状态校验。
 - [AuditSampleActions](../../app/src/Pages/TagAuditPage/__internal__/AuditSampleActions/AuditSampleActions.tsx) 提供错标检查中失败和不确定条目的单张标签编辑与重试。手工保存走现有单图标签写入协议。
 - [server.py](../../webui/server.py) 通过 `start_audit` 启动错标或顺序运行所选特征，通过 `start_costume_audit` 启动换装检查。`retry_audit_samples` 支持错标的失败及不确定样本，以及指定漏标或换装轮次的失败样本。兼容旧 `retry_audit_failed` 请求。`apply_audit`、`ignore_audit`、`undo_audit` 和特征编辑与后台任务互斥。`/api/tag-audit/feature` 保存定义及所选样本，`/image` 提供训练图预览，`/api/state` 检查参考图及结果是否有效。
 
@@ -47,17 +48,27 @@
 
 ## 换装检查
 
-在右侧“标准服装参考”区域从当前数据集选图并查看预览。可直接填写标准服装描述，也可通过 `describe_costume` 让视觉模型只看参考图并生成上衣、外套、下装和鞋袜的描述草稿。核对、编辑后点击“确认描述并运行换装检查”。每张其他有效样本与参考图、确认过的服装描述一同发给视觉模型。左侧结果和检查计数只统计待查图。
+在右侧“标准服装参考”区域从当前数据集选图并查看预览。可直接填写标准服装描述，也可通过 `describe_costume` 生成上衣、外套、下装、鞋袜和头部配饰的描述草稿。核对、编辑后可点击“保存参考图和描述”供专项使用，或直接运行换装检查。换装检查将每张待查图与参考图、已确认的服装描述发给本地视觉模型。
 
-生成草稿默认使用通用视觉模型配置。在“检查设置 → 标准服装描述模型”勾选独立模型时，界面会先提示核对外部模型所接收的参考图。确认启用后，默认可填写 OpenAI Chat Completions 兼容接口的基础地址和模型 ID。选择“DeepSeek”时使用固定的官方地址 `https://api.deepseek.com`，并预填支持图片输入的 `deepseek-flash`。“高级选项”默认收起，新配置的输出上限、采样参数和推理强度均为空。推理强度可选 `low`、`medium`、`high`、`xhigh` 或 `max`。`save_costume_description_model` 将端点类型和模型设置保存到当前数据集的 `tag_audit.costumeDescriptionModel`。
+生成草稿默认使用本地视觉模型配置。“检查设置 → 服装描述与专项外部模型”可配置 OpenAI Chat Completions 兼容接口或 DeepSeek 预设，并沿用已有高级选项。`save_costume_description_model` 继续使用 `tag_audit.costumeDescriptionModel`，旧配置可直接读取。保存外部模型后，可主动点“用外部模型生成描述”，核对模型与单张参考图并确认 SFW 后发送。
 
-[costumeDescriptionKey.ts](../../app/src/Pages/TagAuditPage/costumeDescriptionKey.ts) 按接口地址将可选 API Key 保存在浏览器本地存储中。保存模型设置时可一并保存密钥，清空输入框后保存可删除该地址的密钥。生成描述时，`describe_costume` 核对密钥对应的地址，再以 Bearer 鉴权向该地址发送参考图和有值的高级选项。双图检查和重试仍使用通用视觉模型配置。
+[costumeDescriptionKey.ts](../../app/src/Pages/TagAuditPage/costumeDescriptionKey.ts) 按接口地址将可选 API Key 保存在浏览器本地存储中。保存模型设置时可一并保存密钥，清空输入框后保存可删除该地址的密钥。外部生成描述和专项复核共用该密钥和 Bearer 鉴权。发送前校验所确认的模型、接口地址与 SFW 声明。
 
-模型逐部位给出两图的可见性、可见衣物和差异类型。程序汇总两图均清楚可见的部位，优先判定明确的主衣物类型或结构变化，其次判定不确定，最后才归入局部差异或可见部分一致。缺少共同可见部位时归入不可观察。局部差异记录颜色、配饰、褶皱或布料摆动等可见依据，不生成标签建议。
+模型逐部位给出两图的可见性、可见衣物和差异类型。`headwear` 比较帽子、发带、发饰的形状和结构。头部配饰明显换款可作为主衣物变化的辅助依据，只有头部配饰换款时显示为不确定。颜色、普通小饰物、褶皱、布料摆动和原设外套穿着变化归入局部差异。缺少共同可见部位时归入不可观察。旧换装结果仍可读取，更新后的双图请求记录 `described_regions_v2` 执行协议。
 
 确认描述、参考图版本、样本结果和通过校验的逐部位 `regions` 保存在 `tag_audit.costumeRun`。读取旧结果时，`audit_view` 可依据有效的 `regions` 将旧的不确定样本显示为局部差异。缺少有效依据的旧记录沿用原状态，应用和撤销历史仍保存在批次记录中。旧双图协议生成的待补标和已忽略建议仍会过期。
 
 左侧默认筛选“识别为换装”，同时呈现待补标和已标注的换装图。缺少 `alternate costume` 时生成补标建议，可单张或勾选后批量确认，应用后归入“已标注换装”。“可见部分一致”、局部差异、不可观察、不确定和失败均可单独筛选。检查摘要统计局部差异的样本数，列表显示逐部位判断依据。已忽略和过期的换装结果可在“全部状态”中查看。参考图变化后，待处理建议会过期，可重新选择参考图并运行检查。
+
+## 原设外套
+
+`save_specialty_scope` 复用换装检查已保存的基准服装参考图和描述版本，另行确认原设有外套及其识别细节。外套页可直接进入共用参考图的选择弹窗。`start_specialty_audit` 双图请求只判断原设外套的可观察性与穿着状态。区域不可观察时，服务端归为无法判断。旧配饰专项记录保存在历史数据中，当前配饰对照直接写入换装的 `regions`。
+
+`tag_audit.specialtyRuns` 按专项协议、参考图和定义版本保存，读取时按对象显示最近确认的输入版本。每张图分别记录本地观察、外部观察与 `save_specialty_review` 保存的人工结论。观察记录关联执行配置、模型与目标图版本。参考定义或训练图变化时标记旧结果过期，人工结论优先用于状态筛选。模型检查或重试只更新对应来源的观察。专项状态从独立字段读取，应用批次与工作 TXT 仅由原有标签操作更新。
+
+本地检查可重试单个失败样本或当前对象的全部本地失败项。外部检查和外部重试由单张目标图发起，服务端校验确认的模型和 SFW 声明，发送所选目标图与该对象的参考图。每次外部执行都要确认，普通检查与本地失败重试走本地模型。
+
+标签检查的工作标签、特征选标和规则输入使用普通训练标签视图。四种 `rating:` 标签仅在打标页显示和筛选。[打标功能](tagging.md)
 
 ## 人工决定与写入
 
@@ -70,3 +81,5 @@
 ## 验证入口
 
 [test_tag_audit.py](../../tests/test_tag_audit.py) 使用合成图片与本机可控接口覆盖并发与失败隔离、按状态及单项重试、旧失败重试请求、按筛选清空与数据保护、旧删除建议、数据集参考图和选标校验、漏标单图、多特征结果隔离和旧记录迁移、换装描述生成与双图请求、可见性和差异门槛、逐部位观察与轮次配置保存、检查保留 TXT、补标写入、版本过期、忽略与批次撤销。
+
+专项回归覆盖四种状态、不可观察门槛、单项失败重试、外部双图范围与凭据、人工结论保护，以及保存重开后的专项和原有换装记录。

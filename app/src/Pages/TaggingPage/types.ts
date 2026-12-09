@@ -1,4 +1,4 @@
-import type { TaggingEvidence } from '../../api/types';
+import type { RatingTag, TaggingEvidence } from '../../api/types';
 
 export type TagSort = 'confidence' | 'alpha';
 export type TagSortOrder = 'desc' | 'asc';
@@ -14,6 +14,7 @@ export interface ScoredSample {
   candidate: string;
   name: string;
   evidence: TaggingEvidence;
+  ratingTags: RatingTag[];
   removed: string[];
   image: string;
 }

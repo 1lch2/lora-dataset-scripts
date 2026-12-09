@@ -193,9 +193,9 @@ export function AuditSettings({
         disabled={disabled}
       >
         <div className={styles.cardHeading}>
-          <h3 id={`${sectionId}-description`}>标准服装描述模型</h3>
+          <h3 id={`${sectionId}-description`}>服装描述与专项外部模型</h3>
           <Switch checked={useCustomModel} onChange={handleCustomModelChange}>
-            为标准服装描述使用独立模型
+            启用外部模型选项
           </Switch>
         </div>
         {useCustomModel ? (
@@ -249,7 +249,7 @@ export function AuditSettings({
             </AdvancedOptions>
           </>
         ) : null}
-        <p>保存后生效。关闭时使用本地视觉模型配置。</p>
+        <p>描述和专项默认使用本地模型。保存后可主动选择外部模型，并逐次确认发送的图片。</p>
         <button
           type='button'
           className='self-start'
@@ -260,7 +260,7 @@ export function AuditSettings({
             )
           }
         >
-          保存描述模型设置
+          保存外部模型设置
         </button>
       </fieldset>
       <fieldset
@@ -306,12 +306,12 @@ export function AuditSettings({
         onClose={(event) => handleExternalModelNoticeClose(event.currentTarget)}
       >
         <div className={auditStyles.dialogHeading}>
-          <h2 id={noticeHeadingId}>使用外部模型前请核对参考图</h2>
+          <h2 id={noticeHeadingId}>使用外部模型前请核对图片</h2>
         </div>
         <div className={auditStyles.confirmationBody}>
           <p id={noticeTextId}>
-            使用外部端点生成描述时，标准服装参考图会发送给该服务。请确认参考图符合服务商的内容政策，避免误传
-            NSFW 内容，导致账号受限或封禁。
+            生成描述可发送一张参考图。专项检查可发送参考图及选中的目标图。每次发送前请确认所有图片均为 SFW，
+            并符合服务商的内容政策，以免账号受限或封禁。
           </p>
         </div>
         <form method='dialog' className={auditStyles.dialogActions}>

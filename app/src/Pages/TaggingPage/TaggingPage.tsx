@@ -5,7 +5,7 @@ import formStyles from '../../components/FormControls/styles.module.css';
 import { RangeInput } from '../../components/RangeInput';
 import { Select } from '../../components/Select';
 import { getRunInfo, updateReview } from '../../api/client';
-import type { EditRequest, TaggingFilters, TaggingMode } from '../../api/types';
+import type { EditRequest, RatingTag, TaggingFilters, TaggingMode } from '../../api/types';
 import { useReviewContext } from '../../review/context';
 import { imageKey, imageUrl } from '../../review/utils';
 import { DEFAULT_FILTERS, previewSampleTags } from './taggingUtils';
@@ -13,6 +13,15 @@ import type { ScoredSample, ScoredTag, TagSort, TagSortOrder } from './types';
 import styles from './styles.module.css';
 
 const SCORE_TICKS = [0, 0.2, 0.4, 0.6, 0.8, 1];
+type RatingFilter = RatingTag | 'all' | 'unrated';
+const RATING_OPTIONS = [
+  { value: 'all', label: '全部分级' },
+  { value: 'rating:g', label: 'rating:g · 一般' },
+  { value: 'rating:s', label: 'rating:s · 敏感' },
+  { value: 'rating:q', label: 'rating:q · 可疑' },
+  { value: 'rating:e', label: 'rating:e · 露骨' },
+  { value: 'unrated', label: '未分级' },
+] as const;
 
 function scoreStyle(score: number): CSSProperties {
   return { '--score-tint': `${score * 100}%` } as CSSProperties;
@@ -76,6 +85,7 @@ export function TaggingPage() {
     v.state?.tagging_options?.filters || DEFAULT_FILTERS,
   );
   const [sampleKey, setSampleKey] = useState<string>();
+  const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all');
   const [tagSort, setTagSort] = useState<TagSort>('confidence');
   const [tagOrder, setTagOrder] = useState<TagSortOrder>('desc');
   const scored = useMemo<ScoredSample[]>(
@@ -91,6 +101,7 @@ export function TaggingPage() {
               candidate: candidate.id,
               name: `${source.relative} · ${candidate.id}`,
               evidence: candidate.tag.evidence,
+              ratingTags: candidate.tag.ratingTags ?? [],
               removed: candidate.tag.auto_removed,
               image: imageUrl(source, 'tag', v.state?.updated_at || '', candidate),
             },
@@ -100,6 +111,11 @@ export function TaggingPage() {
     [v.sources, v.state?.updated_at],
   );
   const selectedSample = scored.find((sample) => sample.key === sampleKey);
+  const visibleSamples = scored.filter(({ ratingTags }) => {
+    if (ratingFilter === 'all') return true;
+    if (ratingFilter === 'unrated') return !ratingTags.length;
+    return ratingTags.includes(ratingFilter);
+  });
   const selected = useMemo(() => {
     if (selectedSample) return [selectedSample];
     return sampleKey ? [] : scored;
@@ -360,7 +376,9 @@ export function TaggingPage() {
     <main id='taggingView' role='tabpanel' aria-labelledby='taggingTab' className={styles.page}>
       <section className={styles.gallery} aria-label='打标样本'>
         <div className={styles.galleryHeading}>
-          <strong>{scored.length} 份打标样本</strong>
+          <strong>
+            {visibleSamples.length} / {scored.length} 份打标样本
+          </strong>
           <button
             type='button'
             aria-pressed={!sampleKey}
@@ -369,21 +387,28 @@ export function TaggingPage() {
           >
             全部结果
           </button>
+          <Select<RatingFilter>
+            aria-label='打标图片分级'
+            value={ratingFilter}
+            options={RATING_OPTIONS}
+            onChange={setRatingFilter}
+          />
         </div>
         <div className={styles.thumbnails}>
-          {scored.map((sample) => (
+          {visibleSamples.map((sample) => (
             <button
               key={sample.key}
               type='button'
               className={styles.thumbnail}
               title={sample.name}
-              aria-label={`查看 ${sample.name} 的标签`}
+              aria-label={`查看 ${sample.name} 的标签${sample.ratingTags.length ? ` · ${sample.ratingTags.join(' · ')}` : ''}`}
               aria-pressed={selectedSample === sample}
               disabled={disabled}
               onClick={() => setSampleKey(sample.key)}
             >
               <img src={sample.image} alt='' loading='lazy' width={140} height={140} />
               <span>{sample.name}</span>
+              {sample.ratingTags.length ? <span>{sample.ratingTags.join(' · ')}</span> : null}
             </button>
           ))}
         </div>
@@ -415,6 +440,7 @@ export function TaggingPage() {
                   {selectedSample.name}
                 </h2>
               ) : null}
+              {selectedSample ? <p>内容分级 · {selectedSample.ratingTags.join(' · ') || '未分级'}</p> : null}
               <div className={`${styles.toolbar} ${formStyles.controls}`}>
                 <label htmlFor='taggingTagSort'>
                   排序

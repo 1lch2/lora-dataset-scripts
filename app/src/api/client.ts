@@ -10,6 +10,8 @@ import type {
   LoraRenameResult,
   RunInfo,
   SessionInfo,
+  TagAuditCredential,
+  TagAuditExternalConsent,
   TagAuditFeatureFields,
   TagAuditOptions,
   TagAuditReference,
@@ -50,11 +52,12 @@ export const describeAuditCostume = (
   costumeReference: TagAuditReference,
   audit: TagAuditOptions,
   token: string,
-  credential?: { endpoint: string; apiKey: string },
+  externalConsent?: TagAuditExternalConsent,
+  credential?: TagAuditCredential,
 ) =>
   request<{ result: { description: string } }>(
     '/api/edit',
-    { action: 'describe_costume', runDir, costumeReference, audit, credential },
+    { action: 'describe_costume', runDir, costumeReference, audit, externalConsent, credential },
     token,
   );
 

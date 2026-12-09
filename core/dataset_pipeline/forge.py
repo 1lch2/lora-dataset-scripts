@@ -70,6 +70,9 @@ class ForgeClient:
             return result.copy()
 
     def tag(self, image, *, model=None, threshold=None):
+        return self.interrogate(image, model=model, threshold=threshold)['tag']
+
+    def interrogate(self, image, *, model=None, threshold=None):
         # Existing files already have a supported image encoding; send them as-is.
         payload = (base64.b64encode(image.read_bytes()).decode("ascii")
                    if isinstance(image, Path) else encode_image(image))
@@ -78,4 +81,4 @@ class ForgeClient:
             "threshold": self.config["tag_threshold"] if threshold is None else threshold,
             "queue": "", "name_in_queue": "",
         })
-        return result["caption"]["tag"]
+        return result['caption']

@@ -8,7 +8,7 @@ export function previewSampleTags({ evidence, removed }: ScoredSample, filters: 
   const names = new Set([...Object.keys(wd ?? {}), ...Object.keys(pixai ?? {})]);
   const tags: ScoredTag[] = [];
   for (const name of names) {
-    if (removed.includes(name)) continue;
+    if (/^rating:[gsqe]$/i.test(name) || removed.includes(name)) continue;
     const wdScore = wd && Object.hasOwn(wd, name) ? wd[name] : undefined;
     const pixaiScore = pixai && Object.hasOwn(pixai, name) ? pixai[name] : undefined;
     const wdPasses = wdScore !== undefined && wdScore >= filters.wd;
