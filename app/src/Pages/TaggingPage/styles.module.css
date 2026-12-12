@@ -161,7 +161,7 @@
   flex: 1;
   flex-direction: column;
   gap: var(--review-space-2);
-  min-height: 112px;
+  min-height: 260px;
   padding-top: var(--review-space-3);
   border-top: 1px solid var(--color-review-line);
 }
@@ -177,10 +177,24 @@
   flex: none;
   margin-inline-start: auto;
 }
+.settingsDisclosure {
+  border-bottom: 1px solid var(--color-review-line);
+  padding-bottom: var(--review-space-2);
+}
+.settingsDisclosure[open] > summary {
+  margin-bottom: var(--review-space-3);
+}
 .tagScroll {
-  min-height: 0;
+  min-height: 120px;
   overflow: auto;
-  overscroll-behavior: contain;
+}
+/* 展开参数后由右栏统一滚动，避免滚轮在列表与外层之间切换。 */
+.results:has(.settingsDisclosure[open]) .tagPreview {
+  flex: none;
+  min-height: 0;
+}
+.results:has(.settingsDisclosure[open]) .tagScroll {
+  overflow: visible;
 }
 .chips,
 .legendScale {

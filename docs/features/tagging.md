@@ -7,7 +7,7 @@
 ## 入口与实现
 
 - [Header](../../app/src/App/__internal__/Header/Header.tsx)：打标 tab 位于裁切之后、标签编辑之前；未加载数据集时禁用。页头不再直接启动打标。
-- [TaggingPage](../../app/src/Pages/TaggingPage/TaggingPage.tsx) 提供 WD EVA02 Large v3、PixAI v1.0 和混合打标。打标覆盖当前数据集全部已接受样本，需先处理待审裁框。有工作标签记录时，“重新打标”先弹出确认框，说明会覆盖标签编辑中已保存的修改和标签检查中已应用的修订。确认后才启动任务，取消或按 Esc 可关闭。完整打标数据集可重新导入源 TXT。没有模型证据时居中显示模型、保留下限和开始按钮。任务结束后读取完整状态，显示左侧缩略图和右侧工作区，右侧顶部直接提供打标设置和重新打标按钮。读取失败可重试，任务部分失败时仍可查看有效结果。
+- [TaggingPage](../../app/src/Pages/TaggingPage/TaggingPage.tsx) 提供 WD EVA02 Large v3、PixAI v1.0 和混合打标。打标覆盖当前数据集全部已接受样本，需先处理待审裁框。有工作标签记录时，“重新打标”先弹出确认框，说明会覆盖标签编辑中已保存的修改和标签检查中已应用的修订。确认后才启动任务，取消或按 Esc 可关闭。完整打标数据集可重新导入源 TXT。没有模型证据时居中显示模型、保留下限和开始按钮。任务结束后读取完整状态，显示左侧缩略图和右侧工作区，右侧顶部通过两个默认收起的折叠区提供打标设置、重新打标和阈值调整。结果统计及应用阈值按钮常显。[结果区样式](../../app/src/Pages/TaggingPage/styles.module.css) 保留标签区最小高度，展开设置时由右栏整体滚动。读取失败可重试，任务部分失败时仍可查看有效结果。
 - [taggingUtils](../../app/src/Pages/TaggingPage/taggingUtils.ts) 根据模型原始分数和裁框冲突记录计算标签预览，保留条件与后端一致。
 - [tagging.py](../../core/dataset_pipeline/tagging.py)：输入校验、双模型同图推理、完整证据保存、合并和源标签恢复。任一模型失败保留该样本原有标签并报告错误；任务逐样本写入，已成功样本不会因后续样本失败回滚。重新运行会重新请求全部已接受样本，不复用旧标签跳过推理。
 - [forge.py](../../core/dataset_pipeline/forge.py)：单次调用接受明确模型及采集阈值；使用现有 `/tagger/v1/interrogators` 和 `/tagger/v1/interrogate`。

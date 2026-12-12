@@ -28,8 +28,11 @@ export function Library() {
                 className={s.id === v.source?.id ? 'active' : ''}
                 disabled={v.busy}
                 onClick={() => {
-                  v.setSourceId(s.id);
-                  v.restoreDraft(s);
+                  if (s.id === v.source?.id) return;
+                  v.guardDraft(() => {
+                    v.setSourceId(s.id);
+                    v.restoreDraft(s);
+                  });
                 }}
               >
                 <span className='sourceTitle'>

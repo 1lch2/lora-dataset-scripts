@@ -32,7 +32,7 @@ features:
       - webui/server.py
   - id: tagging
     name: 独立打标、WD 与 PixAI 阈值合并、标签色阶与内容分级
-    keywords: [打标, tagger, WD, PixAI, 混合, meta, highres, masterpiece, rating, 内容分级, NSFW, 置信度, 共同支持, 阈值, 色阶, 图例, 标签排序, 全部结果, 恢复TXT, 首次打标, 重新打标, 确认覆盖, 缩略图, 过滤标签]
+    keywords: [打标, tagger, WD, PixAI, 混合, meta, highres, masterpiece, rating, 内容分级, NSFW, 置信度, 共同支持, 阈值, 色阶, 图例, 阈值调整, 打标设置, 标签排序, 全部结果, 恢复TXT, 首次打标, 重新打标, 确认覆盖, 缩略图, 过滤标签]
     doc: docs/features/tagging.md
     entrypoints:
       - app/src/Pages/TaggingPage/TaggingPage.tsx
@@ -65,7 +65,7 @@ features:
       - core/dataset_pipeline/forge.py
   - id: review-app
     name: 启动主页、数据集导入与管理删除、React 审核前端
-    keywords: [React, Vite, app/src, 主页, 欢迎页, IDE, 已有数据集, 导入, 递归遍历, 子目录, 完整打标, 待处理, 图片列表, 序号, 裁框, 删除裁切, 标签, 标签编辑, 页签切换, 批量编辑, 批量删除, 重复标签, 筛选, 预览, 导出, 数据集目录, 接入, 已裁切, 同步, 预处理, 放大, 倍率, 批量超分, 单图识别, 主体, 裁切主体, 替换完整图, 恢复原始图, 原文件名, 扩展名, Toast, 通知, 浮动提示]
+    keywords: [React, Vite, app/src, 主页, 欢迎页, IDE, 已有数据集, 导入, 递归遍历, 子目录, 完整打标, 待处理, 图片列表, 序号, 裁框, 删除裁切, 标签, 标签编辑, 未保存, 草稿, 保存并继续, 页签切换, 批量编辑, 批量删除, 重复标签, 筛选, 预览, 导出, 数据集目录, 接入, 已裁切, 同步, 预处理, 放大, 倍率, 批量超分, 单图识别, 主体, 裁切主体, 替换完整图, 恢复原始图, 原文件名, 扩展名, Toast, 通知, 浮动提示]
     doc: docs/features/review-app.md
     entrypoints:
       - app/src/App/App.tsx

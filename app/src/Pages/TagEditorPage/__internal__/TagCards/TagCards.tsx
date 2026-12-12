@@ -10,7 +10,7 @@ export function TagCards() {
       aria-label='可选择的样本列表'
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
-          v.tags.handleFocus();
+          v.guardDraft(() => v.tags.handleFocus());
           event.currentTarget.focus();
         }
       }}
@@ -32,7 +32,7 @@ export function TagCards() {
               aria-label={`选择 ${label}`}
               aria-pressed={focused}
               disabled={v.busy}
-              onClick={() => v.tags.handleFocus(focused ? undefined : pair)}
+              onClick={() => v.guardDraft(() => v.tags.handleFocus(focused ? undefined : pair))}
             >
               <img
                 src={imageUrl(s, 'tag', v.state!.updated_at, c)}

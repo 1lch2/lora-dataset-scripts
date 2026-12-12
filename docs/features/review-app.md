@@ -11,6 +11,7 @@
 - `app/src/Pages/` 按顶栏一级页签组织，工具的二级页面位于 [DatasetToolsPage](../../app/src/Pages/DatasetToolsPage/DatasetToolsPage.tsx) 下。页面专属组件随页面放在 `__internal__/` 中，可复用组件在平级的 `app/src/components/` 中按组件名分目录，通过各自的 `index.ts` 导出。
 - 页头“设置”由 [Settings](../../app/src/App/__internal__/Settings/Settings.tsx) 管理 Forge 目录和处理参数，首次未配置时自动打开；持久化、固定插件来源和内置 CSV 见[启动链的网页配置](launcher.md#网页配置)。
 - [useReview](../../app/src/review/useReview.ts) 管理审核状态、裁框草稿、阶段切换、编辑 mutation 和任务轮询，并通过 `showToast` 发布短提示。服务端数据由 TanStack Query 管理，客户端状态使用 Hooks。
+- 切换图片、阶段或筛掉正在编辑的图片时，`useReview.guardDraft` 与 `handleDraftDecision` 配合 [App](../../app/src/App/App.tsx) 的未保存确认框，保护普通裁框、主体裁切和[单图标签](../../app/src/Pages/TagEditorPage/__internal__/SingleEditor/SingleEditor.tsx)。保存失败不继续切换，普通裁框保存为待审，主体裁切仅能在原界面应用。关闭或重载网页使用 `beforeunload`。
 - [Toast](../../app/src/components/Toast/Toast.tsx) 由工作台挂载，在视口右上角显示蓝色信息、红色错误和绿色成功通知。普通通知在 6 秒后关闭，悬停或聚焦时暂停。错误与处理中的通知保留到关闭或被后续消息替换。页面底部继续显示任务进度与处理结果。
 - 打标与标签检查使用各自带数据集标识的 React key。标签编辑与检查页通过 `Activity` 保留筛选和选择，隐藏时以较低优先级更新。
 - [HomePage](../../app/src/Pages/HomePage/HomePage.tsx) 提供已有数据集的名称和路径搜索、打开、刷新，以及完整打标和待处理数据集的导入表单。当前数据集卡片读取 review 状态中的工作记录，继续按钮恢复原工作阶段。[DatasetThumbnail](../../app/src/Pages/HomePage/__internal__/DatasetThumbnail/DatasetThumbnail.tsx) 复用 `/image` 读取已接受头部裁片的 `candidate.tag.image`，按固定顺序尝试已有资源，全部不可用时显示占位。

@@ -30,3 +30,9 @@ export interface ReviewFields {
 
 export type FieldName = keyof ReviewFields;
 export type ReviewStage = 'home' | 'crop' | 'tagging' | 'tag' | 'audit' | 'tools' | 'lora';
+
+export interface PendingChange {
+  proceed: () => void;
+  allowSave: boolean;
+  discardLabel?: string;
+}

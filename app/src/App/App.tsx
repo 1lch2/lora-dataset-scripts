@@ -1,4 +1,4 @@
-import { Activity } from 'react';
+import { Activity, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getSessionInfo } from '../api/client';
 import { PreviewDialog } from '../components/PreviewDialog';
@@ -21,6 +21,10 @@ import styles from './styles.module.css';
 function Workspace({ session }: WorkspaceProps) {
   const startInAnalysis = session.analysisOnly || new URLSearchParams(location.search).has('analysis');
   const review = useReview(session, startInAnalysis);
+  const draftDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (review.pendingChange) draftDialog.current?.showModal();
+  }, [review.pendingChange]);
   const runDirectory = review.state?.datasetLoaded ? review.state.config.run_dir : undefined;
   return (
     <ReviewContext value={review}>
@@ -55,6 +59,43 @@ function Workspace({ session }: WorkspaceProps) {
           alt='样本大图'
           onClose={() => review.setPreviewImage('')}
         />
+        {review.pendingChange && (
+          <dialog
+            ref={draftDialog}
+            className={styles.draftDialog}
+            aria-labelledby='draftTitle'
+            aria-describedby='draftDescription'
+            onCancel={(event) => {
+              event.preventDefault();
+              void review.handleDraftDecision('cancel');
+            }}
+          >
+            <h2 id='draftTitle'>
+              {review.singleDirty ? '单图标签' : review.subjectBox ? '主体裁切' : '裁框'}尚未保存
+            </h2>
+            <p id='draftDescription'>
+              取消可返回编辑。选择放弃后，当前修改将丢失。
+              {review.pendingChange.allowSave && !review.singleDirty ? '保存后，裁框将进入待审状态。' : ''}
+            </p>
+            <div className='toolbar'>
+              <button autoFocus onClick={() => void review.handleDraftDecision('cancel')}>
+                取消
+              </button>
+              <button className='destructive' onClick={() => void review.handleDraftDecision('discard')}>
+                {review.pendingChange.discardLabel ?? '放弃修改并继续'}
+              </button>
+              {review.pendingChange.allowSave && (
+                <button
+                  className='primary'
+                  disabled={review.processing}
+                  onClick={() => void review.handleDraftDecision('save')}
+                >
+                  保存并继续
+                </button>
+              )}
+            </div>
+          </dialog>
+        )}
         <Toast message={review.toast} onDismiss={review.dismissToast} />
       </div>
     </ReviewContext>

@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '../../components/DisclosureSummary';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useIsFetching, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -281,7 +282,7 @@ export function TaggingPage() {
   );
   const settings = (
     <section className={`${styles.controls} ${formStyles.controls}`} aria-label='打标设置'>
-      <h2>打标设置</h2>
+      {!hasResults && <h2>打标设置</h2>}
       <div className={styles.toolbar}>
         <label>
           打标模型
@@ -414,9 +415,22 @@ export function TaggingPage() {
         </div>
       </section>
       <section className={styles.results} aria-label='打标工作区'>
-        {settings}
         <section className={styles.filterPanel} aria-label='阈值合并与过滤'>
-          {thresholds}
+          <details className={styles.settingsDisclosure}>
+            <DisclosureSummary>
+              打标设置 · {mode === 'mixed' ? 'WD + PixAI' : mode === 'wd' ? 'WD' : 'PixAI'} · 重新打标
+              {prepared && ' / 重新导入源 TXT'}
+            </DisclosureSummary>
+            {settings}
+          </details>
+          <details className={styles.settingsDisclosure}>
+            <DisclosureSummary>
+              调整阈值{showWd && ` · WD ${filters.wd.toFixed(2)}`}
+              {showPixai && ` · PixAI ${filters.pixai.toFixed(2)}`}
+              {mixed && ` · 共同支持 ${filters.commonWd.toFixed(2)} / ${filters.commonPixai.toFixed(2)}`}
+            </DisclosureSummary>
+            {thresholds}
+          </details>
           <div className={styles.toolbar}>
             {selected.length ? (
               <p>

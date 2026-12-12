@@ -6,7 +6,7 @@ import type { ToastMessage, ToastVariant } from '../components/Toast';
 import { CROP_NAMES, splitTags } from './utils';
 import { useTags } from './useTags';
 import { INITIAL_FIELDS } from './constants';
-import type { FieldName, ReviewStage } from './types';
+import type { FieldName, PendingChange, ReviewStage } from './types';
 
 const DATASET_STAGES: ReviewStage[] = ['crop', 'tagging', 'tag', 'audit'];
 
@@ -21,6 +21,8 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   const [sourceId, setSourceId] = useState<string>();
   const [candidateId, setCandidateId] = useState<string | null>();
   const [box, setBox] = useState<Box | null>(null);
+  const [subjectBox, setSubjectBox] = useState<Box | null>(null);
+  const [pendingChange, setPendingChange] = useState<PendingChange>();
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [jobStatus, setJobStatus] = useState('');
   const [preview, setPreview] = useState<PreviewInfo>();
@@ -73,11 +75,13 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
         source?.candidates.find((c) => c.status === 'pending') ||
         source?.candidates.find((c) => c.box) ||
         source?.candidates.find((c) => c.id === 'full');
-  const sourceSignature = JSON.stringify([source?.id, candidate?.id, candidate?.box, state?.updated_at]);
+  const sourceSignature = JSON.stringify([source?.id, candidate?.id, candidate?.box]);
   useEffect(() => {
     setSourceId(source?.id);
     if (candidate) setCandidateId(candidate.id);
     setBox(candidate?.box ? [...candidate.box] : null);
+  }, [sourceSignature]);
+  useEffect(() => {
     setFields((previous) => ({
       ...previous,
       scale: String(source?.scale || 1),
@@ -88,7 +92,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
             ? '0'
             : '',
     }));
-  }, [sourceSignature]);
+  }, [sourceSignature, state?.updated_at]);
   useEffect(() => {
     if (!state) return;
     const firstLoad = !initialized.current;
@@ -170,10 +174,59 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     document.body.classList.toggle('focusCrop', focusCrop && stage === 'crop');
     return () => document.body.classList.remove('tagEditing', 'tagging', 'loraTools', 'focusCrop');
   }, [stage, focusCrop]);
+  const cropDirty = !!box && box.some((value, i) => value !== candidate?.box?.[i]);
+  const caption = tags.focused?.[1].tag.tags.join(', ') ?? '';
+  const singleDirty =
+    stage === 'tag' && tool === 'single' && !!tags.focused && fields.singleCaption !== caption;
+  const dirty = singleDirty || (stage === 'crop' && (cropDirty || !!subjectBox));
+
+  useEffect(() => {
+    if (!dirty) return;
+    function handleUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener('beforeunload', handleUnload);
+    return () => window.removeEventListener('beforeunload', handleUnload);
+  }, [dirty]);
+
+  /**
+   * 延迟会丢弃草稿的操作，保存失败时停留在原编辑位置。
+   * @param proceed 用户确认后继续的操作
+   * @param allowSave 是否可以安全地先保存再继续
+   * @param discardLabel 放弃草稿后执行的高影响操作
+   */
+  function guardDraft(proceed: () => void, allowSave = true, discardLabel?: string) {
+    if (!dirty) return proceed();
+    setPendingChange({ proceed, allowSave: allowSave && !subjectBox, discardLabel });
+  }
+
+  async function handleDraftDecision(decision: 'save' | 'discard' | 'cancel') {
+    if (!pendingChange) return;
+    setPendingChange(undefined);
+    if (decision === 'cancel') return;
+    if (decision === 'save') {
+      const saved = await actions[singleDirty ? 'saveSingle' : 'saveCrop']();
+      if (!saved) return;
+    } else if (singleDirty) {
+      setField('singleCaption', caption);
+    } else {
+      setSubjectBox(null);
+      restoreDraft(source, candidate?.id);
+    }
+    pendingChange.proceed();
+  }
+
   function handleStage(next: ReviewStage) {
+    if (next === stage) return;
+    guardDraft(() => switchStage(next));
+  }
+
+  function switchStage(next: ReviewStage) {
     if (DATASET_STAGES.includes(next) && !state?.datasetLoaded) return;
     if (DATASET_STAGES.includes(stage)) lastReviewStage.current = stage;
     if (DATASET_STAGES.includes(next)) lastReviewStage.current = next;
+    if (next === 'tag' && tool === 'single') setField('singleCaption', caption);
     setStage(next);
     if (next !== 'crop') setFocusCrop(false);
     if (next === 'home') {
@@ -182,7 +235,6 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     }
     if (next === 'tools' || next === 'lora') return;
     setReviewStarted(true);
-    if (stage !== 'home') restoreDraft(source, candidate?.id);
   }
   function handleResumeDataset() {
     handleStage(
@@ -554,18 +606,52 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
       }
     },
     saveDrop: () => edit({ action: 'drop_tags', tags: splitTags(fields.dropTags) }),
-    saveSingle: () =>
-      edit({
+    saveSingle: async () => {
+      const saved = await edit({
         action: 'tags',
         selections: [tags.singleKey!.split('/')],
         operation: { mode: 'set', tags: splitTags(fields.singleCaption) },
-      }),
+      });
+      if (saved && tags.focused) {
+        const [src, item] = tags.focused;
+        const updated = client
+          .getQueryData<RunInfo>(['run'])
+          ?.sources[src.id]?.candidates.find((c) => c.id === item.id);
+        if (updated?.tag) setField('singleCaption', updated.tag.tags.join(', '));
+      }
+      return saved;
+    },
   };
   function handleAction(id: string) {
-    void actions[id]?.();
+    const proceed = () => void actions[id]?.();
+    if (id === 'deleteCrop')
+      return guardDraft(proceed, false, candidate ? '放弃修改并删除裁切' : '放弃新裁框');
+    if (id === 'acceptSource') return guardDraft(proceed, false, '放弃修改并接受本图全部待审裁框');
+    if (
+      [
+        'newCrop',
+        'clearSelection',
+        'refresh',
+        'setScale',
+        'setPerson',
+        'detectSource',
+        'detectDataset',
+        'upscaleDataset',
+        'exportDataset',
+      ].includes(id)
+    )
+      return guardDraft(proceed);
+    proceed();
   }
   function handleField(name: FieldName, value: string) {
-    if (name === 'group' || name === 'search') restoreDraft(source, candidate?.id);
+    const editingSource = singleDirty ? tags.focused?.[0] : source;
+    if (
+      dirty &&
+      editingSource &&
+      ((name === 'group' && value && editingSource.group !== value) ||
+        (name === 'search' && !editingSource.relative.toLowerCase().includes(value.toLowerCase())))
+    )
+      return guardDraft(() => setField(name, value));
     if (name === 'hasTag') tags.setClickedTags(new Set());
     setField(name, value);
   }
@@ -588,7 +674,20 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     checks,
     setChecks,
     tool,
-    setTool,
+    setTool: (next: string) => {
+      if (next === tool) return;
+      guardDraft(() => {
+        if (next === 'single') setField('singleCaption', caption);
+        setTool(next);
+      });
+    },
+    guardDraft,
+    pendingChange,
+    handleDraftDecision,
+    dirty,
+    singleDirty,
+    subjectBox,
+    setSubjectBox,
     source,
     candidate,
     sourceId,

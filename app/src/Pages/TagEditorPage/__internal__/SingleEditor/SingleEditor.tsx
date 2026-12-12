@@ -12,7 +12,7 @@ export function SingleEditor() {
       className='panelScroll'
       hidden={v.tool !== 'single'}
     >
-      <h2>单图标签</h2>
+      <h2>单图标签{v.singleDirty && ' · 未保存'}</h2>
       <p className='hint'>点击左侧缩略图选择图片。</p>
       <p id='singleName'>
         {v.tags.focused ? `${v.tags.focused[0].relative} · ${CROP_NAMES[v.tags.focused[1].kind]}` : ''}
@@ -46,6 +46,7 @@ export function SingleEditor() {
         标签
         <textarea
           id='singleCaption'
+          disabled={v.processing || !v.tags.focused?.[1].tag_current}
           rows={8}
           placeholder='逗号分隔…'
           spellCheck='false'
@@ -57,7 +58,7 @@ export function SingleEditor() {
         <button
           id='saveSingle'
           className='primary'
-          disabled={v.processing || !v.tags.focused?.[1].tag_current}
+          disabled={v.processing || !v.singleDirty || !v.tags.focused?.[1].tag_current}
           onClick={() => v.handleAction('saveSingle')}
         >
           保存此图标签

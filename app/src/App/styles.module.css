@@ -1129,3 +1129,17 @@ dialog img {
 [hidden] {
   display: none !important;
 }
+
+.draftDialog {
+  width: min(480px, 90vw);
+  height: fit-content;
+  padding: var(--review-space-6);
+  border-radius: var(--review-panel-radius);
+}
+.draftDialog p {
+  margin-block: var(--review-space-4);
+  color: var(--color-review-muted);
+}
+.draftDialog > div {
+  justify-content: flex-end;
+}

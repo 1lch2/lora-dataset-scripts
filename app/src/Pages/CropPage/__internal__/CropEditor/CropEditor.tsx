@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { DisclosureSummary } from '../../../../components/DisclosureSummary';
 import formStyles from '../../../../components/FormControls/styles.module.css';
 import { Select } from '../../../../components/Select';
-import type { Box } from '../../../../api/types';
 import { useReviewContext } from '../../../../review/context';
 import { CROP_NAMES, imageUrl } from '../../../../review/utils';
 import { CropCanvas } from '../../../../components/CropCanvas';
@@ -24,7 +23,7 @@ export function CropEditor() {
   const v = useReviewContext();
   const persons = v.source?.detection?.persons || [];
   const [subjectCropSourceId, setSubjectCropSourceId] = useState<string>();
-  const [subjectBox, setSubjectBox] = useState<Box | null>(null);
+  const { subjectBox, setSubjectBox } = v;
   const subjectCropping = !!v.source && subjectCropSourceId === v.source.id;
   const imageSize = subjectCropping ? v.source?.original_size : v.source?.working_size;
   const allowProcessing = v.state?.config.crop_mode !== 'prepared' || v.source?.manual_processing;
@@ -57,6 +56,7 @@ export function CropEditor() {
             <h2 id='sourceName' title={v.source ? `${v.source.group} / ${v.source.relative}` : ''}>
               {v.source ? `${v.source.group} / ${v.source.relative}` : '选择图片'}
             </h2>
+            {v.dirty && <span>未保存</span>}
             {imageSize ? (
               <span className='sourceResolution' aria-label='当前图片分辨率'>
                 {imageSize[0]} × {imageSize[1]}
@@ -104,15 +104,18 @@ export function CropEditor() {
                     className={c.id === v.candidate?.id ? 'active' : ''}
                     disabled={v.busy || subjectCropping}
                     onClick={() => {
-                      v.setCandidateId(c.id);
-                      v.setBox(c.box ? [...c.box] : null);
+                      if (c.id === v.candidate?.id) return;
+                      v.guardDraft(() => {
+                        v.setCandidateId(c.id);
+                        v.setBox(c.box ? [...c.box] : null);
+                      });
                     }}
                   >{`${[c.kind, ...(c.aliases || [])].map((k) => CROP_NAMES[k]).join(' / ')} · ${c.kind === 'full' ? '固定保留' : ({ pending: '待审', accepted: '已接受' } as Record<string, string>)[c.status]}`}</button>
                   {c.kind === 'full' ? (
                     <button
                       id='cropSubject'
                       disabled={v.processing || subjectCropping || !v.source?.original_size}
-                      onClick={handleStartSubjectCrop}
+                      onClick={() => v.guardDraft(handleStartSubjectCrop)}
                     >
                       裁切主体
                     </button>
@@ -124,7 +127,7 @@ export function CropEditor() {
               <button
                 id='restoreOriginal'
                 disabled={v.processing}
-                onClick={() => void handleRestoreOriginal()}
+                onClick={() => v.guardDraft(() => void handleRestoreOriginal(), false)}
               >
                 恢复原始图
               </button>
@@ -258,7 +261,7 @@ export function CropEditor() {
           <div className='toolbar' role='group' aria-label='当前裁框操作'>
             {subjectCropping ? (
               <>
-                <button disabled={v.processing} onClick={handleCancelSubjectCrop}>
+                <button disabled={v.processing} onClick={() => v.guardDraft(handleCancelSubjectCrop, false)}>
                   取消主体裁切
                 </button>
                 <button
@@ -279,7 +282,7 @@ export function CropEditor() {
               <>
                 <button
                   id='saveCrop'
-                  disabled={v.processing || !v.box || v.full}
+                  disabled={v.processing || !v.dirty || !v.box || v.full}
                   onClick={() => v.handleAction('saveCrop')}
                 >
                   保存修改
