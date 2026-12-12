@@ -529,14 +529,8 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     acceptSource: () => edit({ action: 'accept_source', source: source?.id }, true),
     setScale: () => edit({ action: 'scale', source: source?.id, scale: Number(fields.scale) }),
     setPerson: () => edit({ action: 'person', source: source?.id, index: Number(fields.person) }),
-    selectVisible: () =>
-      tags.setSelected(
-        (previous) =>
-          new Set([
-            ...previous,
-            ...tags.visibleTags.filter(([, c]) => c.tag_current).map(([s, c]) => `${s.id}/${c.id}`),
-          ]),
-      ),
+    selectOnlyVisible: () => tags.setSelected(new Set(tags.filteredKeys)),
+    selectVisible: () => tags.setSelected((previous) => new Set([...previous, ...tags.filteredKeys])),
     clearSelection: () => {
       tags.setSelected(new Set());
       tags.handleFocus();
@@ -556,6 +550,12 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     clearImageBasket: () => tags.setImageBasket(new Set()),
     applyImageFilter: () => tags.setImageFilter(new Set(tags.imageBasket)),
     resetImageFilter: () => tags.setImageFilter(null),
+    resetTagView: () => {
+      tags.setSelected(new Set());
+      tags.handleFocus();
+      tags.setImageBasket(new Set());
+      actions.resetTagFilters();
+    },
     resetTagFilters: () => {
       tags.setImageFilter(null);
       tags.setClickedTags(new Set());
@@ -563,7 +563,9 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
         ...p,
         group: '',
         search: '',
-        kind: '',
+        frequencySearch: '',
+        frequencySearchMode: INITIAL_FIELDS.frequencySearchMode,
+        tagSearchMode: INITIAL_FIELDS.tagSearchMode,
         hasTag: '',
         notTag: '',
         tagSearch: '',
@@ -631,6 +633,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
       [
         'newCrop',
         'clearSelection',
+        'resetTagView',
         'refresh',
         'setScale',
         'setPerson',

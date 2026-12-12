@@ -18,7 +18,7 @@ export function TagCards() {
       {v.tags.visibleTags.map((pair) => {
         const [s, c] = pair,
           k = imageKey(s, c),
-          selected = v.tags.selected.has(k),
+          selected = c.tag_current && v.tags.selected.has(k),
           focused = v.tags.singleKey === k;
         const label = `${s.relative} ${CROP_NAMES[c.kind]}`;
         return (

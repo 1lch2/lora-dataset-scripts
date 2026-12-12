@@ -7,29 +7,6 @@ export function TagFilters() {
   const v = useReviewContext();
   return (
     <section id='tagFilters' className='panelScroll' hidden={v.stage !== 'tag'}>
-      <div className='sampleFilterToolbar'>
-        <label>
-          裁切类型
-          <Select
-            id='kind'
-            value={v.fields.kind}
-            onChange={(value) => v.handleField('kind', value)}
-            options={[
-              { value: '', label: '全部' },
-              { value: 'full', label: '完整图' },
-              { value: 'head', label: '头部' },
-              { value: 'upper', label: '腰上' },
-              { value: 'knees', label: '膝盖以上' },
-              { value: 'eyes_calf', label: '眼睛到小腿' },
-              { value: 'lower', label: '下半身' },
-              { value: 'manual', label: '手动' },
-            ]}
-          />
-        </label>
-        <button id='resetTagFilters' disabled={v.busy} onClick={() => v.handleAction('resetTagFilters')}>
-          清除筛选
-        </button>
-      </div>
       <div className='tagConditionGrid'>
         <div className='fieldRow filterCondition'>
           <label>
@@ -90,6 +67,9 @@ export function TagFilters() {
           标签列表{' '}
           <small id='vocabularyCount'>{`${v.tags.vocabulary.length} / ${v.tags.vocabularyTotal}`}</small>
         </h3>
+        <button id='resetTagFilters' disabled={v.busy} onClick={() => v.handleAction('resetTagFilters')}>
+          清除筛选
+        </button>
         <div className='tagFocus'>
           <span id='tagFocusName'>
             {v.tags.focused

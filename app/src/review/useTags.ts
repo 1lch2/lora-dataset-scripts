@@ -30,6 +30,9 @@ export function useTags(
     frequencies,
     basket,
     filterCount,
+    checkedImages,
+    filteredKeys,
+    editedCount,
     outside,
   } = useMemo(() => {
     const allImages = sources.flatMap((s) =>
@@ -42,10 +45,7 @@ export function useTags(
         s.relative.toLowerCase().includes(fields.search.toLowerCase()),
     );
     const baseImages = allImages.filter(
-      ([s, c]) =>
-        filteredSources.includes(s) &&
-        (!fields.kind || c.kind === fields.kind) &&
-        (imageFilter === null || imageFilter.has(imageKey(s, c))),
+      ([s, c]) => filteredSources.includes(s) && (imageFilter === null || imageFilter.has(imageKey(s, c))),
     );
     const positive = splitTags(fields.hasTag),
       negative = splitTags(fields.notTag);
@@ -64,21 +64,24 @@ export function useTags(
       return true;
     });
     const focused = visibleTags.find(([s, c]) => imageKey(s, c) === singleKey);
-    const selections = allImages
-      .filter(([s, c]) => c.tag_current && selected.has(imageKey(s, c)))
-      .map(([s, c]) => [s.id, c.id]);
-    const targets =
-      fields.editScope === 'filtered'
-        ? visibleTags.filter(([, c]) => c.tag_current).map(([s, c]) => [s.id, c.id])
-        : selections;
+    const checkedImages = allImages.filter(([s, c]) => c.tag_current && selected.has(imageKey(s, c)));
+    const filteredImages = visibleTags.filter(([, c]) => c.tag_current);
+    const filteredKeys = new Set(filteredImages.map((pair) => imageKey(...pair)));
+    const outside = checkedImages.filter((pair) => !filteredKeys.has(imageKey(...pair)));
+    const selections = checkedImages.map(([s, c]) => [s.id, c.id]);
+    const targetImages = fields.editScope === 'filtered' ? filteredImages : checkedImages;
+    const targets = targetImages.map(([s, c]) => [s.id, c.id]);
+    const editedCount = targetImages.filter(([, c]) =>
+      c.tag.operations?.some((op) => op.mode !== 'dedupe' && !op.origin?.startsWith('audit')),
+    ).length;
     const counts = new Map<string, number>();
     baseImages.forEach(([, c]) =>
       new Set(c.tag.tags).forEach((t) => counts.set(t, (counts.get(t) || 0) + 1)),
     );
     const common = new Map<string, number>();
-    allImages
-      .filter(([s, c]) => targets.some(([sid, cid]) => sid === s.id && cid === c.id))
-      .forEach(([, c]) => new Set(c.tag.tags).forEach((t) => common.set(t, (common.get(t) || 0) + 1)));
+    targetImages.forEach(([, c]) =>
+      new Set(c.tag.tags).forEach((t) => common.set(t, (common.get(t) || 0) + 1)),
+    );
     const vocabularyMatch = tagMatcher(fields.tagSearch.trim(), fields.tagSearchMode);
     const frequencyMatch = tagMatcher(fields.frequencySearch.trim(), fields.frequencySearchMode);
     const focusedTags = focused ? new Set(focused[1].tag.tags) : null;
@@ -93,9 +96,6 @@ export function useTags(
     );
     const basket = allImages.filter(([s, c]) => imageBasket.has(imageKey(s, c)));
     const filterCount = allImages.filter(([s, c]) => imageFilter?.has(imageKey(s, c))).length;
-    const outside = targets.filter(
-      ([s, c]) => !visibleTags.some(([vs, vc]) => vs.id === s && vc.id === c),
-    ).length;
     return {
       allImages,
       allTargets,
@@ -113,6 +113,9 @@ export function useTags(
       frequencies,
       basket,
       filterCount,
+      checkedImages,
+      filteredKeys,
+      editedCount,
       outside,
     };
   }, [sources, fields, selected, singleKey, imageFilter, imageBasket]);
@@ -164,6 +167,9 @@ export function useTags(
     vocabularyTotal: focusedTags ? focusedTags.size : counts.size,
     basket,
     filterCount,
+    checkedImages,
+    filteredKeys,
+    editedCount,
     outside,
     handleToggleFilter,
   };

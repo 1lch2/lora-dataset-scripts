@@ -1,7 +1,6 @@
 export interface ReviewFields {
   group: string;
   search: string;
-  kind: string;
   hasTag: string;
   notTag: string;
   hasLogic: string;

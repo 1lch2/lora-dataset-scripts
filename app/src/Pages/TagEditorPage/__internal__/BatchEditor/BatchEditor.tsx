@@ -26,23 +26,28 @@ export function BatchEditor() {
         </button>
       </div>
       <div className='batchScope'>
-        <label>
-          操作范围
-          <Select
-            id='editScope'
-            value={v.fields.editScope}
-            onChange={(value) => v.handleField('editScope', value)}
-            options={[
-              { value: 'filtered', label: '当前筛选结果' },
-              { value: 'selected', label: '勾选的图片' },
-            ]}
-          />
-        </label>
+        <span>操作范围</span>
+        <div className={formStyles.segmented} id='editScope' role='group' aria-label='操作范围'>
+          <button
+            type='button'
+            aria-pressed={v.fields.editScope === 'filtered'}
+            onClick={() => v.handleField('editScope', 'filtered')}
+          >
+            当前筛选 {v.tags.filteredKeys.size} 张
+          </button>
+          <button
+            type='button'
+            aria-pressed={v.fields.editScope === 'selected'}
+            onClick={() => v.handleField('editScope', 'selected')}
+          >
+            已勾选 {v.tags.selections.length} 张
+          </button>
+        </div>
         <strong id='selectedCount'>{`目标 ${v.tags.targets.length} 张`}</strong>
       </div>
       <p id='selectionHint' className='hint'>
         {v.tags.targets.length
-          ? `将应用到${v.fields.editScope === 'filtered' ? '当前筛选中可编辑的' : '勾选的'} ${v.tags.targets.length} 张图片${v.tags.outside ? `，其中 ${v.tags.outside} 张不在当前筛选中` : ''}。`
+          ? `将应用到${v.fields.editScope === 'filtered' ? '筛选中可编辑的' : '勾选的'} ${v.tags.targets.length} 张，其中 ${v.tags.editedCount} 张有手动编辑记录。${v.fields.editScope === 'selected' && v.tags.outside.length ? `包含筛选外的 ${v.tags.outside.length} 张。` : ''}`
           : '没有可编辑目标。请勾选图片或切换操作范围；过期标签须重新打标。'}
       </p>
       <div
@@ -218,12 +223,14 @@ export function BatchEditor() {
             (
               {
                 add: '应用添加',
-                remove: '删除操作范围内选中的标签',
+                remove: '删除选中标签',
                 replace: '应用替换',
                 match: '应用搜索替换',
               } as Record<string, string>
             )[v.mode]
           }
+          {' · '}
+          {v.fields.editScope === 'selected' ? '已勾选' : '当前筛选'} {v.tags.targets.length} 张
         </button>
       </div>
       <div id='batchPreview' hidden={!v.preview} aria-live='polite'>
@@ -332,7 +339,7 @@ export function BatchEditor() {
           disabled={v.processing || !v.tags.targets.length}
           onClick={() => v.handleAction('restore')}
         >
-          恢复原始打标
+          恢复原始打标 · {v.tags.targets.length} 张
         </button>
         <label>
           导出时额外删除

@@ -1,3 +1,7 @@
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { RangeInput } from '../../components/RangeInput';
+import { CROP_NAMES, imageKey, imageUrl } from '../../review/utils';
+import styles from './styles.module.css';
 import formStyles from '../../components/FormControls/styles.module.css';
 import { useReviewContext } from '../../review/context';
 import { handleTabKeys } from '../../review/utils';
@@ -10,27 +14,122 @@ import { TagCards } from './__internal__/TagCards';
 
 export function TagEditorPage() {
   const v = useReviewContext();
+  const [thumbnailSize, setThumbnailSize] = useState(110);
+  const [selectionView, setSelectionView] = useState<'checked' | 'outside'>();
+  const selectionDialog = useRef<HTMLDialogElement>(null);
+  const { checkedImages, outside, filteredKeys } = v.tags;
+  const selectionPreview = selectionView === 'outside' ? outside : checkedImages;
+  useEffect(() => {
+    if (selectionView) selectionDialog.current?.showModal();
+  }, [selectionView]);
   return (
     <main id='tagView' role='tabpanel' aria-labelledby='tagTab'>
-      <section className='tagGallery' aria-label='标签样本'>
-        <div className='galleryHeading'>
-          <strong id='visibleCount'>{`${v.tags.visibleTags.length} 份样本`}</strong>
-          <div className='toolbar'>
-            <button id='selectVisible' disabled={v.busy} onClick={() => v.handleAction('selectVisible')}>
-              选择筛选结果
-            </button>
-            <button id='clearSelection' disabled={v.busy} onClick={() => v.handleAction('clearSelection')}>
-              清空选择
+      <section
+        className='tagGallery'
+        aria-label='标签样本'
+        style={{ '--tag-thumbnail-size': `${thumbnailSize}px` } as CSSProperties}
+      >
+        <div className={styles.heading}>
+          <div className={styles.row}>
+            <strong id='visibleCount' aria-live='polite'>
+              全部 {v.tags.allImages.length} · 当前显示 {v.tags.visibleTags.length} · 已勾选{' '}
+              {checkedImages.length}
+            </strong>
+            <button
+              id='resetTagView'
+              disabled={v.busy}
+              onClick={() => v.handleAction('resetTagView')}
+              title='清空当前图片、勾选、文件名、标签筛选与搜索、图片过滤及待过滤列表'
+            >
+              全部复位
             </button>
           </div>
-        </div>
-        <div id='tagDatasetFilters'>
-          <DatasetFilters
-            search={v.fields.search}
-            onSearchChange={(value) => v.handleField('search', value)}
-          />
+          <div className={styles.actions}>
+            <button
+              id='selectOnlyVisible'
+              disabled={v.busy || !filteredKeys.size}
+              onClick={() => v.handleAction('selectOnlyVisible')}
+            >
+              仅选择当前结果
+            </button>
+            <button
+              id='selectVisible'
+              disabled={v.busy || !filteredKeys.size}
+              onClick={() => v.handleAction('selectVisible')}
+            >
+              追加选择当前结果
+            </button>
+            <button
+              id='clearSelection'
+              disabled={v.busy || (!checkedImages.length && !v.tags.focused)}
+              onClick={() => v.handleAction('clearSelection')}
+            >
+              清空选择
+            </button>
+            <button disabled={!checkedImages.length} onClick={() => setSelectionView('checked')}>
+              仅看勾选
+            </button>
+          </div>
+          {outside.length > 0 && (
+            <div className={styles.row}>
+              <span>
+                已勾选 {checkedImages.length} 张，其中 {outside.length} 张不在当前筛选中
+              </span>
+              <button onClick={() => setSelectionView('outside')}>查看这 {outside.length} 张</button>
+            </div>
+          )}
+          <div className={styles.search}>
+            <div id='tagDatasetFilters'>
+              <DatasetFilters
+                search={v.fields.search}
+                onSearchChange={(value) => v.handleField('search', value)}
+              />
+            </div>
+            <label>
+              缩略图大小
+              <RangeInput
+                min={80}
+                max={200}
+                step={10}
+                value={thumbnailSize}
+                onChange={(event) => setThumbnailSize(event.target.valueAsNumber)}
+              />
+            </label>
+          </div>
         </div>
         <TagCards />
+        {selectionView && (
+          <dialog
+            ref={selectionDialog}
+            className={styles.preview}
+            aria-labelledby='selectionTitle'
+            onClose={() => setSelectionView(undefined)}
+          >
+            <div className={styles.row}>
+              <h2 id='selectionTitle'>
+                {selectionView === 'outside' ? '筛选外已勾选' : '已勾选'} · {selectionPreview.length} 张
+              </h2>
+              <button onClick={() => selectionDialog.current?.close()}>关闭</button>
+            </div>
+            <div className={styles.grid}>
+              {selectionPreview.map(([source, candidate]) => {
+                const url = imageUrl(source, 'tag', v.state!.updated_at, candidate);
+                const label = source.relative + ' · ' + CROP_NAMES[candidate.kind];
+                return (
+                  <button
+                    className='imageButton'
+                    key={imageKey(source, candidate)}
+                    title={label}
+                    onClick={() => v.setPreviewImage(url)}
+                  >
+                    <img src={url} alt={label} loading='lazy' />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </dialog>
+        )}
       </section>
       <aside className={`tagTools ${formStyles.controls}`} aria-label='标签工具'>
         <div

@@ -15,6 +15,7 @@ export interface TaggingEvidence {
 }
 export type RatingTag = 'rating:g' | 'rating:s' | 'rating:q' | 'rating:e';
 export interface Tag {
+  operations?: { mode: string; origin?: string }[];
   evidence?: TaggingEvidence;
   tags: string[];
   ratingTags?: RatingTag[];
