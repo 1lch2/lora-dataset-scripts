@@ -8,11 +8,23 @@ import { useReviewContext } from '../../review/context';
 import type { DatasetToolSection, DatasetToolsPageProps } from './types';
 
 const SECTIONS = [
-  { section: 'processing', title: '批量处理', tab: 'processingTab', panel: 'processingView' },
-  { section: 'analysis', title: '数据集分析', tab: 'analysisTab', panel: 'analysisView' },
-  { section: 'scunet', title: '图像降噪', tab: 'scunetTab', panel: 'scunetView' },
-  { section: 'scunetSettings', title: '降噪设置', tab: 'scunetSettingsTab', panel: 'scunetSettingsPanel' },
-  { section: 'denoise', title: '去除GPT水印（实验性）', tab: 'denoiseTab', panel: 'denoiseView' },
+  { section: 'processing', icon: 'layers', title: '批量处理', tab: 'processingTab', panel: 'processingView' },
+  { section: 'analysis', icon: 'chart', title: '数据集分析', tab: 'analysisTab', panel: 'analysisView' },
+  { section: 'scunet', icon: 'enhance', title: '图像降噪', tab: 'scunetTab', panel: 'scunetView' },
+  {
+    section: 'scunetSettings',
+    icon: 'settings',
+    title: '降噪设置',
+    tab: 'scunetSettingsTab',
+    panel: 'scunetSettingsPanel',
+  },
+  {
+    section: 'denoise',
+    icon: 'eraser',
+    title: '去除GPT水印（实验性）',
+    tab: 'denoiseTab',
+    panel: 'denoiseView',
+  },
 ] as const;
 
 export function DatasetToolsPage({ initialSection }: DatasetToolsPageProps) {

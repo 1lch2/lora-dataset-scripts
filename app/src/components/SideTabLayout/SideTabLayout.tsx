@@ -1,3 +1,4 @@
+import { NavigationIcon } from '../NavigationIcon';
 import { handleTabKeys } from '../../review/utils';
 import type { SideTabLayoutProps } from './types';
 import styles from './styles.module.css';
@@ -21,7 +22,7 @@ export function SideTabLayout<Section extends string>({
         aria-orientation='vertical'
         onKeyDown={handleTabKeys}
       >
-        {tabs.map(({ section, title, tab, panel, disabled }) => (
+        {tabs.map(({ section, title, icon, tab, panel, disabled }) => (
           <button
             key={section}
             type='button'
@@ -33,7 +34,8 @@ export function SideTabLayout<Section extends string>({
             disabled={disabled}
             onClick={() => onSelect(section)}
           >
-            {title}
+            <NavigationIcon name={icon} />
+            <span>{title}</span>
           </button>
         ))}
       </nav>

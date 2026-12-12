@@ -19,10 +19,18 @@
 
 .navigation button {
   flex: none;
-  padding: var(--review-space-2) var(--review-space-3);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--review-space-2);
+  padding: var(--review-space-2);
   border-color: transparent;
   background: transparent;
   text-align: start;
+}
+
+.navigation button span {
+  text-wrap: balance;
 }
 
 .navigation button[aria-selected='true'] {

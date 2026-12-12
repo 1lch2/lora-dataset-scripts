@@ -49,16 +49,41 @@ const CATEGORY_LABELS = {
   costume: '换装',
 };
 const SECTIONS = {
-  anomaly: { section: 'anomaly', title: '错标检查', tab: 'auditAnomalyTab', panel: 'auditAnomalyView' },
-  feature: { section: 'feature', title: '漏标补充', tab: 'auditFeatureTab', panel: 'auditFeatureView' },
-  costume: { section: 'costume', title: '换装检查', tab: 'auditCostumeTab', panel: 'auditCostumeView' },
+  anomaly: {
+    section: 'anomaly',
+    icon: 'inspect',
+    title: '错标检查',
+    tab: 'auditAnomalyTab',
+    panel: 'auditAnomalyView',
+  },
+  feature: {
+    section: 'feature',
+    icon: 'addTag',
+    title: '漏标补充',
+    tab: 'auditFeatureTab',
+    panel: 'auditFeatureView',
+  },
+  costume: {
+    section: 'costume',
+    icon: 'shirt',
+    title: '换装检查',
+    tab: 'auditCostumeTab',
+    panel: 'auditCostumeView',
+  },
   specialty: {
     section: 'specialty',
+    icon: 'jacket',
     title: '外套专项',
     tab: 'auditSpecialtyTab',
     panel: 'auditSpecialtyView',
   },
-  settings: { section: 'settings', title: '检查设置', tab: 'auditSettingsTab', panel: 'auditSettingsView' },
+  settings: {
+    section: 'settings',
+    icon: 'settings',
+    title: '检查设置',
+    tab: 'auditSettingsTab',
+    panel: 'auditSettingsView',
+  },
 } as const;
 const STATUS_LABELS = { pending: '待处理', ignored: '已保留', applied: '已应用', stale: '已过期' };
 const RETRY_STATUS_LABELS = { uncertain: '不确定', failed: '失败' };
