@@ -133,6 +133,8 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     if (!job.id || job.id === handledJob.current || !['complete', 'failed'].includes(job.status) || busy)
       return;
     handledJob.current = job.id;
+    if (['start_tag', 'sync_sources', 'start_upscale', 'start_detect'].includes(job.action ?? ''))
+      void client.invalidateQueries({ queryKey: ['datasets'] });
     client
       .fetchQuery({ queryKey: ['run'], queryFn: getRunInfo })
       .then((data) => {

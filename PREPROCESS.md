@@ -6,7 +6,7 @@
 
 - 安装脚本用 uv 管理 Python 3.10，按 [requirements-preprocess.txt](requirements-preprocess.txt) 安装到 `.venv-preprocess`。保持它与 Forge 的环境独立。已有环境损坏或 Python 版本不符时，先关闭服务，重命名旧环境后再运行 `install-deps.bat`。
 - [启动器](docs/features/launcher.md)通过 `python -m webui` 启动 API 和 Vite。首页不加载数据集。导入、手工裁切、编辑与导出都可在 Forge 离线时使用。
-- 顶部“设置”写入 `.local/webui.json`。保存处理参数不会重新处理已有图片。项目内置[标签词表](data/tags/README.md)。本机 HTTP 代理默认关闭，预填 `http://127.0.0.1:7890`，只用于外部 LLM 请求，跨数据集生效。
+- 顶部“设置”将 Forge、超分、裁框、默认移除标签和 LLM 代理等本机选项保存到 `.local/webui.json`，启动时加载。修改设置不会自动重新处理已有图片。项目内置[标签词表](data/tags/README.md)。本机 HTTP 代理默认关闭，预填 `http://127.0.0.1:7890`，只用于外部 LLM 请求，跨数据集生效。
 - 本地主体识别使用人物、头部检测与 DWPose，首次运行可能下载模型。需要完全离线分析时提前准备[分析模型缓存](ANALYSIS.md)。
 - 超分和打标按需连接或启动 Forge Neo，默认 `http://127.0.0.1:7860`。根目录应包含 `webui.bat`，保存顶部设置时（包括修改代理）会检查已启用的 [WD14 Tagger 插件](https://github.com/1lch2/stable-diffusion-webui-wd14-tagger) 的 Git 来源。启动器读取 `webui-user.bat` 中的静态 `COMMANDLINE_ARGS` 并补充 API 和端口参数。依赖动态脚本时可手动启动带 `--api` 的 Forge。
 - 超分默认使用 `4x-UltraSharpV2` 和 `ScuNET`，混合比例 0.3。打标按选项检查 `wd-eva02-large-tagger-v3`、`pixai-tagger-v1.0` 或两者。连接成功但任务失败时，先核对所选模型是否由对应 API 列出。
@@ -19,6 +19,8 @@
 | 图片 + TXT | 包含子目录 | 读取同名 UTF-8 标签，支持 BOM。缺少 TXT 时保留空标签并提示。无待审裁框时进入标签编辑 |
 
 支持 PNG、JPG、JPEG、JFIF、WebP、BMP、TIF、TIFF 和 GIF。模型处理多帧图片时取首帧。角色名称留空时，若根目录直接含图则采用目录名，否则按一级子目录分组。导入目录、角色名称和素材类型共同确定数据集标识。重新导入可调整“包含子目录”，沿用同一数据集的工作记录。
+
+作品名（版权名）按数据集保存到 `manifest.json` 的 `config.copyright`。新建时留空默认用 `arknights`，重复导入时留空沿用已有值，填写则更新。从主页进入“管理数据集”，点击目标条目的“修改作品名”，在弹窗中修改并保存。无需先打开数据集。作品名用于下一次导出的首个标签 `角色名 (作品名)`，不改变数据集标识、工作 TXT 或已导出的文件。
 
 | 位置 | 用途 |
 | --- | --- |

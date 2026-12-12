@@ -13,7 +13,10 @@ from PIL import Image, ImageOps
 
 from core.dataset_pipeline.core import DEFAULTS, Run, asset, caption_tags, is_rating_tag, run_lock
 from core.dataset_pipeline.costume_audit import prepare_costume_reference, validate_costume_description
-from core.dataset_pipeline.datasets import delete_dataset, detect_source, import_config, import_sources, list_datasets, replace_source_image, upscale_source
+from core.dataset_pipeline.datasets import (
+    delete_dataset, detect_source, import_config, import_sources, list_datasets,
+    replace_source_image, update_dataset_copyright, upscale_source,
+)
 from core.dataset_pipeline.forge import ForgeClient
 from core.dataset_pipeline.geometry import default_scale
 from core.dataset_pipeline.feature_audit import edit_feature
@@ -219,6 +222,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
 
     # 列表只需要小图。限制同时解码的大图数量，缓存压缩结果，不保留原始像素。
     thumbnail_slots = threading.BoundedSemaphore(2)
+    dataset_thumbnails = {}
 
     @lru_cache(maxsize=256)
     def thumbnail_bytes(path, modified_ns, size):
@@ -500,7 +504,29 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                                      'changes': changes, 'prompts': generate_lora_tags(folder)})
                 elif route.path == '/api/datasets':
                     with mutex:
-                        self.reply(200, list_datasets(directory))
+                        thumbnails = {}
+                        listing = list_datasets(directory, thumbnails=thumbnails)
+                        dataset_thumbnails.clear()
+                        dataset_thumbnails.update(thumbnails)
+                    self.reply(200, listing)
+                elif route.path == '/api/datasets/thumbnail':
+                    # 只允许读取列表已登记的头部裁片，不接受客户端提供的文件路径。
+                    key = parse_qs(route.query).get('id', [''])[0]
+                    with mutex:
+                        entry = dataset_thumbnails.get(key)
+                    if entry:
+                        folder, images = entry
+                        with thumbnail_slots:
+                            for relative in images:
+                                try:
+                                    path = asset(folder, relative)
+                                    stat = path.stat()
+                                    thumbnail = thumbnail_bytes(path, stat.st_mtime_ns, stat.st_size)
+                                except (OSError, ValueError, Image.DecompressionBombError):
+                                    continue
+                                self.reply(200, thumbnail, 'image/png')
+                                return
+                    self.reply(404, {'error': '没有可用的头部裁片'})
                 elif directory is None and route.path == '/api/state' and not analysis_only:
                     self.reply(200, {'version': 1, 'config': {**DEFAULTS, **template}, 'sources': {},
                                      'updated_at': 0, 'datasetLoaded': False})
@@ -572,7 +598,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 self.reply(403, {"error": "审核会话无效，请刷新页面"})
                 return
             if self.path not in ("/api/settings", "/api/edit", '/api/analysis/start', '/api/analysis/cancel', '/api/lora/rename',
-                                 '/api/datasets/import', '/api/datasets/open', '/api/datasets/delete',
+                                 '/api/datasets/import', '/api/datasets/open', '/api/datasets/delete', '/api/datasets/copyright',
                                  '/api/denoise/start', '/api/denoise/models', '/api/tag-audit/feature',
                                  '/api/scunet/start',
                                  '/api/forge/unload-checkpoint',
@@ -652,6 +678,15 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         changed = rename_files(requested, expected)
                     self.reply(200, {'ok': True, 'renamed': len(changed)})
                     return
+                if self.path == '/api/datasets/copyright':
+                    if analysis_only:
+                        raise ValueError('请在审核模式管理数据集')
+                    with mutex:
+                        if job['status'] == 'running':
+                            raise ValueError('任务正在运行，完成后可修改作品名')
+                        update_dataset_copyright(data.get('runDir'), data.get('copyright'), directory)
+                    self.reply(200, {'ok': True})
+                    return
                 if self.path == '/api/datasets/delete':
                     if analysis_only:
                         raise ValueError('请在审核模式管理数据集')
@@ -683,6 +718,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                                 imported = load_run(selected)
                                 imported.config.update(crop_mode=config['crop_mode'], import_captions=config['import_captions'],
                                                        recursive=config['recursive'])
+                                if 'copyright' in data:
+                                    imported.config['copyright'] = config['copyright']
                                 imported.ensure_tag_files()
                                 imported.save()
                         else:

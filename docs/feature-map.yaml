@@ -51,7 +51,7 @@ features:
       - webui/server.py
   - id: dataset-utilities
     name: 训练集导出、角色标签整理与输出文件保护
-    keywords: [导出, 训练集, dataset-ready, export_pending, 导出确认, ExportDialog, 导出覆盖, 原文件名, Run.export, exports, edit_caption, drop_tags, 角色标签, 触发词, 中断恢复]
+    keywords: [导出, 训练集, dataset-ready, export_pending, 导出确认, ExportDialog, 导出覆盖, 原文件名, Run.export, exports, edit_caption, drop_tags, 角色标签, 触发词, 作品名, 版权名, 首个标签, 中断恢复]
     doc: docs/features/dataset-utilities.md
     entrypoints:
       - app/src/App/__internal__/ExportDialog/ExportDialog.tsx
@@ -68,11 +68,13 @@ features:
       - core/dataset_pipeline/forge.py
   - id: review-app
     name: 主页与数据集管理、裁切审核、标签编辑和快捷键
-    keywords: [React, Vite, app/src, 主页, 已有数据集, 导入, 删除数据集, sync_sources, import_sources, delete_dataset, 递归遍历, 子目录, 图片 + TXT, 原始素材, 完整打标, 待处理, 单行数据集栏, 固定操作栏, 返回选标, 图片列表, 序号, 裁框, 删除裁切, 标签, 标签编辑, 未保存, 草稿, 快捷键, useReviewKeys, 虚线, 保存并继续, 页签切换, 批量编辑, 批量删除, 批量替换, 搜索替换, 恢复原始打标, restore_raw, 单步撤销, undo_tag_edit, 标签去重, 重复标签, 筛选, 全部复位, 筛选外, 仅看勾选, 追加选择, 操作范围, 缩略图大小, 筛选条件, 放大镜, 裁切缩略图, thumbnail, 审核状态, 保存为待审, 撤销选框, 重做选框, 滚轮缩放, 空格平移, 预览, PreviewDialog, 导出, 数据集目录, 接入, 已裁切, 同步, 预处理, 放大, 倍率, 批量超分, 单图识别, 主体, 裁切主体, 替换完整图, 恢复原始图, 原文件名, 扩展名, Toast, 通知, 浮动提示]
+    keywords: [React, Vite, app/src, 主页, 已有数据集, 数据集缩略图, 缩略图重试, 刷新列表, DatasetThumbnail, 头部裁片, _head_crops, 导入, 作品名, 版权名, copyright, 管理数据集, 修改作品名, CopyrightDialog, update_dataset_copyright, DatasetToolbar, 删除数据集, sync_sources, import_sources, delete_dataset, 递归遍历, 子目录, 图片 + TXT, 原始素材, 完整打标, 待处理, 单行数据集栏, 固定操作栏, 返回选标, 图片列表, 序号, 裁框, 删除裁切, 标签, 标签编辑, 未保存, 草稿, 快捷键, useReviewKeys, 虚线, 保存并继续, 页签切换, 批量编辑, 批量删除, 批量替换, 搜索替换, 恢复原始打标, restore_raw, 单步撤销, undo_tag_edit, 标签去重, 重复标签, 筛选, 全部复位, 筛选外, 仅看勾选, 追加选择, 操作范围, 缩略图大小, 筛选条件, 放大镜, 裁切缩略图, thumbnail, 审核状态, 保存为待审, 撤销选框, 重做选框, 滚轮缩放, 空格平移, 预览, PreviewDialog, 导出, 数据集目录, 接入, 已裁切, 同步, 预处理, 放大, 倍率, 批量超分, 单图识别, 主体, 裁切主体, 替换完整图, 恢复原始图, 原文件名, 扩展名, Toast, 通知, 浮动提示]
     doc: docs/features/review-app.md
     entrypoints:
       - app/src/App/App.tsx
       - app/src/Pages/HomePage/HomePage.tsx
+      - app/src/Pages/HomePage/__internal__/DatasetThumbnail/DatasetThumbnail.tsx
+      - app/src/Pages/HomePage/__internal__/CopyrightDialog/CopyrightDialog.tsx
       - app/src/Pages/CropPage/CropPage.tsx
       - app/src/Pages/TagEditorPage/TagEditorPage.tsx
       - app/src/review/useTags.ts
@@ -100,7 +102,7 @@ features:
       - tools/lora/prompts.py
   - id: launcher
     name: 依赖安装、WebUI 启动、Forge 与系统设置
-    keywords: [install-deps.bat, 安装, 依赖, uv, venv, Python, Node.js, start-webui.bat, python -m webui, 目录结构, 后端分层, npm run dev, Forge, 启动, 等待, 端口, 独立终端, 系统设置, 本机代理, LLM 代理, llm_proxy_url, CSV, tagger, 1lch2]
+    keywords: [install-deps.bat, 安装, 依赖, uv, venv, Python, Node.js, start-webui.bat, python -m webui, 目录结构, 后端分层, npm run dev, Forge, 启动, 等待, 端口, 独立终端, 系统设置, .local/webui.json, RUNTIME_KEYS, 本机代理, LLM 代理, llm_proxy_url, CSV, tagger, 1lch2]
     doc: docs/features/launcher.md
     entrypoints:
       - install-deps.bat

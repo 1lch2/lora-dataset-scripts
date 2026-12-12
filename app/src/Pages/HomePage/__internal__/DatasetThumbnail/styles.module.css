@@ -1,0 +1,26 @@
+.thumbnail {
+  display: block;
+  flex: none;
+  inline-size: 64px;
+  aspect-ratio: 1;
+  border-radius: var(--review-radius);
+  border: 1px solid var(--color-review-line);
+  overflow: hidden;
+  background: var(--color-review-surface) url('./placeholder.svg') center / 88% no-repeat;
+}
+
+button .thumbnail {
+  inline-size: 44px;
+}
+
+.thumbnail img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+  background: var(--color-review-surface);
+  opacity: 0;
+}
+
+.thumbnail .loaded {
+  opacity: 1;
+}

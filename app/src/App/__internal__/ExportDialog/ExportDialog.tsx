@@ -10,6 +10,7 @@ export function ExportDialog({ state }: ExportDialogProps) {
     dialog.current!.showModal();
   }, []);
   const { config } = state;
+  const roles = new Set(v.sources.map((source) => source.group));
   const errors = v.sources.filter((s) => s.error).length;
   const missing = v.samples.filter((c) => !c.tag).length;
   const stale = v.untagged - missing;
@@ -36,6 +37,10 @@ export function ExportDialog({ state }: ExportDialogProps) {
           {ready
             ? '裁框审核完成，标签全部有效'
             : `待审裁框 ${v.pending} · 未打标 ${missing} · 标签过期 ${stale}`}
+        </dd>
+        <dt>首个标签</dt>
+        <dd>
+          {roles.size === 1 ? v.sources[0].group : '各自的角色名'} ({config.copyright})
         </dd>
         <dt>标签清理</dt>
         <dd>移除内容分级和词表中的角色标签，保留人工补充的触发词。额外清理：{extra.join('、') || '无'}</dd>

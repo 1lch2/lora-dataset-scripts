@@ -1,48 +1,30 @@
-import { useMemo, useState } from 'react';
-import { imageUrl } from '../../../../review/utils';
+import { useState } from 'react';
 import type { DatasetThumbnailProps } from './types';
-import styles from '../../styles.module.css';
+import styles from './styles.module.css';
 
-export function DatasetThumbnail({ sources, version }: DatasetThumbnailProps) {
-  const images = useMemo(
-    () =>
-      sources
-        .flatMap((source) =>
-          source.candidates
-            .filter(
-              ({ status, box, kind, aliases, tag }) =>
-                status === 'accepted' &&
-                box &&
-                kind !== 'full' &&
-                (kind === 'head' || aliases?.includes('head')) &&
-                tag?.image &&
-                !('stale' in tag && tag.stale),
-            )
-            .map((candidate) => imageUrl(source, 'tag', version, candidate)),
-        )
-        .sort(),
-    [sources, version],
-  );
-  const [attempt, setAttempt] = useState(0);
-  const [loaded, setLoaded] = useState(false);
-  const image = images[attempt];
+export function DatasetThumbnail({ url, refreshedAt }: DatasetThumbnailProps) {
+  const [loaded, setLoaded] = useState<string>();
+  const [failed, setFailed] = useState<string>();
+  // 刷新列表或返回主页时，只重试之前加载失败的图片。
+  const request = `${url}:${refreshedAt}`;
 
   return (
-    <div className={styles.thumbnail}>
-      {!loaded ? <span>无预览</span> : null}
-      {image ? (
+    <span className={styles.thumbnail} aria-hidden='true'>
+      {url && failed !== request && (
         <img
-          key={image}
-          src={image}
-          alt='已接受的头部裁片'
-          hidden={!loaded}
-          onLoad={() => setLoaded(true)}
+          key={url}
+          src={url}
+          alt=''
+          loading='lazy'
+          decoding='async'
+          className={loaded === url ? styles.loaded : undefined}
+          onLoad={() => setLoaded(url)}
           onError={() => {
-            setLoaded(false);
-            setAttempt(attempt + 1);
+            setLoaded(undefined);
+            setFailed(request);
           }}
         />
-      ) : null}
-    </div>
+      )}
+    </span>
   );
 }

@@ -4,6 +4,8 @@ import formStyles from '../../components/FormControls/styles.module.css';
 import { deleteDataset, getAllDatasetList, importDataset, openDataset } from '../../api/client';
 import type { DatasetImportRequest, DatasetInfo } from '../../api/types';
 import { useReviewContext } from '../../review/context';
+import { imageUrl } from '../../review/utils';
+import { CopyrightDialog } from './__internal__/CopyrightDialog';
 import { DatasetThumbnail } from './__internal__/DatasetThumbnail';
 import styles from './styles.module.css';
 
@@ -11,10 +13,12 @@ export function HomePage() {
   const v = useReviewContext();
   const [importing, setImporting] = useState(false);
   const [managing, setManaging] = useState(false);
+  const [editing, setEditing] = useState<DatasetInfo>();
   const [cropMode, setCropMode] = useState<DatasetImportRequest['cropMode']>();
   const [recursive, setRecursive] = useState(true);
   const [directory, setDirectory] = useState('');
   const [identity, setIdentity] = useState('');
+  const [copyright, setCopyright] = useState('');
   const [search, setSearch] = useState('');
   const importButtonRef = useRef<HTMLButtonElement>(null);
   const workspaceTitleRef = useRef<HTMLHeadingElement>(null);
@@ -33,6 +37,7 @@ export function HomePage() {
     onSuccess: async () => {
       await v.handleDatasetChange();
       await list.refetch();
+      setCopyright('');
       setImporting(false);
       v.showToast('已选择数据集，正在同步文件。', 'info');
     },
@@ -84,8 +89,33 @@ export function HomePage() {
     (typeof currentIdentity === 'string' && currentIdentity) ||
     currentInputDir?.split(/[\\/]/).filter(Boolean).at(-1) ||
     currentInputDir;
-  const thumbnailVersion = encodeURIComponent(JSON.stringify([currentRunDir, currentRun?.updated_at]));
-  const showThumbnail = v.stage === 'home' && !mutation.isPending && !deletion.isPending;
+  const currentItem = list.data?.datasets.find((dataset) => dataset.runDir === currentRunDir);
+  // Vite 热更新后旧服务可能仍在运行。缺少字段时仅对当前数据集使用原有的裁片接口。
+  const legacyList = list.data?.datasets.some((dataset) => dataset.thumbnail === undefined);
+  const fallback =
+    legacyList && currentRun && v.stage === 'home' && !disabled
+      ? v.sources
+          .flatMap((source) =>
+            source.candidates
+              .filter(
+                (candidate) =>
+                  candidate.status === 'accepted' &&
+                  candidate.tag_current &&
+                  candidate.box &&
+                  candidate.kind !== 'full' &&
+                  candidate.tag?.image &&
+                  (candidate.kind === 'head' || candidate.aliases?.includes('head')),
+              )
+              .map((candidate) => imageUrl(source, 'tag', currentRun.updated_at, candidate)),
+          )
+          .sort()[0]
+      : undefined;
+
+  function thumbnailUrl(dataset?: DatasetInfo) {
+    if (!dataset) return;
+    if (dataset.thumbnail) return `/api/datasets/thumbnail?id=${dataset.thumbnail}`;
+    if (dataset.thumbnail === undefined && dataset.runDir === currentRunDir) return fallback;
+  }
 
   if (v.session.analysisOnly) return null;
   return (
@@ -138,13 +168,7 @@ export function HomePage() {
 
         {currentRun ? (
           <section className={styles.currentDataset} aria-label='当前数据集'>
-            {showThumbnail ? (
-              <DatasetThumbnail key={thumbnailVersion} sources={v.sources} version={thumbnailVersion} />
-            ) : (
-              <div className={styles.thumbnail} aria-hidden='true'>
-                无预览
-              </div>
-            )}
+            <DatasetThumbnail url={thumbnailUrl(currentItem)} refreshedAt={list.dataUpdatedAt} />
             <div className={styles.currentDetails}>
               <div className={styles.datasetHeading}>
                 <h2 title={currentName}>{currentName}</h2>
@@ -222,6 +246,7 @@ export function HomePage() {
                 mutation.mutate({
                   directory: directory.trim(),
                   identity: identity.trim(),
+                  copyright: copyright.trim() || undefined,
                   cropMode,
                   recursive,
                 });
@@ -289,17 +314,30 @@ export function HomePage() {
                       包含子目录
                     </label>
                   </div>
-                  <label>
-                    角色名称（可选）
-                    <input
-                      id='datasetIdentity'
-                      value={identity}
-                      placeholder='留空时按目录识别角色'
-                      onChange={(event) => setIdentity(event.target.value)}
-                      disabled={disabled}
-                    />
-                  </label>
-
+                  <div className={styles.names}>
+                    <label>
+                      角色名称（可选）
+                      <input
+                        id='datasetIdentity'
+                        value={identity}
+                        placeholder='留空时按目录识别角色'
+                        onChange={(event) => setIdentity(event.target.value)}
+                        disabled={disabled}
+                      />
+                    </label>
+                    <label>
+                      作品名（版权名）
+                      <input
+                        id='datasetCopyright'
+                        value={copyright}
+                        placeholder='默认 arknights，重复导入沿用原值'
+                        pattern='[^,，]*'
+                        title='作品名不能包含逗号'
+                        onChange={(event) => setCopyright(event.target.value)}
+                        disabled={disabled}
+                      />
+                    </label>
+                  </div>
                   <p className={styles.formHint}>
                     {cropMode === 'prepared'
                       ? '保留图片原尺寸与文件名，读取同名 UTF-8 TXT；缺少标签的图片可在导入后补充。'
@@ -321,6 +359,12 @@ export function HomePage() {
                   删除会清理当前项目内的独立工作记录、临时数据及导出产物，并移除首页条目。导入来源的原始素材保留。
                 </p>
               ) : null}
+              {legacyList && (
+                <p className={styles.formHint} role='status'>
+                  当前服务仅支持已打开的数据集预览。请关闭旧 WebUI 终端并重新运行
+                  start-webui.bat，加载完整列表缩略图。
+                </p>
+              )}
               {list.isPending ? (
                 <p className={styles.empty} role='status'>
                   正在读取数据集列表…
@@ -351,6 +395,7 @@ export function HomePage() {
                       disabled={disabled}
                       onClick={() => mutation.mutate(dataset.runDir)}
                     >
+                      <DatasetThumbnail url={thumbnailUrl(dataset)} refreshedAt={list.dataUpdatedAt} />
                       <span className={styles.datasetHeading}>
                         <strong title={dataset.name}>{dataset.name}</strong>
                         <span className={styles.badge}>
@@ -374,6 +419,15 @@ export function HomePage() {
                             ? `导出目录：${dataset.outputDir}`
                             : '此数据集不在项目独立管理目录内，无法删除'}
                         </span>
+                        <button
+                          type='button'
+                          aria-label={`修改作品名 ${dataset.name}`}
+                          aria-haspopup='dialog'
+                          disabled={disabled}
+                          onClick={() => setEditing(dataset)}
+                        >
+                          修改作品名
+                        </button>
                         <button
                           type='button'
                           className='danger'
@@ -403,6 +457,7 @@ export function HomePage() {
           ) : null}
         </section>
       </div>
+      {editing && <CopyrightDialog dataset={editing} onClose={() => setEditing(undefined)} />}
     </main>
   );
 }

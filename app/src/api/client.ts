@@ -36,6 +36,8 @@ export const getSessionInfo = () => request<SessionInfo>('/api/session');
 export const getRunInfo = () => request<RunInfo>('/api/state');
 export const getJobInfo = () => request<JobInfo>('/api/job');
 export const getAllDatasetList = () => request<DatasetListInfo>('/api/datasets');
+export const updateDatasetCopyright = (runDir: string, copyright: string, token: string) =>
+  request<{ ok: boolean }>('/api/datasets/copyright', { runDir, copyright }, token);
 export const deleteDataset = (runDir: string, token: string) =>
   request<{ ok: boolean; currentDeleted: boolean }>('/api/datasets/delete', { runDir }, token);
 export const importDataset = (data: DatasetImportRequest, token: string) =>

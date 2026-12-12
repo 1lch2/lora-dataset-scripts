@@ -14,22 +14,51 @@ from .geometry import area, iou, validate_box
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def list_datasets(current=None):
+def _read_dataset(manifest):
+    # 主页管理只读取记录，避免把工作 TXT 的外部改动一并写入。
+    data = json.loads(manifest.read_text(encoding='utf-8'))
+    if data.get('version') != 1:
+        raise ValueError('不支持的运行记录版本')
+    return Run(manifest.parent, data)
+
+
+def _head_crops(run):
+    # 按源图和裁片标识固定顺序，保留候选以便首张丢失或损坏时回退。
+    images = []
+    for _, source in sorted(run.data['sources'].items()):
+        if not source.get('active', True) or not source.get('prepare_key'):
+            continue
+        for candidate in sorted(source.get('candidates', []), key=lambda item: item['id']):
+            kind = candidate['kind']
+            if candidate['status'] != 'accepted' or not candidate.get('box') or kind == 'full':
+                continue
+            if kind != 'head' and 'head' not in candidate.get('aliases', []):
+                continue
+            tag = candidate.get('tag')
+            if tag and tag.get('image') and tag.get('key') and run.current_tag(source, candidate):
+                images.append(tag['image'])
+    return images
+
+
+def list_datasets(current=None, *, thumbnails=None):
     directories = set((ROOT / 'runs').glob('*/manifest.json'))
     if current is not None:
         directories.add(Path(current) / 'manifest.json')
     datasets = []
     for manifest in sorted(directories):
         try:
-            data = json.loads(manifest.read_text(encoding='utf-8'))
-            if data.get('version') != 1:
-                continue
-            run = Run(manifest.parent, data)
+            run = _read_dataset(manifest)
         except (OSError, ValueError, KeyError):
             continue
+        thumbnail = None
+        if thumbnails is not None and (images := _head_crops(run)):
+            thumbnail = digest([str(run.directory), images])
+            thumbnails[thumbnail] = (run.directory, images)
         datasets.append({'runDir': str(run.directory), 'inputDir': run.config['input_dir'],
+                         'thumbnail': thumbnail,
                          'name': run.config['identity'] or Path(run.config['input_dir']).name,
                          'cropMode': run.config.get('crop_mode', 'auto'),
+                         'copyright': run.config['copyright'],
                          'outputDir': run.config['output_dir'],
                          'deletable': deletion_paths(run) is not None})
     return {'datasets': datasets, 'currentRunDir': str(current) if current else None}
@@ -90,6 +119,24 @@ def delete_dataset(requested, current=None):
     selected.rmdir()
 
 
+def validate_copyright(value):
+    if not isinstance(value, str) or not value.strip() or any(c in value for c in ',，\r\n'):
+        raise ValueError('请输入非空的作品名，不可包含逗号或换行')
+    return value.strip()
+
+
+def update_dataset_copyright(requested, value, current=None):
+    copyright_name = validate_copyright(value)
+    known = {item['runDir'] for item in list_datasets(current)['datasets']}
+    if not isinstance(requested, str) or requested not in known:
+        raise ValueError('数据集不存在，请刷新列表')
+    directory = Path(requested)
+    with run_lock(directory):
+        run = _read_dataset(directory / 'manifest.json')
+        run.config['copyright'] = copyright_name
+        run.save()
+
+
 def import_config(values, template):
     requested = values.get('directory')
     identity = values.get('identity', '')
@@ -97,6 +144,7 @@ def import_config(values, template):
         raise ValueError('请输入数据集目录')
     if not isinstance(identity, str):
         raise ValueError('角色名称无效')
+    copyright_name = validate_copyright(values.get('copyright', DEFAULTS['copyright']))
     mode = values.get('cropMode', 'auto')
     if mode not in ('prepared', 'manual', 'auto'):
         raise ValueError('请选择完整打标数据集或待处理数据集')
@@ -119,7 +167,8 @@ def import_config(values, template):
     name = re.sub(r'[^\w-]+', '-', folder.name).strip('-')[:40] or 'dataset'
     key = digest([str(folder), identity, mode])[:12]
     config = {**DEFAULTS, **template, 'input_dir': str(folder), 'identity': identity,
-              'crop_mode': mode, 'import_captions': mode == 'prepared', 'recursive': recursive,
+              'copyright': copyright_name, 'crop_mode': mode, 'import_captions': mode == 'prepared',
+              'recursive': recursive,
               'run_dir': str(ROOT / 'runs' / f'{name}-{key}'),
               'output_dir': str(ROOT / 'dataset-ready' / f'{name}-{key}')}
     validate_config(config)

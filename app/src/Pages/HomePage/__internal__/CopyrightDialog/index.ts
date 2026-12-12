@@ -1,0 +1,1 @@
+export { CopyrightDialog } from './CopyrightDialog';

@@ -1,0 +1,33 @@
+.dialog {
+  width: 480px;
+  height: fit-content;
+  margin: auto;
+  padding: var(--review-space-6);
+  border-radius: var(--review-panel-radius);
+  background: var(--color-review-surface);
+  color: var(--color-review-ink);
+  overflow-wrap: anywhere;
+}
+
+.dialog h2 {
+  font-size: var(--review-text-lg);
+  font-weight: 600;
+}
+
+.dialog p {
+  margin-top: var(--review-space-2);
+  color: var(--color-review-muted);
+}
+
+.dialog label {
+  display: grid;
+  gap: var(--review-space-2);
+  margin-top: var(--review-space-4);
+}
+
+.dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--review-space-2);
+  margin-top: var(--review-space-6);
+}

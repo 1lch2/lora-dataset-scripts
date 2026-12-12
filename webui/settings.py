@@ -12,7 +12,7 @@ SETTINGS_PATH = ROOT / '.local' / 'webui.json'
 TAGS_CSV = ROOT / 'data' / 'tags' / 'wd-eva02-large-tagger-v3' / 'selected_tags.csv'
 TAGGER_REPOSITORY = 'https://github.com/1lch2/stable-diffusion-webui-wd14-tagger'
 PROCESSING_KEYS = ('forge_dir', 'forge_url', 'upscaler_1', 'upscaler_2', 'blend',
-                   'tag_threshold', 'target_area', 'min_area', 'duplicate_iou', 'copyright', 'drop_tags')
+                   'tag_threshold', 'target_area', 'min_area', 'duplicate_iou', 'drop_tags')
 RUNTIME_KEYS = (*PROCESSING_KEYS, 'tags_csv', 'tagger_model')
 PROXY_DEFAULTS = {'llm_proxy_enabled': False, 'llm_proxy_url': 'http://127.0.0.1:7890'}
 EDITABLE = (*PROCESSING_KEYS, *PROXY_DEFAULTS)
@@ -45,6 +45,9 @@ def load_settings(path=SETTINGS_PATH):
     config = {**DEFAULTS, **PROXY_DEFAULTS, 'forge_dir': ''}
     if Path(path).is_file():
         values = json.loads(Path(path).read_text(encoding='utf-8'))
+        # 旧版系统设置曾保存作品名。现在只从数据集读取，下次保存系统设置时移除此字段。
+        if isinstance(values, dict):
+            values.pop('copyright', None)
         config = validate_settings(values, config, check_forge=False)
     config.update(tags_csv=str(TAGS_CSV), tagger_model=DEFAULTS['tagger_model'])
     return config
@@ -70,7 +73,7 @@ def validate_settings(values, current, check_forge=True):
     if not valid:
         raise ValueError('请填写本机 HTTP 代理地址和端口，例如 http://127.0.0.1:7890')
     config['llm_proxy_url'] = proxy.rstrip('/')
-    for key in ('forge_dir', 'forge_url', 'upscaler_1', 'upscaler_2', 'copyright'):
+    for key in ('forge_dir', 'forge_url', 'upscaler_1', 'upscaler_2'):
         if not isinstance(config[key], str):
             raise ValueError(f'{key} 必须是文本')
     for key in ('blend', 'tag_threshold', 'duplicate_iou', 'min_area', 'target_area'):

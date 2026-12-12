@@ -150,6 +150,8 @@ class Run:
         self.directory = Path(directory).resolve()
         self.data = data
         self.config = data["config"]
+        if not self.config.get("copyright"):
+            self.config["copyright"] = DEFAULTS["copyright"]
         validate_config(self.config)
         if Path(self.config["run_dir"]).resolve() != self.directory:
             raise ValueError("运行目录与记录不一致")

@@ -16,7 +16,6 @@ export interface SettingsValues {
   target_area: number;
   min_area: number;
   duplicate_iou: number;
-  copyright: string;
   drop_tags: string[];
 }
 

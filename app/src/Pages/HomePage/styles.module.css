@@ -74,28 +74,6 @@
   gap: var(--review-space-4);
 }
 
-.thumbnail {
-  position: relative;
-  display: grid;
-  place-items: center;
-  flex: none;
-  inline-size: 64px;
-  aspect-ratio: 1;
-  border-radius: var(--review-radius);
-  background: var(--color-review-tint);
-  color: var(--color-review-muted);
-  font-size: var(--review-text-xs);
-}
-
-.thumbnail img {
-  position: absolute;
-  inset: 0;
-  inline-size: 100%;
-  block-size: 100%;
-  border-radius: inherit;
-  object-fit: contain;
-}
-
 .currentDetails {
   flex: 1;
   min-width: 0;
@@ -178,10 +156,10 @@
 .dataset {
   width: 100%;
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 7fr) auto;
+  grid-template-columns: auto minmax(0, 2fr) minmax(0, 3fr) auto;
   align-items: center;
   gap: var(--review-space-3);
-  padding: var(--review-space-3) var(--review-space-2);
+  padding: var(--review-space-2);
   border: 1px solid transparent;
   border-radius: var(--review-radius);
   text-align: left;
@@ -266,7 +244,13 @@
   gap: var(--review-space-4);
 }
 
-.form > label {
+.names {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--review-space-4);
+}
+
+.names label {
   margin: 0;
 }
 

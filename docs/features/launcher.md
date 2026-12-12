@@ -18,7 +18,9 @@
 
 ## 网页配置
 
-2026-12-12 核对了顶部设置中的本机 HTTP 代理。下方 Settings 与 settings.py 通过 `/api/settings` 读取和保存 `llm_proxy_enabled`、`llm_proxy_url`。server.py 将代理和处理模板分开，只为[标签检查](tag-audit.md)的外部请求传入启用的代理地址。该设置不随数据集导入或运行参数保存。
+2026-12-12 核对了系统设置与数据集配置的边界。`load_settings` 在启动时读取可选的 `.local/webui.json`，`save_settings` 仅持久化 `EDITABLE` 字段。前端通过 `/api/settings` 读写。Forge、超分、裁框、默认清理列表及兼容旧打标流程的 `tag_threshold` 随运行参数传入。数据集的 `drop_tags_override` 优先于默认清理列表。旧文件的 `copyright` 在加载时忽略，下次保存系统设置时移除。[作品名](review-app.md)属于数据集，排除在 `RUNTIME_KEYS` 之外。
+
+下方 Settings 与 settings.py 通过 `/api/settings` 读取和保存 `llm_proxy_enabled`、`llm_proxy_url`。server.py 将代理和处理模板分开，只为[标签检查](tag-audit.md)的外部请求传入启用的代理地址。该设置不随数据集导入或运行参数保存。
 
 - [settings.py](../../webui/settings.py)：设置白名单、类型和数值验证、原子保存；检查 Forge 根目录与已启用的 `1lch2/stable-diffusion-webui-wd14-tagger` Git origin，固定 EVA02-Large v3 模型和项目内置 CSV。不会安装插件或移动模型。
 - [Settings](../../app/src/App/__internal__/Settings/Settings.tsx)：顶部设置弹窗，首次未配置时自动显示；提供 Forge 目录和可选的外部 LLM 本机代理，处理参数放在折叠区。使用 TanStack Query 获取和保存设置。

@@ -95,13 +95,12 @@ function SettingsForm({ info, token, busy, onClose }: SettingsFormProps) {
               ['forge_url', 'Forge API 地址'],
               ['upscaler_1', '主放大模型'],
               ['upscaler_2', '辅助放大模型'],
-              ['copyright', '作品标签'],
             ] as const
           ).map(([key, label]) => (
             <label key={key}>
               {label}
               <input
-                required={key !== 'copyright'}
+                required
                 value={values[key]}
                 onChange={(event) => handleValue(key, event.target.value)}
               />

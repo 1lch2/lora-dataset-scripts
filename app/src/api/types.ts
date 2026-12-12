@@ -63,6 +63,7 @@ export interface RunInfo {
   drop_tags_override?: string[];
   config: {
     input_dir: string;
+    copyright: string;
     run_dir: string;
     output_dir: string;
     min_area: number;
@@ -72,6 +73,8 @@ export interface RunInfo {
 }
 export type CropMode = 'auto' | 'prepared' | 'manual';
 export interface DatasetInfo {
+  thumbnail?: string | null;
+  copyright: string;
   outputDir: string;
   deletable: boolean;
   runDir: string;
@@ -86,6 +89,7 @@ export interface DatasetListInfo {
 export interface DatasetImportRequest {
   directory: string;
   identity: string;
+  copyright?: string;
   cropMode: 'prepared' | 'manual';
   recursive: boolean;
 }
