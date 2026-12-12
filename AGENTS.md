@@ -6,7 +6,7 @@
 
 - 前端：React 19、TypeScript、Vite 7、TanStack Query、Tailwind CSS 4 与 CSS Modules，源码位于 `app/src/`。
 - 后端：Python 3.10；`core/dataset_pipeline/` 仅放数据集处理流水线，`webui/` 管理启动、HTTP 服务与设置，`tools/` 放独立分析、降噪、批量图片工具与 LoRA 文件工具。
-- 模型调用：人物/头部检测与姿势估计由本地模型完成，放大和 WD14 打标通过 Forge API 完成；独立数据集分析无需 Forge。
+- 模型调用：人物/头部检测与姿势估计由本地模型完成，超分、WD 与 PixAI 打标通过 Forge API 完成。视觉标签检查默认使用本机服务，可选外部模型。独立数据集分析无需 Forge。
 - 运行方式：Windows 下使用 `start-webui.bat` 协调 Forge、Python API 与 Vite；脚本和开发命令从仓库根目录执行。
 - Python 包从仓库根目录导入；启动入口为 `python -m webui`，内部分析进程为 `python -m tools.analysis.worker`，不再设置 `PYTHONPATH=core`。流水线不反向依赖 WebUI 或独立工具。
 
@@ -21,7 +21,7 @@
 
 ## 前端设计
 
-- WebUI 仅面向桌面端，统一使用桌面布局，不设计、实现或验证移动端、平板端适配；不新增按窄屏宽度、触控设备或移动端 UA 切换布局或交互的样式与逻辑。桌面窗口尺寸变化通过弹性布局和容器内滚动处理，保留通用可访问性支持。本规定优先于设计 skill 中的移动端适配建议。
+- WebUI 只以 **1920 × 1080 像素的桌面浏览器视口**为布局设计和验收目标。无需适配或验证其他分辨率，包括其他 16:9 尺寸。沿用弹性布局和容器内滚动，保留通用可访问性支持，不新增窄屏、触控、移动端或平板端专用布局与交互。本规定优先于设计 skill 中的多尺寸适配和验证建议。
 - 新建页面、优化视觉或评审界面设计时，按适用条件使用项目级 [frontend-design skill](.agents/skills/frontend-design/SKILL.md)。来源：[1lch2/personal-productivity-skills](https://github.com/1lch2/personal-productivity-skills/tree/master/frontend-design)。
 - 设计建议须遵守本项目的 React + TypeScript 代码规范，沿用现有组件结构、CSS Modules 与主题 token；skill 中的单文件 HTML、内联样式和原生事件委托建议不替代现有 React 实现方式。局部调整保持任务范围，严格遵守既有设计系统的任务按该 skill 的不适用条件处理。
 
@@ -48,7 +48,9 @@ Python 预处理使用独立的 `.venv-preprocess` 环境，不与 Forge 环境�
 .\.venv-preprocess\Scripts\python.exe -m unittest discover -s tests
 ```
 
-纯文档修改检查相对链接与 `git diff --check` 即可。验证结论应区分文档检查、构建、现有测试和真实模型运行。
+涉及界面布局的开发完成后，仅在 1920 × 1080 视口检查受影响的页面和交互状态。确认内容无遮挡、控件可操作、无意外溢出或截断、预期滚动区域可用，即通过布局验收。无需切换其他分辨率重复检查或截图。功能、构建和数据保护验证仍按改动范围执行。
+
+纯文档修改检查相对链接与 `git diff --check` 即可，无需启动 WebUI。修改功能导航时另按 feature-map skill 校验索引。验证结论应区分文档检查、构建、现有测试和真实模型运行。
 
 测试仅围绕核心用户流程、关键算法结果和数据保护约束；优先检查实际文件与操作结果，不为固定常量、内部调用顺序、缓存命中、提示文案或显而易见的赋值增加测试。同一行为已有主流程覆盖时，不再重复铺设细节用例。
 

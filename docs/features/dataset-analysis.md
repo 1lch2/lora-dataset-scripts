@@ -2,13 +2,13 @@
 
 [返回功能导航](../feature-map.yaml)
 
-核对日期为 2026-12-06。覆盖前端表单、后台任务、报告展示及内部工作进程。指标和采样规则见[分析使用说明](../../ANALYSIS.md)。
+核对日期为 2026-12-12。覆盖前端表单、后台任务、报告展示及内部工作进程。指标和采样规则见[分析使用说明](../../ANALYSIS.md)。
 
 - [AnalysisPage](../../app/src/Pages/DatasetToolsPage/AnalysisPage/AnalysisPage.tsx) 从“数据集工具 → 数据集分析”打开，图片目录同行可勾选“包含子目录”。提供分析表单、报告操作和逐图筛选分页。普通 WebUI 地址加 `?analysis` 只切换初始页面，服务器会话能力仍由 `/api/session` 的 `analysisOnly` 决定。图表和结果展示在页面的 `__internal__/` 中拆为 Histogram、Metrics、Similarity。
-- [useAnalysis](../../app/src/Pages/DatasetToolsPage/AnalysisPage/useAnalysis.ts)：TanStack Query 轮询、任务 mutation、JSON/CSV 下载及本地对照报告。
-- [server.py](../../webui/server.py)：`/api/analysis/*` 路由与会话校验。
-- [job.py](../../tools/analysis/job.py)：启动、取消分析子进程；从仓库根目录执行 `python -m tools.analysis.worker`，不依赖 `PYTHONPATH=core`。
-- [analysis.py](../../tools/analysis/analysis.py) 计算像素与尺寸分布、文件指纹、近似图及可选姿势相似度。当姿势模型不可用时保留基础统计。worker 启用离线模式并阻断 Python socket 连接。
-- [worker.py](../../tools/analysis/worker.py)：仅供 `AnalysisJob` 启动的离线子进程，从标准输入读取后台生成的 JSON 任务；不提供用户 CLI 参数。报告与进度写到任务临时目录，由 WebUI 提供下载。
+- [useAnalysis](../../app/src/Pages/DatasetToolsPage/AnalysisPage/useAnalysis.ts) 用 TanStack Query 启动、取消和轮询任务，管理报告下载与本地 JSON 对照。
+- [server.py](../../webui/server.py) 的 `/api/analysis/*` 路由处理任务、状态与下载。`report` 返回完整报告，`csv` 通过 `csv_report` 按需生成逐图记录。
+- [job.py](../../tools/analysis/job.py) 的 `AnalysisJob` 选择模型缓存，管理临时目录、子进程和进度。新任务启动前清理上次报告。
+- [analysis.py](../../tools/analysis/analysis.py) 的 `analyze_directory` 对全部成功读取的图片计算尺寸、像素分布和文件指纹。`pair_limit` 只限制近似图和姿势的两两比较。姿势模型不可用时保留基础统计。
+- [worker.py](../../tools/analysis/worker.py) 由后台以 `python -m tools.analysis.worker` 启动，从标准输入读取 JSON 任务，使用离线模式并阻断 Python socket 连接，向任务目录写入报告和进度。
 
-已有验证：[test_analysis.py](../../tests/test_analysis.py)。使用说明：[ANALYSIS.md](../../ANALYSIS.md)。
+[test_analysis.py](../../tests/test_analysis.py) 覆盖合成图片统计、姿势失败隔离、离线进程和报告接口。真实姿势推理需另行验证。

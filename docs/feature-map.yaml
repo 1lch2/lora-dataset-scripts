@@ -1,5 +1,5 @@
 path_base: repository-root
-scope: 已核对 WebUI 启动与审核、数据集处理和训练集导出、检测与裁框、Forge 客户端、标签检查、独立数据集工具及 LoRA 文件工具的主要入口与调用链。
+scope: 覆盖 WebUI 启动与设置、数据集导入与同步、裁切、打标、标签编辑与视觉检查、训练集导出，以及独立分析、批量图片处理、降噪和 LoRA 文件工具的主要调用链。
 not_yet_mapped: []
 features:
   - id: scunet-denoise
@@ -19,11 +19,12 @@ features:
       - tools/denoise.py
       - webui/server.py
   - id: tag-audit
-    name: 错标检查、漏标补充、换装与头部配饰、外套专项、批次撤销
-    keywords: [标签检查, 左侧导航, 导航图标, 检查设置, 外部视觉模型, 按图片筛选, rating, 外部检查范围, externalFilter, preview_external_audit, LLM 代理, API 地址, 模型端点, 核心特征, 漏标, 补标, 补标确认, 换装, 标准服装描述, 原设外套, 部分脱下, 标志性配饰, 明显换款, 外部复核, specialtyRuns, start_specialty_audit, save_specialty_review, DeepSeek, 外部模型, API Key, 服装部位可见性, alternate costume, 双图比较, start_costume_audit, describe_costume, 数据集参考图, 参考图选择弹窗, 标签组合, 多选, 多特征检查, featureRuns, 可观察描述, 工作标签, 目标标签, 视觉模型, 默认模型, 模型配置快照, 输出 token, max_tokens, 采样参数, top_k, top_p, min_p, repeat_penalty, presence_penalty, 观察协议版本, 逐部位原始观察, qwen3.5, 人物数量, solo, full body, 构图范围, 禁用标签, virtual youtuber, 异常, 撤销, 并发, 并发滑杆, 并发请求数, 失败原因, 不确定样本, 单项重试, 重试失败项, retry_audit_samples, retry_audit_failed, 筛选全选, 空结果, 原始判断, 审核卡片, 固定批量审核栏, 清空检查结果, clear_audit_results, 卸载 Forge 生图模型, unload-checkpoint, 显存]
+    name: 标签检查、外部模型筛选与人工审核
+    keywords: [标签检查, 左侧导航, 导航图标, 检查设置, 错标检查, 漏标补充, 换装检查, 外套专项, 批次撤销, 外部视觉模型, SFW, externalConsent, prepare_external_batch, 按图片筛选, rating, 外部检查范围, externalFilter, preview_external_audit, LLM 代理, API 地址, 模型端点, 核心特征, 漏标, 补标, 补标确认, 换装, 标准服装描述, 原设外套, 部分脱下, 标志性配饰, 明显换款, 外部复核, specialtyRuns, start_specialty_audit, save_specialty_review, DeepSeek, 外部模型, API Key, 服装部位可见性, alternate costume, 双图比较, start_costume_audit, describe_costume, 数据集参考图, 参考图选择弹窗, 标签组合, 多选, 多特征检查, featureRuns, 可观察描述, 工作标签, 目标标签, 视觉模型, 默认模型, 模型配置快照, 输出 token, max_tokens, 采样参数, top_k, top_p, min_p, repeat_penalty, presence_penalty, 观察协议版本, 逐部位原始观察, qwen3.5, 人物数量, solo, full body, 构图范围, 禁用标签, virtual youtuber, 异常, 撤销, 并发, 并发滑杆, 并发请求数, 失败原因, 不确定样本, 单项重试, 重试失败项, retry_audit_samples, retry_audit_failed, 筛选全选, 空结果, 原始判断, 审核卡片, 固定批量审核栏, 清空检查结果, clear_audit_results, 卸载 Forge 生图模型, unload-checkpoint, 显存]
     doc: docs/features/tag-audit.md
     entrypoints:
       - app/src/Pages/TagAuditPage/TagAuditPage.tsx
+      - app/src/Pages/TagAuditPage/externalFilter.ts
       - app/src/Pages/TagAuditPage/__internal__/SpecialtyAudit/SpecialtyAudit.tsx
       - app/src/Pages/TagAuditPage/__internal__/AuditSettings/AuditSettings.tsx
       - core/dataset_pipeline/tag_audit.py
@@ -32,10 +33,11 @@ features:
       - webui/server.py
   - id: tagging
     name: 独立打标、WD 与 PixAI 阈值合并、标签色阶与内容分级
-    keywords: [打标, tagger, WD, PixAI, 混合, meta, highres, masterpiece, rating, 内容分级, NSFW, 置信度, 共同支持, 阈值, 色阶, 图例, 阈值调整, 写入范围, 当前筛选, 置信度条, 多列标签, 打标设置, 标签排序, 全部结果, 恢复TXT, 首次打标, 重新打标, 确认覆盖, 缩略图, 过滤标签]
+    keywords: [打标, start_tag, filter_tagging, restore_captions, tag.evidence, tagger, WD, PixAI, 混合, meta, highres, masterpiece, rating, 内容分级, NSFW, 置信度, 共同支持, 阈值, 色阶, 图例, 阈值调整, 写入范围, 当前筛选, 置信度条, 多列标签, 打标设置, 标签排序, 全部结果, 恢复TXT, 首次打标, 重新打标, 确认覆盖, 缩略图, 过滤标签]
     doc: docs/features/tagging.md
     entrypoints:
       - app/src/Pages/TaggingPage/TaggingPage.tsx
+      - app/src/Pages/TaggingPage/taggingUtils.ts
       - core/dataset_pipeline/tagging.py
       - core/dataset_pipeline/forge.py
   - id: dataset-tools
@@ -48,10 +50,11 @@ features:
       - tools/dataset.py
       - webui/server.py
   - id: dataset-utilities
-    name: 训练集导出、共享角色标签整理与旧工具迁移
-    keywords: [导出, 训练集, dataset-ready, export_pending, 导出确认, ExportDialog, 导出覆盖, 原文件名, resize, reverse, edit_caption, addTags, deduplicate, 缩放, 翻转, 角色标签, 去重, 重合]
+    name: 训练集导出、角色标签整理与输出文件保护
+    keywords: [导出, 训练集, dataset-ready, export_pending, 导出确认, ExportDialog, 导出覆盖, 原文件名, Run.export, exports, edit_caption, drop_tags, 角色标签, 触发词, 中断恢复]
     doc: docs/features/dataset-utilities.md
     entrypoints:
+      - app/src/App/__internal__/ExportDialog/ExportDialog.tsx
       - core/dataset_pipeline/core.py
       - core/dataset_pipeline/edit_caption.py
   - id: crop-processing
@@ -64,34 +67,39 @@ features:
       - core/dataset_pipeline/geometry.py
       - core/dataset_pipeline/forge.py
   - id: review-app
-    name: 启动主页、数据集导入与管理删除、React 审核前端
-    keywords: [React, Vite, app/src, 主页, 欢迎页, IDE, 已有数据集, 导入, 递归遍历, 子目录, 图片 + TXT, 原始素材, 完整打标, 待处理, 单行数据集栏, 固定操作栏, 返回选标, 图片列表, 序号, 裁框, 删除裁切, 标签, 标签编辑, 未保存, 草稿, 快捷键, useReviewKeys, 虚线, 保存并继续, 页签切换, 批量编辑, 批量删除, 批量替换, 搜索替换, 单步撤销, undo_tag_edit, 标签去重, 重复标签, 筛选, 全部复位, 筛选外, 仅看勾选, 追加选择, 操作范围, 缩略图大小, 筛选条件, 放大镜, 裁切缩略图, thumbnail, 审核状态, 保存为待审, 撤销选框, 重做选框, 滚轮缩放, 空格平移, 预览, PreviewDialog, 导出, 数据集目录, 接入, 已裁切, 同步, 预处理, 放大, 倍率, 批量超分, 单图识别, 主体, 裁切主体, 替换完整图, 恢复原始图, 原文件名, 扩展名, Toast, 通知, 浮动提示]
+    name: 主页与数据集管理、裁切审核、标签编辑和快捷键
+    keywords: [React, Vite, app/src, 主页, 已有数据集, 导入, 删除数据集, sync_sources, import_sources, delete_dataset, 递归遍历, 子目录, 图片 + TXT, 原始素材, 完整打标, 待处理, 单行数据集栏, 固定操作栏, 返回选标, 图片列表, 序号, 裁框, 删除裁切, 标签, 标签编辑, 未保存, 草稿, 快捷键, useReviewKeys, 虚线, 保存并继续, 页签切换, 批量编辑, 批量删除, 批量替换, 搜索替换, 恢复原始打标, restore_raw, 单步撤销, undo_tag_edit, 标签去重, 重复标签, 筛选, 全部复位, 筛选外, 仅看勾选, 追加选择, 操作范围, 缩略图大小, 筛选条件, 放大镜, 裁切缩略图, thumbnail, 审核状态, 保存为待审, 撤销选框, 重做选框, 滚轮缩放, 空格平移, 预览, PreviewDialog, 导出, 数据集目录, 接入, 已裁切, 同步, 预处理, 放大, 倍率, 批量超分, 单图识别, 主体, 裁切主体, 替换完整图, 恢复原始图, 原文件名, 扩展名, Toast, 通知, 浮动提示]
     doc: docs/features/review-app.md
     entrypoints:
       - app/src/App/App.tsx
       - app/src/Pages/HomePage/HomePage.tsx
       - app/src/Pages/CropPage/CropPage.tsx
+      - app/src/Pages/TagEditorPage/TagEditorPage.tsx
+      - app/src/review/useTags.ts
       - app/src/review/useReview.ts
       - app/src/review/useReviewKeys.ts
-      - app/src/components/Toast/Toast.tsx
+      - core/dataset_pipeline/datasets.py
       - webui/server.py
   - id: dataset-analysis
     name: 本地数据集分析
-    keywords: [分析, 包含子目录, 亮度, 姿势, 重复, 报告, CSV, 对照]
+    keywords: [分析, analysisOnly, AnalysisJob, analyze_directory, csv_report, pair_limit, worker, 包含子目录, 亮度, DWPose, HF_HOME, 姿势, 重复, 采样, 标签统计, 报告, JSON, CSV, 对照]
     doc: docs/features/dataset-analysis.md
     entrypoints:
       - app/src/Pages/DatasetToolsPage/AnalysisPage/AnalysisPage.tsx
+      - app/src/Pages/DatasetToolsPage/AnalysisPage/useAnalysis.ts
       - tools/analysis/job.py
+      - tools/analysis/worker.py
+      - tools/analysis/analysis.py
   - id: lora-files
     name: LoRA 文件重命名与效果对比提示词
-    keywords: [LoRA, output, safetensors, rename, generate_lora_tag, 重命名, 提示词]
+    keywords: [LoRA, output, safetensors, rename, generate_lora_tags, plan_renames, 重命名, 提示词]
     doc: docs/features/lora-files.md
     entrypoints:
       - app/src/Pages/LoraToolsPage/LoraToolsPage.tsx
       - tools/lora/rename.py
       - tools/lora/prompts.py
   - id: launcher
-    name: 项目依赖安装、BAT、Forge 与前后端启动
+    name: 依赖安装、WebUI 启动、Forge 与系统设置
     keywords: [install-deps.bat, 安装, 依赖, uv, venv, Python, Node.js, start-webui.bat, python -m webui, 目录结构, 后端分层, npm run dev, Forge, 启动, 等待, 端口, 独立终端, 系统设置, 本机代理, LLM 代理, llm_proxy_url, CSV, tagger, 1lch2]
     doc: docs/features/launcher.md
     entrypoints:
@@ -99,5 +107,6 @@ features:
       - start-webui.bat
       - webui/__main__.py
       - webui/launcher.py
+      - app/src/App/__internal__/Settings/Settings.tsx
       - webui/settings.py
       - webui/frontend.py
