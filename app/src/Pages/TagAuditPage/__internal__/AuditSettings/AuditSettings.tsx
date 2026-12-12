@@ -1,15 +1,18 @@
 import { useId, useMemo, useRef, useState, type PropsWithChildren } from 'react';
 import { DisclosureSummary } from '../../../../components/DisclosureSummary';
 import formStyles from '../../../../components/FormControls/styles.module.css';
+import { splitTags } from '../../../../review/utils';
 import { RangeInput } from '../../../../components/RangeInput';
 import { Select } from '../../../../components/Select';
 import { Switch } from '../../../../components/Switch';
 import type {
+  RatingTag,
   TagAuditCostumeDescriptionModelOptions,
   TagAuditCostumeEndpointType,
   TagAuditModelOptions,
 } from '../../../../api/types';
 import { costumeDescriptionEndpoint, getCostumeDescriptionApiKey } from '../../costumeDescriptionKey';
+import { matchesExternalFilter } from '../../externalFilter';
 import auditStyles from '../../styles.module.css';
 import type { AuditSettingsProps } from './types';
 import styles from './styles.module.css';
@@ -96,6 +99,8 @@ function AdvancedOptions({ children }: PropsWithChildren) {
 export function AuditSettings({
   options,
   costumeDescriptionModel,
+  externalFilter,
+  samples,
   forbidden,
   disabled,
   unloadingForge,
@@ -113,6 +118,22 @@ export function AuditSettings({
   const externalModelNotice = useRef<HTMLDialogElement>(null);
   const savedEndpointType = costumeDescriptionModel?.endpointType ?? 'openai';
   const [useCustomModel, setUseCustomModel] = useState(!!costumeDescriptionModel);
+  const [filterEnabled, setFilterEnabled] = useState(!!externalFilter);
+  const [ratings, setRatings] = useState<RatingTag[]>(externalFilter?.ratings ?? ['rating:g']);
+  const [include, setInclude] = useState(externalFilter?.include.join(', ') ?? '');
+  const [exclude, setExclude] = useState(externalFilter?.exclude.join(', ') ?? '');
+  const rules = useMemo(
+    () => ({
+      ratings,
+      include: splitTags(include.replaceAll('，', ',').toLowerCase()),
+      exclude: splitTags(exclude.replaceAll('，', ',').toLowerCase()),
+    }),
+    [ratings, include, exclude],
+  );
+  const matchCount = useMemo(() => {
+    if (!filterEnabled || !useCustomModel) return 0;
+    return samples.filter(([, { tag }]) => matchesExternalFilter(tag, rules)).length;
+  }, [samples, rules, filterEnabled, useCustomModel]);
   const [endpointType, setEndpointType] = useState(savedEndpointType);
   const [descriptionDrafts, setDescriptionDrafts] = useState<
     Partial<Record<TagAuditCostumeEndpointType, TagAuditCostumeDescriptionModelOptions>>
@@ -155,149 +176,233 @@ export function AuditSettings({
 
   return (
     <div className={`${styles.settings} ${formStyles.controls}`}>
-      <h2>检查设置</h2>
-      <p>通用设置随检查保存到当前数据集。</p>
-      <fieldset
-        className={`${formStyles.fieldCard} ${styles.card}`}
-        aria-labelledby={`${sectionId}-visual`}
-        disabled={disabled}
-      >
-        <h3 id={`${sectionId}-visual`}>本地视觉模型</h3>
-        <ModelConnectionFields options={options} onChange={handleModelChange} />
-        <div className={styles.concurrencyField}>
-          <label htmlFor={concurrencyId}>并发请求数</label>
-          <div className={styles.concurrencyRow}>
-            <RangeInput
-              id={concurrencyId}
-              min={MIN_CONCURRENCY}
-              max={MAX_CONCURRENCY}
-              step={1}
-              value={concurrency}
-              onChange={(event) =>
-                onOptionsChange({ ...options, concurrency: event.currentTarget.valueAsNumber })
-              }
-            />
-            <output className={formStyles.valueBadge} htmlFor={concurrencyId}>
-              {concurrency}
-            </output>
-          </div>
-        </div>
-        <AdvancedOptions>
-          <GenerationFields options={options} onChange={handleModelChange} useProjectDefaults />
-          <p>输出上限包含思考和最终答复，留空使用 8192。采样参数留空时使用模型服务的默认值。</p>
-        </AdvancedOptions>
-      </fieldset>
-      <fieldset
-        className={`${formStyles.fieldCard} ${styles.card}`}
-        aria-labelledby={`${sectionId}-description`}
-        disabled={disabled}
-      >
-        <div className={styles.cardHeading}>
-          <h3 id={`${sectionId}-description`}>服装描述与专项外部模型</h3>
-          <Switch checked={useCustomModel} onChange={handleCustomModelChange}>
-            启用外部模型选项
-          </Switch>
-        </div>
-        {useCustomModel ? (
-          <>
-            <label>
-              API 端点类型
-              <Select
-                value={endpointType}
-                onChange={setEndpointType}
-                disabled={disabled}
-                options={[
-                  { value: 'openai', label: 'OpenAI Chat Completions 兼容' },
-                  { value: 'deepseek', label: 'DeepSeek' },
-                ]}
-              />
-            </label>
-            <ModelConnectionFields
-              options={descriptionOptions}
-              onChange={handleDescriptionChange}
-              fixedEndpoint={deepSeekEndpoint}
-            />
-            <label>
-              API Key（可选）
-              <input
-                type='password'
-                autoComplete='off'
-                spellCheck={false}
-                aria-describedby={apiKeyHintId}
-                value={editedApiKey ?? storedApiKey}
-                onChange={(event) =>
-                  setApiKeyEdit({ endpoint: descriptionEndpoint, value: event.currentTarget.value })
-                }
-              />
-            </label>
-            <p id={apiKeyHintId}>密钥按接口地址保存在当前浏览器。清空后保存可删除。</p>
-            <AdvancedOptions>
-              <GenerationFields options={descriptionOptions} onChange={handleDescriptionChange} />
-              <label>
-                推理强度
-                <Select
-                  value={descriptionOptions.reasoning_effort ?? ''}
-                  disabled={disabled}
-                  onChange={(value) => handleDescriptionChange({ reasoning_effort: value || undefined })}
-                  options={[
-                    { value: '', label: '模型默认' },
-                    ...REASONING_EFFORTS.map((effort) => ({ value: effort, label: effort })),
-                  ]}
+      <div className={styles.cardHeading}>
+        <h2>检查设置</h2>
+        <p>本地设置随检查保存。外部模型和筛选条件需单独保存到当前数据集。</p>
+      </div>
+      <div className={styles.columns}>
+        <div className={styles.column}>
+          <fieldset
+            className={`${formStyles.fieldCard} ${styles.card}`}
+            aria-labelledby={`${sectionId}-visual`}
+            disabled={disabled}
+          >
+            <h3 id={`${sectionId}-visual`}>本地视觉模型</h3>
+            <ModelConnectionFields options={options} onChange={handleModelChange} />
+            <div className={styles.concurrencyField}>
+              <label htmlFor={concurrencyId}>并发请求数（本地和外部合计）</label>
+              <div className={styles.concurrencyRow}>
+                <RangeInput
+                  id={concurrencyId}
+                  min={MIN_CONCURRENCY}
+                  max={MAX_CONCURRENCY}
+                  step={1}
+                  value={concurrency}
+                  onChange={(event) =>
+                    onOptionsChange({ ...options, concurrency: event.currentTarget.valueAsNumber })
+                  }
                 />
-              </label>
-              <p>只向模型接口发送已填写的高级选项。</p>
+                <output className={formStyles.valueBadge} htmlFor={concurrencyId}>
+                  {concurrency}
+                </output>
+              </div>
+            </div>
+            <AdvancedOptions>
+              <GenerationFields options={options} onChange={handleModelChange} useProjectDefaults />
+              <p>输出上限包含思考和最终答复，留空使用 8192。采样参数留空时使用模型服务的默认值。</p>
             </AdvancedOptions>
-          </>
-        ) : null}
-        <p>描述和专项默认使用本地模型。保存后可主动选择外部模型，并逐次确认发送的图片。</p>
-        <button
-          type='button'
-          className='self-start'
-          onClick={() =>
-            onSaveCostumeDescriptionModel(
-              useCustomModel ? { ...descriptionOptions, endpointType } : null,
-              editedApiKey,
-            )
-          }
-        >
-          保存外部模型设置
-        </button>
-      </fieldset>
-      <fieldset
-        className={`${formStyles.fieldCard} ${styles.card}`}
-        aria-labelledby={`${sectionId}-forge`}
-        disabled={disabled}
-      >
-        <h3 id={`${sectionId}-forge`}>Forge 模型</h3>
-        <p id={unloadHintId}>建议在 WebUI Forge 空闲时卸载生图模型，为 LLM 检查腾出显存和内存空间。</p>
-        <button type='button' className='self-start' aria-describedby={unloadHintId} onClick={onUnloadForge}>
-          {unloadingForge ? '正在卸载 Forge 生图模型…' : '卸载 Forge 生图模型'}
-        </button>
-      </fieldset>
-      <fieldset
-        className={`${formStyles.fieldCard} ${styles.card}`}
-        aria-labelledby={`${sectionId}-rules`}
-        disabled={disabled}
-      >
-        <h3 id={`${sectionId}-rules`}>检查规则</h3>
-        <label className={styles.check}>
-          <input
-            type='checkbox'
-            checked={visual}
-            onChange={(event) => onOptionsChange({ ...options, visual: event.target.checked })}
-          />
-          在错标检查中使用视觉模型检查构图范围和人物数量
-        </label>
-        <label>
-          当前数据集禁用标签
-          <textarea
-            rows={3}
-            value={forbidden}
-            placeholder='例如 virtual youtuber，逗号或换行分隔'
-            onChange={(event) => onForbiddenChange(event.target.value)}
-          />
-        </label>
-      </fieldset>
+          </fieldset>
+          <fieldset
+            className={`${formStyles.fieldCard} ${styles.card}`}
+            aria-labelledby={`${sectionId}-rules`}
+            disabled={disabled}
+          >
+            <h3 id={`${sectionId}-rules`}>检查规则</h3>
+            <label className={styles.check}>
+              <input
+                type='checkbox'
+                checked={visual}
+                onChange={(event) => onOptionsChange({ ...options, visual: event.target.checked })}
+              />
+              在错标检查中使用视觉模型检查构图范围和人物数量
+            </label>
+            <label>
+              当前数据集禁用标签
+              <textarea
+                rows={3}
+                value={forbidden}
+                placeholder='例如 virtual youtuber，逗号或换行分隔'
+                onChange={(event) => onForbiddenChange(event.target.value)}
+              />
+            </label>
+          </fieldset>
+          <fieldset
+            className={`${formStyles.fieldCard} ${styles.card}`}
+            aria-labelledby={`${sectionId}-forge`}
+            disabled={disabled}
+          >
+            <h3 id={`${sectionId}-forge`}>Forge 模型</h3>
+            <p id={unloadHintId}>建议在 WebUI Forge 空闲时卸载生图模型，为 LLM 检查腾出显存和内存空间。</p>
+            <button
+              type='button'
+              className='self-start'
+              aria-describedby={unloadHintId}
+              onClick={onUnloadForge}
+            >
+              {unloadingForge ? '正在卸载 Forge 生图模型…' : '卸载 Forge 生图模型'}
+            </button>
+          </fieldset>
+        </div>
+        <div className={styles.column}>
+          <fieldset
+            className={`${formStyles.fieldCard} ${styles.card}`}
+            aria-labelledby={`${sectionId}-description`}
+            disabled={disabled}
+          >
+            <div className={styles.cardHeading}>
+              <h3 id={`${sectionId}-description`}>外部视觉模型</h3>
+              <Switch checked={useCustomModel} onChange={handleCustomModelChange}>
+                启用外部模型
+              </Switch>
+            </div>
+            {useCustomModel ? (
+              <>
+                <label>
+                  API 端点类型
+                  <Select
+                    value={endpointType}
+                    onChange={setEndpointType}
+                    disabled={disabled}
+                    options={[
+                      { value: 'openai', label: 'OpenAI Chat Completions 兼容' },
+                      { value: 'deepseek', label: 'DeepSeek' },
+                    ]}
+                  />
+                </label>
+                <ModelConnectionFields
+                  options={descriptionOptions}
+                  onChange={handleDescriptionChange}
+                  fixedEndpoint={deepSeekEndpoint}
+                />
+                <label>
+                  <span>
+                    API Key（可选）
+                    <span className='text-review-muted' id={apiKeyHintId}>
+                      按地址保存在本机浏览器，清空后保存可删除。
+                    </span>
+                  </span>
+                  <input
+                    type='password'
+                    autoComplete='off'
+                    spellCheck={false}
+                    aria-describedby={apiKeyHintId}
+                    value={editedApiKey ?? storedApiKey}
+                    onChange={(event) =>
+                      setApiKeyEdit({ endpoint: descriptionEndpoint, value: event.currentTarget.value })
+                    }
+                  />
+                </label>
+                <AdvancedOptions>
+                  <GenerationFields options={descriptionOptions} onChange={handleDescriptionChange} />
+                  <label>
+                    推理强度
+                    <Select
+                      value={descriptionOptions.reasoning_effort ?? ''}
+                      disabled={disabled}
+                      onChange={(value) => handleDescriptionChange({ reasoning_effort: value || undefined })}
+                      options={[
+                        { value: '', label: '模型默认' },
+                        ...REASONING_EFFORTS.map((effort) => ({ value: effort, label: effort })),
+                      ]}
+                    />
+                  </label>
+                  <p>只向模型接口发送已填写的高级选项。</p>
+                </AdvancedOptions>
+              </>
+            ) : null}
+            {useCustomModel ? (
+              <div className={styles.filters}>
+                <div className={styles.cardHeading}>
+                  <h3>外部检查范围</h3>
+                  <Switch checked={filterEnabled} onChange={setFilterEnabled}>
+                    按图片筛选
+                  </Switch>
+                </div>
+                {filterEnabled ? (
+                  <>
+                    <div className={styles.ratings} role='group' aria-label='允许的 rating'>
+                      {(['rating:g', 'rating:s', 'rating:q', 'rating:e'] as const).map((level) => (
+                        <label key={level} className={styles.check}>
+                          <input
+                            type='checkbox'
+                            checked={ratings.includes(level)}
+                            onChange={(event) =>
+                              setRatings(
+                                event.target.checked
+                                  ? [...ratings, level]
+                                  : ratings.filter((item) => item !== level),
+                              )
+                            }
+                          />
+                          {level}
+                        </label>
+                      ))}
+                    </div>
+                    {!ratings.length && <p role='alert'>请至少选择一种 rating。</p>}
+                    <div className='grid grid-cols-2 gap-3'>
+                      <label>
+                        包含任一标签
+                        <textarea
+                          rows={2}
+                          placeholder='留空不限'
+                          value={include}
+                          onChange={(event) => setInclude(event.target.value)}
+                        />
+                      </label>
+                      <label>
+                        排除任一标签
+                        <textarea
+                          rows={2}
+                          placeholder='例如 swimsuit'
+                          value={exclude}
+                          onChange={(event) => setExclude(event.target.value)}
+                        />
+                      </label>
+                    </div>
+                    <p>逗号或换行分隔，完整匹配，排除优先。缺少分级或分级冲突时仅用本地模型。</p>
+                    <p>批量检查前需确认发送范围。参考图和单张复核也受筛选限制。</p>
+                  </>
+                ) : (
+                  <p>仅可手动发送服装参考图或单张外套复核。开启筛选后，可批量使用外部模型。</p>
+                )}
+              </div>
+            ) : (
+              <p>当前检查默认使用本地模型。启用并保存后，可按分级和标签筛选图片，发送前需确认均为 SFW。</p>
+            )}
+            <div className={styles.cardHeading}>
+              {useCustomModel && filterEnabled && (
+                <strong role='status'>
+                  当前匹配 {matchCount} / {samples.length} 张
+                </strong>
+              )}
+              <button
+                type='button'
+                className='ml-auto'
+                disabled={useCustomModel && filterEnabled && !ratings.length}
+                onClick={() =>
+                  onSaveCostumeDescriptionModel(
+                    useCustomModel ? { ...descriptionOptions, endpointType } : null,
+                    useCustomModel && filterEnabled ? rules : undefined,
+                    editedApiKey,
+                  )
+                }
+              >
+                保存外部模型设置
+              </button>
+            </div>
+          </fieldset>
+        </div>
+      </div>
       <dialog
         ref={externalModelNotice}
         className={auditStyles.confirmation}
@@ -310,8 +415,8 @@ export function AuditSettings({
         </div>
         <div className={auditStyles.confirmationBody}>
           <p id={noticeTextId}>
-            生成描述可发送一张参考图。专项检查可发送参考图及选中的目标图。每次发送前请确认所有图片均为 SFW，
-            并符合服务商的内容政策，以免账号受限或封禁。
+            外部服务会收到选中的训练图和检查所需文字，双图检查还会发送参考图。分级和标签可能有误，每次发送前请确认所有图片均为
+            SFW， 并符合服务商的内容政策，以免账号受限或封禁。
           </p>
         </div>
         <form method='dialog' className={auditStyles.dialogActions}>

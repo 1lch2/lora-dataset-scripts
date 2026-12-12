@@ -13,6 +13,7 @@ import formStyles from '../../../../components/FormControls/styles.module.css';
 import { Select } from '../../../../components/Select';
 import { useReviewContext } from '../../../../review/context';
 import { imageKey, imageUrl } from '../../../../review/utils';
+import { matchesExternalFilter } from '../../externalFilter';
 import { confirmedExternalRequest } from '../../costumeDescriptionKey';
 import styles from '../../styles.module.css';
 import { AuditUploadDialog } from '../AuditUploadDialog';
@@ -59,7 +60,7 @@ function SpecialtyObservation({ label, result }: SpecialtyObservationProps) {
   );
 }
 
-export function SpecialtyAudit({ options, disabled, onOpenCostumeReference }: SpecialtyAuditProps) {
+export function SpecialtyAudit({ options, disabled, onBatch, onOpenCostumeReference }: SpecialtyAuditProps) {
   const v = useReviewContext();
   const client = useQueryClient();
   const audit = v.state?.tag_audit;
@@ -84,6 +85,11 @@ export function SpecialtyAudit({ options, disabled, onOpenCostumeReference }: Sp
   const referenceId = referenceKey(costume);
   const eligible = v.tags.allImages.filter(([, candidate]) => candidate.tag_current);
   const referenceImage = eligible.find(([source, candidate]) => imageKey(source, candidate) === referenceId);
+  const referenceBlocked = !!(
+    referenceImage &&
+    audit?.externalFilter &&
+    !matchesExternalFilter(referenceImage[1].tag, audit.externalFilter)
+  );
   const costumeId = costume && `${costume.source}/${costume.candidate}/${costume.description}`;
   const draft =
     outerwearEdit?.runId === scope?.id && outerwearEdit?.costumeId === costumeId
@@ -211,6 +217,9 @@ export function SpecialtyAudit({ options, disabled, onOpenCostumeReference }: Sp
           const key = imageKey(source, candidate);
           const sample = samples.get(key);
           const url = imageUrl(source, 'tag', updatedAt, candidate);
+          const externalBlocked =
+            referenceBlocked ||
+            !!(audit?.externalFilter && !matchesExternalFilter(candidate.tag, audit.externalFilter));
           const selection = { source: source.id, candidate: candidate.id };
           return (
             <article key={key} className={styles.finding}>
@@ -276,7 +285,8 @@ export function SpecialtyAudit({ options, disabled, onOpenCostumeReference }: Sp
                     {model && referenceImage ? (
                       <button
                         type='button'
-                        disabled={busy || !ready}
+                        disabled={busy || !ready || externalBlocked}
+                        title={externalBlocked ? '参考图或目标图不符合外部检查条件' : undefined}
                         onClick={() =>
                           setUpload({ scopeId: scope.id, target, reference: referenceImage, model })
                         }
@@ -378,6 +388,15 @@ export function SpecialtyAudit({ options, disabled, onOpenCostumeReference }: Sp
               >
                 全部本地检查
               </button>
+              {model && audit?.externalFilter && (
+                <button
+                  type='button'
+                  disabled={busy || !ready || !targets.length || draft.trim() !== scope.description}
+                  onClick={() => onBatch(scope.id)}
+                >
+                  按筛选条件检查
+                </button>
+              )}
               {model ? <p>外部模型 · {model.model}。在结果列表选择一张训练图，逐次确认发送范围。</p> : null}
             </>
           ) : null}

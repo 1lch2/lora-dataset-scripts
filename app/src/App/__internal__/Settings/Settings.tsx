@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Switch } from '../../../components/Switch';
 import { DisclosureSummary } from '../../../components/DisclosureSummary';
 import formStyles from '../../../components/FormControls/styles.module.css';
 import { request } from '../../../api/client';
@@ -68,6 +69,24 @@ function SettingsForm({ info, token, busy, onClose }: SettingsFormProps) {
           ，保存时检查已安装的插件来源。
         </p>
         <p>打标模型和置信度范围在“打标”页选择。标签整理 CSV 已内置，无需填写路径。</p>
+        <div className={styles.proxy}>
+          <Switch
+            checked={values.llm_proxy_enabled}
+            onChange={(checked) => handleValue('llm_proxy_enabled', checked)}
+          >
+            外部 LLM 请求使用本机代理
+          </Switch>
+          <label>
+            HTTP 代理地址
+            <input
+              required
+              disabled={!values.llm_proxy_enabled}
+              value={values.llm_proxy_url}
+              onChange={(event) => handleValue('llm_proxy_url', event.target.value)}
+            />
+          </label>
+          <p>仅用于外部模型。本地视觉模型和 Forge 直连。</p>
+        </div>
         <details>
           <DisclosureSummary>处理参数</DisclosureSummary>
           <p>保存后用于当前及之后打开的数据集；不会自动重新处理图片。</p>

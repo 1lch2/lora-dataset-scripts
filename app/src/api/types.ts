@@ -256,7 +256,22 @@ export interface TagAuditSpecialtyRun {
   referenceError?: string;
   samples: TagAuditSpecialtySample[];
 }
+export interface TagAuditExternalFilter {
+  ratings: RatingTag[];
+  include: string[];
+  exclude: string[];
+}
+
+export interface TagAuditExternalPreview {
+  images: (TagAuditReference & { name: string; reference?: boolean })[];
+  requestCount: number;
+  localCount: number;
+  referenceBlocked: boolean;
+  scope: string;
+}
+
 export interface TagAuditInfo {
+  externalFilter?: TagAuditExternalFilter;
   options?: TagAuditOptions;
   costumeDescriptionModel?: TagAuditCostumeDescriptionModelOptions | null;
   costumeReference?: TagAuditCostumeReference;

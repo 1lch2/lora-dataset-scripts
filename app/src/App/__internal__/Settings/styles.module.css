@@ -42,12 +42,12 @@
 .dialog details {
   border-top: 1px solid var(--color-review-line);
 }
-.dialog label {
+.dialog label:not(:has([role='switch'])) {
   display: grid;
   gap: 6px;
   margin: 12px 0;
 }
-.dialog input,
+.dialog input:not([type='checkbox']),
 .dialog textarea {
   width: 100%;
 }
@@ -63,4 +63,9 @@
 }
 .dialog a {
   text-decoration: underline;
+}
+
+.proxy {
+  border-top: 1px solid var(--color-review-line);
+  padding-top: var(--review-space-4);
 }

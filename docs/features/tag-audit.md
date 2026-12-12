@@ -2,23 +2,29 @@
 
 [返回功能导航](../feature-map.yaml)
 
-核对日期为 2026-12-09。覆盖顶栏入口、左侧导航、检查设置、带头部配饰的换装对照、外套专项、基准服装参考图、人工应用、忽略和批次撤销。打标或导入 TXT 后都可使用。
+核对日期为 2026-12-12。覆盖顶栏入口、左侧导航、检查设置、带头部配饰的换装对照、外套专项、基准服装参考图、人工应用、忽略和批次撤销。打标或导入 TXT 后都可使用。
 
 ## 入口和实现
 
 - [Header](../../app/src/App/__internal__/Header/Header.tsx)：顶栏“标签检查”入口，与“标签编辑”并列，打开数据集后可用。
 - [TagAuditPage](../../app/src/Pages/TagAuditPage/TagAuditPage.tsx) 通过与数据集工具共用的 [SideTabLayout](../../app/src/components/SideTabLayout/SideTabLayout.tsx)，提供错标检查、漏标补充、换装检查、外套专项和检查设置。侧栏图标与顶栏共用 [NavigationIcon](../../app/src/components/NavigationIcon/NavigationIcon.tsx)。漏标和换装共用参考图选择弹窗，补标及删除建议共用应用历史与撤销。
-- [AuditSettings](../../app/src/Pages/TagAuditPage/__internal__/AuditSettings/AuditSettings.tsx) 管理本地视觉模型、并发数、禁用标签和错标视觉开关，以及独立的“服装描述与专项外部模型”设置。
-- [SpecialtyAudit](../../app/src/Pages/TagAuditPage/__internal__/SpecialtyAudit/SpecialtyAudit.tsx) 管理专项对象、状态筛选、图片预览、单图外部复核和人工结论。[AuditUploadDialog](../../app/src/Pages/TagAuditPage/__internal__/AuditUploadDialog/AuditUploadDialog.tsx) 共用于参考描述和专项请求，显示模型及完整发送范围。
+- [AuditSettings](../../app/src/Pages/TagAuditPage/__internal__/AuditSettings/AuditSettings.tsx) 管理本地视觉模型、并发数、禁用标签和错标视觉开关，右栏管理外部视觉模型与按图片筛选的规则。[externalFilter.ts](../../app/src/Pages/TagAuditPage/externalFilter.ts) 估算匹配数量和单图可用性。
+- [SpecialtyAudit](../../app/src/Pages/TagAuditPage/__internal__/SpecialtyAudit/SpecialtyAudit.tsx) 管理专项对象、状态筛选、图片预览、单图外部复核和人工结论。[AuditUploadDialog](../../app/src/Pages/TagAuditPage/__internal__/AuditUploadDialog/AuditUploadDialog.tsx) 共用于批量预览、参考描述和专项请求，显示模型及完整发送范围。
 - [tag_audit.py](../../core/dataset_pipeline/tag_audit.py) 复用本地服务请求与图像预处理。`audit_run` 并发观察，后台任务线程逐样本合并和保存。漏标按特征 ID 保存最近一轮，错标和换装各自保存最近一轮，共用建议与批次处理。
 - [feature_audit.py](../../core/dataset_pipeline/feature_audit.py) 管理特征定义、参考图版本、禁用标签冲突及特征观察协议。
 - [costume_audit.py](../../core/dataset_pipeline/costume_audit.py) 管理基准服装版本、包括头部配饰的双图比较协议，以及原设外套的专项提示词和状态校验。
 - [AuditSampleActions](../../app/src/Pages/TagAuditPage/__internal__/AuditSampleActions/AuditSampleActions.tsx) 提供错标检查中失败和不确定条目的单张标签编辑与重试。手工保存走现有单图标签写入协议。
 - [server.py](../../webui/server.py) 通过 `start_audit` 启动错标或顺序运行所选特征，通过 `start_costume_audit` 启动换装检查。`retry_audit_samples` 支持错标的失败及不确定样本，以及指定漏标或换装轮次的失败样本。兼容旧 `retry_audit_failed` 请求。`apply_audit`、`ignore_audit`、`undo_audit` 和特征编辑与后台任务互斥。`/api/tag-audit/feature` 保存定义及所选样本，`/image` 提供训练图预览，`/api/state` 检查参考图及结果是否有效。
 
+## 外部检查范围
+
+`save_costume_description_model` 同时保存当前数据集的 `tag_audit.costumeDescriptionModel` 和可选的 `externalFilter`。未启用筛选时保留手动外部描述与单张复核，批量检查默认本地。启用后，`matches_external_filter` 根据有效工作标签中的唯一分级、包含任一普通标签和排除任一普通标签判断，排除优先。分级缺失或冲突时仅本地检查。双图请求的参考图也必须符合条件。
+
+TagAuditPage 通过 `preview_external_audit` 预览错标、漏标、换装及重试范围，外套专项通过“按筛选条件检查”进入相同流程。server.py 的 `start_job` 复用实际任务校验，在清除旧结果和启动线程前返回预览。[tag_audit.py](../../core/dataset_pipeline/tag_audit.py) 的 `prepare_external_batch` 计算外部图片、预计请求次数、本地数量及范围摘要。用户可取消、全用本地模型或确认 SFW 后发送。服务端再次校验范围、模型、接口和图片版本，按目标分别使用本地或外部参数并关联各自的执行记录。凭据和[本机代理](launcher.md)只随请求传递，外部失败不切换服务重发。
+
 ## 检查协议和范围
 
-范围固定为当前数据集活跃、已接受且标签有效的样本，不随标签页筛选与勾选变化。直接读取 `tag.image` 对应训练样本，EXIF 校正并转换 RGB，等比例限制长边至 1536 后发送。使用用户配置的本机 HTTP `/chat/completions` 兼容接口，不跟随重定向，不使用环境代理，不启动 Forge。地址应包含服务需要的 `/v1` 前缀；默认填入本机 `http://localhost:23333/v1` 和 `qwen3.5-4b-uncensored-hauhaucs-aggressive`，可在页面修改，随检查保存到数据集。并发请求数 `concurrency` 通过横向滑杆在 1–16 间调整，默认 1，历史配置缺少该字段时仍使用 1。视觉请求通过线程池限制同时执行数量；每份样本完成后由后台任务线程合并结果、保存记录并更新完成数，单份失败不终止其他样本，失败样本仍保留禁用标签规则结果。关闭视觉检查时只顺序执行规则，不发送模型请求。
+范围固定为当前数据集活跃、已接受且标签有效的样本，不随标签页筛选与勾选变化。直接读取 `tag.image` 对应训练样本，EXIF 校正并转换 RGB，等比例限制长边至 1536 后发送。默认使用用户配置的本机 HTTP `/chat/completions` 兼容接口，不跟随重定向，不使用环境代理，不启动 Forge。地址应包含服务需要的 `/v1` 前缀；默认填入本机 `http://localhost:23333/v1` 和 `qwen3.5-4b-uncensored-hauhaucs-aggressive`，可在页面修改，随检查保存到数据集。并发请求数 `concurrency` 通过横向滑杆在 1–16 间调整，默认 1，历史配置缺少该字段时仍使用 1。视觉请求通过线程池限制同时执行数量；每份样本完成后由后台任务线程合并结果、保存记录并更新完成数，单份失败不终止其他样本，失败样本仍保留禁用标签规则结果。关闭视觉检查时只顺序执行规则，不发送模型请求。
 
 “本地视觉模型”分组直接显示 API 基础地址、模型 ID 和并发请求数。展开默认收起的“高级选项”，可调整最大输出 token 数和采样参数。缺少字段时使用项目默认值：`max_tokens: 8192`、`temperature: 0`、`top_k: 20`、`repeat_penalty: 1`、`presence_penalty: 1.5`、`top_p: 0.95`、`min_p: 0`。项目逐请求发送这些值，已有数据集保存的自定义值优先。输出上限留空时使用 8192，采样参数留空时不随请求发送，使用模型服务默认值。模型启用思考时，思考与最终答复共用输出预算。参数随检查保存到数据集，并记入该轮次的执行配置。
 
@@ -48,11 +54,11 @@
 
 ## 换装检查
 
-在右侧“标准服装参考”区域从当前数据集选图并查看预览。可直接填写标准服装描述，也可通过 `describe_costume` 生成上衣、外套、下装、鞋袜和头部配饰的描述草稿。核对、编辑后可点击“保存参考图和描述”供专项使用，或直接运行换装检查。换装检查将每张待查图与参考图、已确认的服装描述发给本地视觉模型。
+在右侧“标准服装参考”区域从当前数据集选图并查看预览。可直接填写标准服装描述，也可通过 `describe_costume` 生成上衣、外套、下装、鞋袜和头部配饰的描述草稿。核对、编辑后可点击“保存参考图和描述”供专项使用，或直接运行换装检查。换装检查将每张待查图与参考图、已确认的服装描述发给本次选择的视觉模型。
 
-生成草稿默认使用本地视觉模型配置。“检查设置 → 服装描述与专项外部模型”可配置 OpenAI Chat Completions 兼容接口或 DeepSeek 预设，并沿用已有高级选项。`save_costume_description_model` 继续使用 `tag_audit.costumeDescriptionModel`，旧配置可直接读取。保存外部模型后，可主动点“用外部模型生成描述”，核对模型与单张参考图并确认 SFW 后发送。
+生成草稿默认使用本地视觉模型配置。“检查设置 → 外部视觉模型”可配置 OpenAI Chat Completions 兼容接口或 DeepSeek 预设，并沿用已有高级选项。`save_costume_description_model` 继续使用 `tag_audit.costumeDescriptionModel`，旧配置可直接读取。保存外部模型后，可主动点“用外部模型生成描述”，核对模型与单张参考图并确认 SFW 后发送。
 
-[costumeDescriptionKey.ts](../../app/src/Pages/TagAuditPage/costumeDescriptionKey.ts) 按接口地址将可选 API Key 保存在浏览器本地存储中。保存模型设置时可一并保存密钥，清空输入框后保存可删除该地址的密钥。外部生成描述和专项复核共用该密钥和 Bearer 鉴权。发送前校验所确认的模型、接口地址与 SFW 声明。
+[costumeDescriptionKey.ts](../../app/src/Pages/TagAuditPage/costumeDescriptionKey.ts) 按接口地址将可选 API Key 保存在浏览器本地存储中。保存模型设置时可一并保存密钥，清空输入框后保存可删除该地址的密钥。外部批量检查、生成描述和专项复核共用该密钥和 Bearer 鉴权。发送前校验所确认的模型、接口地址与 SFW 声明。
 
 模型逐部位给出两图的可见性、可见衣物和差异类型。`headwear` 比较帽子、发带、发饰的形状和结构。头部配饰明显换款可作为主衣物变化的辅助依据，只有头部配饰换款时显示为不确定。颜色、普通小饰物、褶皱、布料摆动和原设外套穿着变化归入局部差异。缺少共同可见部位时归入不可观察。旧换装结果仍可读取，更新后的双图请求记录 `described_regions_v2` 执行协议。
 
@@ -66,9 +72,9 @@
 
 `tag_audit.specialtyRuns` 按专项协议、参考图和定义版本保存，读取时按对象显示最近确认的输入版本。每张图分别记录本地观察、外部观察与 `save_specialty_review` 保存的人工结论。观察记录关联执行配置、模型与目标图版本。参考定义或训练图变化时标记旧结果过期，人工结论优先用于状态筛选。模型检查或重试只更新对应来源的观察。专项状态从独立字段读取，应用批次与工作 TXT 仅由原有标签操作更新。
 
-本地检查可重试单个失败样本或当前对象的全部本地失败项。外部检查和外部重试由单张目标图发起，服务端校验确认的模型和 SFW 声明，发送所选目标图与该对象的参考图。每次外部执行都要确认，普通检查与本地失败重试走本地模型。
+本地检查可重试单个失败样本或当前对象的全部本地失败项。可从单张目标图发起外部检查和外部重试，服务端校验确认的模型和 SFW 声明，发送所选目标图与该对象的参考图。每次外部执行都要确认，“全部本地检查”与本地失败重试走本地模型。
 
-标签检查的工作标签、特征选标和规则输入使用普通训练标签视图。四种 `rating:` 标签仅在打标页显示和筛选。[打标功能](tagging.md)
+标签检查的工作标签、特征选标和规则输入使用普通训练标签视图。四种 `rating:` 标签可用于打标筛选及外部检查范围控制，不进入检查建议。[打标功能](tagging.md)
 
 ## 人工决定与写入
 

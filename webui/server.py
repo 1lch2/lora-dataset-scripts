@@ -19,6 +19,7 @@ from core.dataset_pipeline.geometry import default_scale
 from core.dataset_pipeline.feature_audit import edit_feature
 from core.dataset_pipeline.tag_audit import (AuditRetry, audit_run, audit_view, check_costume_conflict, clear_audit_results,
                                              clear_previous_audit_failures, confirmed_external_model,
+                                             check_external_images, prepare_external_batch,
                                              describe_costume, edit_audit, eligible_samples, image_part,
                                              migrate_feature_run, prepare_feature_check, prepare_specialty_check,
                                              retry_result, retry_sample_indices, run_specialty_check,
@@ -36,7 +37,7 @@ from tools.scunet import (DEFAULT_MODEL as DEFAULT_SCUNET_MODEL, batch_directori
                           denoise_options as scunet_options, model_names as scunet_model_names,
                           save_batch_image, scunet_image)
 
-from .settings import RUNTIME_KEYS, save_settings, settings_info
+from .settings import PROXY_DEFAULTS, RUNTIME_KEYS, save_settings, settings_info
 
 
 def make_server(directory=None, port=8765, config=None, model_setup=None, settings_path=None):
@@ -52,6 +53,14 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
     static = Path(__file__).resolve().parents[1] / 'app' / 'dist'
     job = {"id": None, "status": "idle", "action": None, "errors": [], "total": 0, "done": 0}
     template = dict(config if config is not None else Run.load(directory).config if directory else {})
+    # 代理属于本机设置，不进入导入模板和数据集记录。
+    proxy_settings = {key: template.pop(key, default) for key, default in PROXY_DEFAULTS.items()}
+    if config is None:
+        proxy_settings = PROXY_DEFAULTS.copy()
+
+    def external_proxy():
+        return proxy_settings['llm_proxy_url'] if proxy_settings['llm_proxy_enabled'] else None
+
     analysis_only = directory is None and config is None
     denoise = {'status': 'idle', 'stage': '', 'errors': [], 'models': [], 'result': None}
     denoise_images = {}
@@ -225,7 +234,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
         return Run.load(folder, config_overrides=overrides)
 
     def process_job(action, group=None, source_id=None, tagging=None, audit=None, audit_features=(), audit_retry=None,
-                    costume_reference=None, specialty=None):
+                    costume_reference=None, specialty=None, routing=None):
         try:
             with run_lock(directory):
                 run = load_run(directory)
@@ -275,7 +284,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             with mutex:
                                 job['auditFeature'] = feature
                             audit_run(run, audit, audit_progress, feature['id'] if feature else None, report_failure,
-                                      retry=audit_retry, costume_reference=costume_reference)
+                                      retry=audit_retry, costume_reference=costume_reference, routing=routing)
                             with mutex:
                                 offset = job['done']
                             remaining -= 1
@@ -303,7 +312,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
 
     def start_job(action, group=None, source_id=None, tagging=None, replace_confirmed=False, audit=None,
                   feature_id=None, audit_retry=None, costume_selection=None, costume_description=None, feature_ids=None,
-                  specialty_request=None):
+                  specialty_request=None, batch_request=None):
         costume = action == 'start_costume_audit'
         if costume or specialty_request is not None:
             action = 'start_audit'
@@ -321,12 +330,14 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
             with run_lock(directory):
                 run = load_run(directory)
                 audit_features, costume_reference, audit_total = [], None, 0
-                specialty = None
+                specialty = routing = None
                 if specialty_request is not None:
                     requested = specialty_request.get('runDir')
                     if not isinstance(requested, str) or Path(requested).resolve() != directory:
                         raise ValueError('当前数据集已变化，请刷新后重试')
-                    specialty = prepare_specialty_check(run, specialty_request)
+                    specialty = prepare_specialty_check(run, specialty_request, external_proxy())
+                    if specialty_request.get('previewExternal') is True:
+                        return specialty
                     audit_total = len(specialty['pairs'])
                 elif action == 'start_audit':
                     if feature_ids is not None:
@@ -348,7 +359,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         indices = retry_sample_indices(result, audit_retry)
                         if audit_retry.category == 'feature':
                             audit_features = [{key: result['feature'][key] for key in ('id', 'name')}]
-                    audit_total = len(eligible_samples(run, indices)) * max(1, len(selected_ids))
+                    samples = eligible_samples(run, indices)
+                    audit_total = len(samples) * max(1, len(selected_ids))
                     if not audit_total:
                         raise ValueError('没有符合条件的重试样本' if audit_retry else '没有可检查的有效标签')
                     for selected_id in selected_ids:
@@ -358,6 +370,17 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         check_costume_conflict(audit)
                         costume_reference = prepare_costume_reference(run, costume_selection)
                         costume_reference['description'] = validate_costume_description(costume_description)
+                    if batch_request:
+                        requested = batch_request.get('runDir')
+                        if not isinstance(requested, str) or Path(requested).resolve() != directory:
+                            raise ValueError('当前数据集已变化，请刷新后重试')
+                        if not audit['visual']:
+                            raise ValueError('仅执行规则时不能使用外部模型')
+                        reference = result['reference'] if audit_retry and audit_retry.category == 'costume' else costume_reference
+                        routing = prepare_external_batch(run, batch_request, samples, reference,
+                                                         external_proxy(), audit_features)
+                        if batch_request.get('previewExternal') is True:
+                            return routing
                     if not audit_retry:
                         category = 'costume' if costume else 'feature' if audit_features else 'anomaly'
                         # 返回任务已开始前清除上一轮失败，避免后台准备图片时页面读到旧记录。
@@ -390,7 +413,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                        auditSpecialty=specialty['scope_id'] if specialty else None, failedCount=0)
         threading.Thread(target=process_job,
                          args=(action, group, source_id, tagging, audit, audit_features, audit_retry, costume_reference,
-                               specialty),
+                               specialty, routing),
                          daemon=True).start()
 
     class Handler(BaseHTTPRequestHandler):
@@ -418,7 +441,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     if settings_path is None:
                         raise ValueError('当前入口不支持网页设置，请使用 start-webui.bat')
                     with mutex:
-                        self.reply(200, settings_info(template))
+                        self.reply(200, settings_info({**template, **proxy_settings}))
                 elif route.path == '/api/session':
                     self.reply(200, {'token': token, 'analysisOnly': analysis_only,
                                      'application': 'dataset-review', 'runDir': str(directory) if directory else None,
@@ -600,9 +623,10 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     with mutex:
                         if job['status'] == 'running':
                             raise ValueError('任务正在运行，完成后可保存设置')
-                        updated = save_settings(data, template, settings_path)
+                        updated = save_settings(data, {**template, **proxy_settings}, settings_path)
+                        proxy_settings.update({key: updated.pop(key) for key in PROXY_DEFAULTS})
                         template.update(updated)
-                        self.reply(200, settings_info(template))
+                        self.reply(200, settings_info({**template, **proxy_settings}))
                     return
                 if self.path.startswith('/api/tools/'):
 
@@ -699,14 +723,26 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             options, api_key = validate_model_options(data.get('audit')), None
                         reference = prepare_costume_reference(run, data.get('costumeReference'))
                         _, candidate = run.locate(reference['source'], reference['candidate'])
+                        if external is not None:
+                            check_external_images(run, candidate)
+                        proxy = external_proxy() if external is not None else None
                         reference_image = image_part(asset(run.directory, candidate['tag']['image']))
                     description = describe_costume(reference_image, options, use_generation_defaults=external is None,
-                                                   api_key=api_key)
+                                                   api_key=api_key, proxy=proxy)
                     self.reply(200, {'ok': True, 'result': {'description': description}})
                     return
+                preview = action == 'preview_external_audit'
+                if preview:
+                    action = data.get('auditAction')
+                    if action not in ('start_audit', 'start_costume_audit', 'start_specialty_audit', 'retry_audit_samples'):
+                        raise ValueError('外部检查预览类型无效')
+                    data['action'] = action
+                if action in ('start_audit', 'start_costume_audit', 'start_specialty_audit',
+                              'retry_audit_samples', 'retry_audit_failed'):
+                    data['previewExternal'] = preview
                 if action == 'start_specialty_audit':
-                    start_job(action, specialty_request=data)
-                    self.reply(202, {'ok': True, 'result': {}})
+                    result = start_job(action, specialty_request=data)
+                    self.reply(200 if preview else 202, {'ok': True, 'result': result or {}})
                     return
                 if action in ('start_tag', 'export', 'sync_sources', 'start_upscale', 'start_detect',
                               'start_audit', 'retry_audit_failed', 'retry_audit_samples', 'start_costume_audit'):
@@ -746,11 +782,14 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             retry = AuditRetry('failed')
                     if action in ('retry_audit_failed', 'retry_audit_samples'):
                         action = 'start_audit'
-                    start_job(action, data.get('group'), data.get('source'),
-                              data.get('tagging'), data.get('replaceConfirmed', False), data.get('audit'),
-                              feature_id, audit_retry=retry, costume_selection=data.get('costumeReference'),
-                              costume_description=data.get('costumeDescription'), feature_ids=data.get('featureIds'))
-                    self.reply(202, {"ok": True, "result": {}})
+                    batch = (preview or data.get('externalBatch') is True or data.get('externalConsent') is not None
+                             or data.get('credential') is not None)
+                    result = start_job(
+                        action, data.get('group'), data.get('source'), data.get('tagging'),
+                        data.get('replaceConfirmed', False), data.get('audit'), feature_id, audit_retry=retry,
+                        costume_selection=data.get('costumeReference'), costume_description=data.get('costumeDescription'),
+                        feature_ids=data.get('featureIds'), batch_request=data if batch else None)
+                    self.reply(200 if preview else 202, {"ok": True, "result": result or {}})
                     return
                 with mutex, run_lock(directory):
                     if job["status"] == "running":
@@ -765,7 +804,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         if not isinstance(requested, str) or Path(requested).resolve() != run.directory:
                             raise ValueError('当前数据集已变化，请刷新后重试')
                         if action == 'save_costume_description_model':
-                            result = save_costume_description_model(run, data['modelOptions'])
+                            result = save_costume_description_model(run, data['modelOptions'], data.get('externalFilter'))
                         elif action == 'save_costume_reference':
                             result = save_confirmed_costume_reference(run, data.get('costumeReference'),
                                                                       data.get('costumeDescription'))

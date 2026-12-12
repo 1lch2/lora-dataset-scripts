@@ -7,6 +7,7 @@ import type {
 export interface SpecialtyAuditProps {
   options: TagAuditOptions;
   disabled: boolean;
+  onBatch: (scopeId: string) => void;
   onOpenCostumeReference: () => void;
 }
 

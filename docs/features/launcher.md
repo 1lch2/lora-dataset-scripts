@@ -18,6 +18,8 @@
 
 ## 网页配置
 
+2026-12-12 核对了顶部设置中的本机 HTTP 代理。下方 Settings 与 settings.py 通过 `/api/settings` 读取和保存 `llm_proxy_enabled`、`llm_proxy_url`。server.py 将代理和处理模板分开，只为[标签检查](tag-audit.md)的外部请求传入启用的代理地址。该设置不随数据集导入或运行参数保存。
+
 - [settings.py](../../webui/settings.py)：设置白名单、类型和数值验证、原子保存；检查 Forge 根目录与已启用的 `1lch2/stable-diffusion-webui-wd14-tagger` Git origin，固定 EVA02-Large v3 模型和项目内置 CSV。不会安装插件或移动模型。
 - [Settings](../../app/src/App/__internal__/Settings/Settings.tsx)：顶部设置弹窗，首次未配置时自动显示；默认只需 Forge 目录，处理参数放在折叠区。使用 TanStack Query 获取和保存设置。
 - [server.py](../../webui/server.py)：`GET/POST /api/settings`，写入受本地 Host、会话 token 与任务互斥保护；读取运行时覆盖处理参数，保留数据集路径与身份。独立分析和未启用设置的入口不显示设置控件。

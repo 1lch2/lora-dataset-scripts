@@ -11,9 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SETTINGS_PATH = ROOT / '.local' / 'webui.json'
 TAGS_CSV = ROOT / 'data' / 'tags' / 'wd-eva02-large-tagger-v3' / 'selected_tags.csv'
 TAGGER_REPOSITORY = 'https://github.com/1lch2/stable-diffusion-webui-wd14-tagger'
-EDITABLE = ('forge_dir', 'forge_url', 'upscaler_1', 'upscaler_2', 'blend',
-            'tag_threshold', 'target_area', 'min_area', 'duplicate_iou', 'copyright', 'drop_tags')
-RUNTIME_KEYS = (*EDITABLE, 'tags_csv', 'tagger_model')
+PROCESSING_KEYS = ('forge_dir', 'forge_url', 'upscaler_1', 'upscaler_2', 'blend',
+                   'tag_threshold', 'target_area', 'min_area', 'duplicate_iou', 'copyright', 'drop_tags')
+RUNTIME_KEYS = (*PROCESSING_KEYS, 'tags_csv', 'tagger_model')
+PROXY_DEFAULTS = {'llm_proxy_enabled': False, 'llm_proxy_url': 'http://127.0.0.1:7890'}
+EDITABLE = (*PROCESSING_KEYS, *PROXY_DEFAULTS)
 
 
 def validate_forge(directory):
@@ -40,7 +42,7 @@ def validate_forge(directory):
 
 
 def load_settings(path=SETTINGS_PATH):
-    config = {**DEFAULTS, 'forge_dir': ''}
+    config = {**DEFAULTS, **PROXY_DEFAULTS, 'forge_dir': ''}
     if Path(path).is_file():
         values = json.loads(Path(path).read_text(encoding='utf-8'))
         config = validate_settings(values, config, check_forge=False)
@@ -51,7 +53,23 @@ def load_settings(path=SETTINGS_PATH):
 def validate_settings(values, current, check_forge=True):
     if not isinstance(values, dict) or set(values) - set(EDITABLE):
         raise ValueError('设置包含未知字段')
-    config = {**current, **values}
+    config = {**PROXY_DEFAULTS, **current, **values}
+    if not isinstance(config['llm_proxy_enabled'], bool) or not isinstance(config['llm_proxy_url'], str):
+        raise ValueError('LLM 代理设置格式无效')
+    proxy = config['llm_proxy_url'].strip()
+    if not config['llm_proxy_enabled'] and not proxy:
+        proxy = PROXY_DEFAULTS['llm_proxy_url']
+    try:
+        address = urlparse(proxy)
+        valid = (address.scheme == 'http' and address.hostname in ('127.0.0.1', 'localhost', '::1')
+                 and address.port and address.username is None and address.path in ('', '/')
+                 and not address.query and not address.fragment and not address.params
+                 and not any(c.isspace() for c in proxy))
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ValueError('请填写本机 HTTP 代理地址和端口，例如 http://127.0.0.1:7890')
+    config['llm_proxy_url'] = proxy.rstrip('/')
     for key in ('forge_dir', 'forge_url', 'upscaler_1', 'upscaler_2', 'copyright'):
         if not isinstance(config[key], str):
             raise ValueError(f'{key} 必须是文本')

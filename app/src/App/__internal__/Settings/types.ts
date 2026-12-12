@@ -7,6 +7,8 @@ export interface SettingsProps {
 export interface SettingsValues {
   forge_dir: string;
   forge_url: string;
+  llm_proxy_enabled: boolean;
+  llm_proxy_url: string;
   upscaler_1: string;
   upscaler_2: string;
   blend: number;

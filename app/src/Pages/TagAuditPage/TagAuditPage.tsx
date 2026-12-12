@@ -8,12 +8,15 @@ import {
   addAuditFeature,
   deleteAuditFeature,
   describeAuditCostume,
+  request,
   unloadForgeCheckpoint,
   updateAuditFeature,
   updateReview,
 } from '../../api/client';
 import type {
   TagAuditCostumeDescriptionModelOptions,
+  TagAuditExternalFilter,
+  TagAuditExternalPreview,
   TagAuditFeature,
   TagAuditFinding,
   TagAuditOptions,
@@ -27,6 +30,7 @@ import { AuditSampleActions } from './__internal__/AuditSampleActions';
 import { AuditSettings } from './__internal__/AuditSettings';
 import { AuditUploadDialog } from './__internal__/AuditUploadDialog';
 import { SpecialtyAudit } from './__internal__/SpecialtyAudit';
+import { matchesExternalFilter } from './externalFilter';
 import { confirmedExternalRequest, saveCostumeDescriptionApiKey } from './costumeDescriptionKey';
 import type {
   AuditCategory,
@@ -540,6 +544,11 @@ export function TagAuditPage() {
   const [pickingCostumeReference, setPickingCostumeReference] = useState(false);
   const [costumeSelection, setCostumeSelection] = useState<{ key: string; previousRunId?: string }>();
   const [descriptionEdit, setDescriptionEdit] = useState<{ text: string; previousRunId?: string }>();
+  const [batchUpload, setBatchUpload] = useState<{
+    data: AuditEditRequest;
+    model: TagAuditCostumeDescriptionModelOptions;
+    preview: TagAuditExternalPreview;
+  }>();
   const [descriptionUpload, setDescriptionUpload] = useState<{
     reference: TagAuditReference;
     model: TagAuditCostumeDescriptionModelOptions;
@@ -571,6 +580,11 @@ export function TagAuditPage() {
   const costumeSample = costumeMode
     ? costumeSamples.find(([source, candidate]) => imageKey(source, candidate) === costumeKey)
     : undefined;
+  const externalReferenceBlocked = !!(
+    costumeSample &&
+    audit?.externalFilter &&
+    !matchesExternalFilter(costumeSample[1].tag, audit.externalFilter)
+  );
   const costumeReferenceError = hasNewCostumeSelection
     ? undefined
     : audit?.costumeReference
@@ -699,6 +713,10 @@ export function TagAuditPage() {
     mutationFn: (data: AuditEditRequest) => updateReview(data, v.session.token),
     onMutate: () => v.setDatasetSwitching(true),
     onSuccess: async ({ result }, data) => {
+      if (data.action === 'start_specialty_audit') {
+        await client.invalidateQueries({ queryKey: ['job'] });
+        return;
+      }
       if (data.action === 'save_costume_description_model') {
         await refresh();
         return;
@@ -811,7 +829,23 @@ export function TagAuditPage() {
     onSuccess: () => v.showToast('已卸载 Forge 生图模型，下次生图时会自动加载。', 'success'),
     onError: (error: Error) => v.showToast(error.message, 'error'),
   });
+  const previewMutation = useMutation({
+    mutationFn: (data: AuditEditRequest) =>
+      request<{ result: TagAuditExternalPreview }>(
+        '/api/edit',
+        { ...data, action: 'preview_external_audit', auditAction: data.action },
+        v.session.token,
+      ),
+    onMutate: () => v.setDatasetSwitching(true),
+    onSuccess: ({ result }, data) => {
+      const model = audit?.costumeDescriptionModel;
+      if (model) setBatchUpload({ data, model, preview: result });
+    },
+    onError: (error: Error) => v.showToast(error.message, 'error'),
+    onSettled: () => v.setDatasetSwitching(false),
+  });
   const disabled =
+    previewMutation.isPending ||
     v.processing ||
     mutation.isPending ||
     featureMutation.isPending ||
@@ -820,6 +854,7 @@ export function TagAuditPage() {
 
   async function handleSaveCostumeDescriptionModel(
     modelOptions: TagAuditCostumeDescriptionModelOptions | null,
+    externalFilter?: TagAuditExternalFilter,
     apiKey?: string,
   ) {
     const key = apiKey?.trim();
@@ -832,6 +867,7 @@ export function TagAuditPage() {
         action: 'save_costume_description_model',
         runDir: v.state!.config.run_dir,
         modelOptions,
+        externalFilter,
       });
     } catch {
       return;
@@ -844,7 +880,7 @@ export function TagAuditPage() {
         return;
       }
     }
-    v.showToast('已保存服装描述与专项外部模型设置。', 'success');
+    v.showToast('已保存当前数据集的外部模型设置。', 'success');
   }
 
   function handleFilter(nextStatus: AuditFilter, nextCategory = category) {
@@ -921,12 +957,37 @@ export function TagAuditPage() {
     });
   }
 
+  function handleAuditRequest(data: AuditEditRequest) {
+    if (
+      audit?.externalFilter &&
+      audit.costumeDescriptionModel &&
+      (data.action !== 'start_audit' || data.featureIds || options.visual)
+    ) {
+      previewMutation.mutate({ ...data, runDir: v.state?.config.run_dir });
+      return;
+    }
+    mutation.mutate(data);
+  }
+
+  function handleBatchUploadClose(confirmed: boolean) {
+    setBatchUpload(undefined);
+    if (!confirmed || !batchUpload || disabled) return;
+    const { data, model, preview } = batchUpload;
+    const { externalConsent, credential } = confirmedExternalRequest(model);
+    mutation.mutate({
+      ...data,
+      externalBatch: true,
+      externalConsent: { ...externalConsent, scope: preview.scope },
+      credential,
+    });
+  }
+
   function handleStartAudit() {
     const auditOptions = { ...options, forbidden: forbiddenTags };
     if (costumeMode) {
       if (!costumeSample || costumeReferenceError) return;
       const [source, candidate] = costumeSample;
-      mutation.mutate({
+      handleAuditRequest({
         action: 'start_costume_audit',
         audit: auditOptions,
         costumeReference: { source: source.id, candidate: candidate.id },
@@ -934,7 +995,7 @@ export function TagAuditPage() {
       });
       return;
     }
-    mutation.mutate({
+    handleAuditRequest({
       action: 'start_audit',
       audit: auditOptions,
       featureIds: featureMode ? checkedFeatures.map((item) => item.id) : undefined,
@@ -942,7 +1003,7 @@ export function TagAuditPage() {
   }
 
   function handleRetryAudit(retryStatus: AuditRetryStatus, retrySample?: TagAuditReference) {
-    mutation.mutate({
+    handleAuditRequest({
       action: 'retry_audit_samples',
       audit: { ...options, forbidden: forbiddenTags },
       retryStatus,
@@ -1065,6 +1126,23 @@ export function TagAuditPage() {
     if (status === 'alternate') return '当前没有识别为换装的样本';
     return anomalyMode ? '✓ 本轮没有待处理项' : '✓ 本轮没有待补标项';
   }
+  const batchDialog = batchUpload ? (
+    <AuditUploadDialog
+      model={batchUpload.model}
+      images={batchUpload.preview.images.map((item) => ({
+        name: (item.reference ? '参考图 · ' : '') + item.name + ' · ' + item.candidate,
+        url: imageUrl(item) + '&scope=' + batchUpload.preview.scope,
+      }))}
+      localCount={batchUpload.preview.localCount}
+      requestCount={batchUpload.preview.requestCount}
+      referenceBlocked={batchUpload.preview.referenceBlocked}
+      onLocal={() => {
+        setBatchUpload(undefined);
+        if (!disabled) mutation.mutate(batchUpload.data);
+      }}
+      onClose={handleBatchUploadClose}
+    />
+  ) : null;
   const checkContent = (
     <>
       {descriptionUpload ? (
@@ -1498,7 +1576,8 @@ export function TagAuditPage() {
                   {audit?.costumeDescriptionModel ? (
                     <button
                       type='button'
-                      disabled={disabled || !!costumeReferenceError}
+                      disabled={disabled || !!costumeReferenceError || externalReferenceBlocked}
+                      title={externalReferenceBlocked ? '参考图不符合外部检查条件' : undefined}
                       onClick={handleExternalDescription}
                     >
                       用外部模型生成描述
@@ -1585,6 +1664,9 @@ export function TagAuditPage() {
                 ? `检查所选特征（${checkedFeatures.length}）`
                 : '运行检查，不改标签'}
           </button>
+          {audit?.externalFilter && (!anomalyMode || options.visual) && (
+            <p>启动前将预览符合条件的图片，可确认发送或全部使用本地模型。</p>
+          )}
           {activeAudit ? (
             <div className={styles.detail} role='status'>
               <p>
@@ -1639,6 +1721,7 @@ export function TagAuditPage() {
       selected={section}
       onSelect={handleSectionChange}
     >
+      {batchDialog}
       {tabs.map(({ section: item, tab, panel }) => (
         <div
           key={item}
@@ -1655,6 +1738,9 @@ export function TagAuditPage() {
             <SpecialtyAudit
               options={options}
               disabled={disabled}
+              onBatch={(auditRunId) =>
+                handleAuditRequest({ action: 'start_specialty_audit', auditRunId, audit: options })
+              }
               onOpenCostumeReference={() => {
                 handleSectionChange('costume');
                 setPickingCostumeReference(true);
@@ -1665,6 +1751,8 @@ export function TagAuditPage() {
             <AuditSettings
               options={options}
               costumeDescriptionModel={audit?.costumeDescriptionModel}
+              externalFilter={audit?.externalFilter}
+              samples={costumeSamples}
               forbidden={forbidden}
               disabled={disabled}
               unloadingForge={unloadForgeMutation.isPending}
