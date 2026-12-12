@@ -520,12 +520,14 @@ export function TaggingPage() {
         <section className={styles.tagPreview} aria-label={selectedSample ? '样本标签预览' : '全部标签预览'}>
           {selected.length ? (
             <>
-              {selectedSample ? (
-                <h2 className={styles.sampleName} title={selectedSample.name}>
-                  {selectedSample.name}
-                </h2>
-              ) : null}
-              {selectedSample ? <p>内容分级 · {selectedSample.ratingTags.join(' · ') || '未分级'}</p> : null}
+              {selectedSample && (
+                <div className={styles.sampleInfo}>
+                  <h2 className={styles.sampleName} title={selectedSample.name}>
+                    {selectedSample.name}
+                  </h2>
+                  <p>内容分级 · {selectedSample.ratingTags.join(' · ') || '未分级'}</p>
+                </div>
+              )}
               <div className={`${styles.toolbar} ${formStyles.controls}`}>
                 <strong className={styles.kept}>
                   保留标签 {sortedTags.length}
@@ -561,13 +563,16 @@ export function TaggingPage() {
                   </button>
                 ) : null}
               </div>
-              <div className={styles.tagScroll} key={selectedSample?.key}>
+              <div
+                className={styles.tagScroll}
+                key={JSON.stringify([selectedSample?.key, tagSort, tagOrder])}
+              >
                 {sortedTags.length ? (
                   <ul className={styles.chips} role='list' aria-label='预览标签'>
                     {sortedTags.map(({ name, score }) => (
-                      <li className={`tagChip ${styles.scoreColor}`} key={name} style={scoreStyle(score)}>
-                        <span className='tagText'>{name}</span>
-                        <span className={`tagCount ${styles.chipScore}`}>
+                      <li className={styles.result} key={name} style={scoreStyle(score)}>
+                        <span>{name}</span>
+                        <span className={styles.chipScore}>
                           <span className='sr-only'>置信度 </span>
                           {score.toFixed(2)}
                         </span>

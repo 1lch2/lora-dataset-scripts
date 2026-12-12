@@ -80,7 +80,7 @@
   font-size: var(--review-text-xs);
 }
 .results {
-  --score-blue: #749ff0;
+  --score-blue: #5989db;
   min-width: 0;
   min-height: 0;
   overflow: auto;
@@ -169,8 +169,15 @@
   padding-top: var(--review-space-3);
   border-top: 1px solid var(--color-review-line);
 }
-.tagPreview .sampleName {
+.sampleInfo {
+  display: flex;
+  align-items: center;
+  gap: var(--review-space-3);
+}
+.sampleInfo p {
   flex: none;
+}
+.tagPreview .sampleName {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -179,7 +186,6 @@
 }
 .previewButton {
   flex: none;
-  margin-inline-start: auto;
 }
 .tagScroll {
   min-height: 80px;
@@ -194,55 +200,73 @@
 }
 .chips {
   display: grid;
-  gap: var(--review-space-1);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 202px), 1fr));
+  gap: var(--review-space-1) var(--review-space-2);
+  padding-right: var(--review-space-1);
 }
-.chips li.scoreColor {
-  display: flex;
-  justify-content: space-between;
+.result {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  border: 0;
-  border-radius: var(--review-radius);
+  gap: var(--review-space-2);
+  padding: 3px var(--review-space-2) 5px;
+  border-radius: var(--review-space-1);
+  background: var(--color-review-surface);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 20px;
+}
+.result:hover {
+  background: var(--color-review-tint);
+}
+.result,
+.legendScale .scoreColor {
+  --confidence-color: color-mix(in oklab, var(--color-review-tint), var(--score-blue) var(--score-tint));
+}
+.result::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  border-radius: var(--review-space-1);
   background: linear-gradient(
     to right,
-    color-mix(in oklab, var(--color-review-surface), var(--score-blue) 50%) var(--score-tint),
+    var(--confidence-color) var(--score-tint),
     var(--color-review-tint) var(--score-tint)
   );
+}
+.chipScore {
+  font-size: var(--review-text-xs);
   font-variant-numeric: tabular-nums;
-}
-.chips .scoreColor,
-.legendScale .scoreColor {
-  background-color: var(--color-review-tint);
-  background-color: color-mix(in oklab, var(--color-review-surface), var(--score-blue) var(--score-tint));
-}
-.chips .scoreColor .chipScore {
-  color: inherit;
+  color: var(--color-review-muted);
 }
 .legend {
   display: flex;
   flex: none;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--review-space-2);
-  padding-top: var(--review-space-3);
+  padding-top: var(--review-space-2);
   border-top: 1px solid var(--color-review-line);
   font-size: var(--review-text-xs);
 }
 .legendScale {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: var(--review-space-1);
-  width: min(100%, 360px);
-}
-.legendScale li {
-  text-align: center;
+  display: flex;
+  gap: var(--review-space-3);
   font-variant-numeric: tabular-nums;
 }
+.legendScale li {
+  display: flex;
+  align-items: center;
+  gap: var(--review-space-1);
+}
 .legendScale .scoreColor {
-  display: block;
-  height: var(--review-space-3);
-  margin-bottom: var(--review-space-1);
-  border: 1px solid var(--color-review-control);
+  background: var(--confidence-color);
+  width: 18px;
+  height: 6px;
   border-radius: var(--review-space-1);
-  forced-color-adjust: none;
 }
 .retagDialog {
   width: min(560px, calc(100vw - var(--review-space-8)));
