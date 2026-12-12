@@ -250,3 +250,115 @@
   flex-direction: column;
   gap: var(--review-space-3);
 }
+
+.results.review {
+  overflow: hidden;
+}
+.review > :not(.list) {
+  flex: none;
+}
+.review .list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.empty {
+  margin: auto;
+  display: grid;
+  justify-items: center;
+  gap: var(--review-space-3);
+  color: var(--color-review-muted);
+  text-align: center;
+}
+.empty strong {
+  color: var(--color-review-ink);
+}
+.batch {
+  border-top: 1px solid var(--color-review-line);
+  padding-top: var(--review-space-2);
+}
+.batch strong {
+  margin-right: auto;
+}
+
+.card {
+  position: relative;
+  padding-left: 42px;
+  grid-template-columns: clamp(120px, 11vw, 166px) minmax(0, 1fr);
+}
+.card[data-selected='true'] {
+  border-color: var(--color-review-accent);
+  background: var(--color-review-canvas);
+}
+.card .imageButton {
+  align-self: start;
+  overflow: hidden;
+  border-radius: var(--review-radius);
+}
+.card .imageButton img {
+  height: 164px;
+}
+.mark {
+  position: absolute;
+  left: var(--review-space-3);
+  top: var(--review-space-4);
+  cursor: pointer;
+}
+.cardHeading,
+.decisions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--review-space-2);
+}
+.cardHeading strong {
+  font-size: var(--review-text-md);
+}
+.cardHeading span {
+  flex: none;
+  padding: 4px 8px;
+  background: var(--color-review-tint);
+  border-radius: var(--review-radius);
+  font-size: var(--review-text-xs);
+}
+.detail .reason {
+  color: var(--color-review-ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.file {
+  color: var(--color-review-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.decisions {
+  margin-top: auto;
+  flex-wrap: wrap;
+}
+.decisions > .toolbar {
+  margin-left: auto;
+}
+.evidence {
+  border: 0;
+  padding: 0;
+}
+.evidence summary {
+  padding: 6px 8px;
+  border-radius: var(--review-radius);
+  background: var(--color-review-canvas);
+}
+.evidence[open] {
+  flex-basis: 100%;
+  padding: var(--review-space-2);
+  background: var(--color-review-canvas);
+}
+.evidence[open] p {
+  font-size: var(--review-text-xs);
+  padding: 4px 8px;
+  line-height: 1.6;
+}

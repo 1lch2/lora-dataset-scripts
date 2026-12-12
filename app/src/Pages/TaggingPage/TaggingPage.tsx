@@ -1,4 +1,3 @@
-import { DisclosureSummary } from '../../components/DisclosureSummary';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useIsFetching, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -23,6 +22,11 @@ const RATING_OPTIONS = [
   { value: 'rating:e', label: 'rating:e · 露骨' },
   { value: 'unrated', label: '未分级' },
 ] as const;
+
+function matchesRating(tags: RatingTag[], filter: RatingFilter) {
+  if (filter === 'all') return true;
+  return filter === 'unrated' ? !tags.length : tags.includes(filter);
+}
 
 function scoreStyle(score: number): CSSProperties {
   return { '--score-tint': `${score * 100}%` } as CSSProperties;
@@ -111,16 +115,43 @@ export function TaggingPage() {
       ),
     [v.sources, v.state?.updated_at],
   );
-  const selectedSample = scored.find((sample) => sample.key === sampleKey);
-  const visibleSamples = scored.filter(({ ratingTags }) => {
-    if (ratingFilter === 'all') return true;
-    if (ratingFilter === 'unrated') return !ratingTags.length;
-    return ratingTags.includes(ratingFilter);
-  });
-  const selected = useMemo(() => {
-    if (selectedSample) return [selectedSample];
-    return sampleKey ? [] : scored;
-  }, [sampleKey, scored, selectedSample]);
+  const [scope, setScope] = useState<'current' | 'filtered' | 'all'>('all');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [adjusting, setAdjusting] = useState(false);
+  const [beforeAdjust, setBeforeAdjust] = useState(filters);
+  const [lastSample, setLastSample] = useState<string>();
+  const visibleSamples = scored.filter((sample) => matchesRating(sample.ratingTags, ratingFilter));
+  const selectedSample = visibleSamples.find((sample) => sample.key === sampleKey);
+  const current = visibleSamples.find((sample) => sample.key === lastSample) ?? visibleSamples[0];
+  const selected = useMemo(() => (selectedSample ? [selectedSample] : scored), [scored, selectedSample]);
+  const ranges = { current: selectedSample ? [selectedSample] : [], filtered: visibleSamples, all: scored };
+  const targets = ranges[scope];
+  const scopeLabel = { current: '当前图片', filtered: '当前筛选', all: '全部有效样本' }[scope];
+  function handleSample(key?: string) {
+    setSampleKey(key);
+    if (key) setLastSample(key);
+    setScope(key ? 'current' : ratingFilter === 'all' ? 'all' : 'filtered');
+  }
+  function handleRating(value: RatingFilter) {
+    setRatingFilter(value);
+    if (selectedSample && !matchesRating(selectedSample.ratingTags, value)) {
+      setSampleKey(undefined);
+      setScope('filtered');
+      v.showToast('当前图片已被筛选隐藏，已返回全部结果。写入范围为当前筛选。', 'info');
+    } else if (!selectedSample) setScope(value === 'all' ? 'all' : 'filtered');
+    else setScope('current');
+  }
+  useEffect(() => {
+    if (sampleKey && !selectedSample && !awaitingResults && !tagging) {
+      setSampleKey(undefined);
+      setScope('filtered');
+    }
+  }, [sampleKey, selectedSample, awaitingResults, tagging]);
+  function handleAdjust() {
+    setBeforeAdjust(filters);
+    setSettingsOpen(false);
+    setAdjusting(true);
+  }
   const preview = useMemo(() => {
     if (selectedSample) {
       const { tags, filtered } = previewSampleTags(selectedSample, filters);
@@ -159,7 +190,10 @@ export function TaggingPage() {
     mutationFn: (data: EditRequest) => updateReview(data, v.session.token),
     onMutate: () => v.setDatasetSwitching(true),
     onSuccess: async (_result, data) => {
+      if (data.action === 'filter_tagging') setAdjusting(false);
       if (data.action === 'start_tag') {
+        setSettingsOpen(false);
+        setAdjusting(false);
         client.setQueryData(['job'], {
           ...v.job,
           status: 'running',
@@ -184,7 +218,7 @@ export function TaggingPage() {
   const disabled = v.processing || mutation.isPending || awaitingResults;
   const canApplyFilters =
     !disabled &&
-    selected.some(
+    targets.some(
       ({ evidence: { filters: saved } }) =>
         filters.wd !== saved.wd ||
         filters.pixai !== saved.pixai ||
@@ -212,14 +246,14 @@ export function TaggingPage() {
     if (!canApplyFilters) return;
     if (
       !window.confirm(
-        `将当前阈值应用到所选 ${selected.length} 份样本，并替换工作标签（包括人工编辑和已应用的核心特征补标）。原始模型分数保留，可调低阈值恢复。`,
+        `将当前阈值应用到「${scopeLabel}」${targets.length} 份样本，并替换工作标签（包括人工编辑和已应用的检查修订）。原始模型分数保留，可调低阈值恢复。`,
       )
     )
       return;
     mutation.mutate({
       action: 'filter_tagging',
       filters,
-      selections: selected.map(({ source, candidate }) => ({ source, candidate })),
+      selections: targets.map(({ source, candidate }) => ({ source, candidate })),
     });
   }
   function handleRestore() {
@@ -341,10 +375,7 @@ export function TaggingPage() {
           </form>
         </dialog>
       ) : null}
-      <p>
-        打标范围为当前数据集全部{hasResults && !sampleKey ? '' : ` ${v.samples.length} 份`}
-        已接受样本。
-      </p>
+      <p>打标范围为当前数据集全部 {v.samples.length} 份 已接受样本。</p>
       {tagging ? (
         <p role='status'>
           已处理 {v.job.done} / {v.job.total} 份。
@@ -380,22 +411,20 @@ export function TaggingPage() {
           <strong>
             {visibleSamples.length} / {scored.length} 份打标样本
           </strong>
-          <button
-            type='button'
-            aria-pressed={!sampleKey}
-            disabled={disabled}
-            onClick={() => setSampleKey(undefined)}
-          >
-            全部结果
-          </button>
           <Select<RatingFilter>
             aria-label='打标图片分级'
             value={ratingFilter}
             options={RATING_OPTIONS}
-            onChange={setRatingFilter}
+            onChange={handleRating}
+            disabled={disabled}
           />
         </div>
         <div className={styles.thumbnails}>
+          {!visibleSamples.length && (
+            <p className='emptyState'>
+              当前分级没有样本。<button onClick={() => handleRating('all')}>清除分级筛选</button>
+            </p>
+          )}
           {visibleSamples.map((sample) => (
             <button
               key={sample.key}
@@ -405,7 +434,7 @@ export function TaggingPage() {
               aria-label={`查看 ${sample.name} 的标签${sample.ratingTags.length ? ` · ${sample.ratingTags.join(' · ')}` : ''}`}
               aria-pressed={selectedSample === sample}
               disabled={disabled}
-              onClick={() => setSampleKey(sample.key)}
+              onClick={() => handleSample(sample.key)}
             >
               <img src={sample.image} alt='' loading='lazy' width={140} height={140} />
               <span>{sample.name}</span>
@@ -415,35 +444,42 @@ export function TaggingPage() {
         </div>
       </section>
       <section className={styles.results} aria-label='打标工作区'>
-        <section className={styles.filterPanel} aria-label='阈值合并与过滤'>
-          <details className={styles.settingsDisclosure}>
-            <DisclosureSummary>
-              打标设置 · {mode === 'mixed' ? 'WD + PixAI' : mode === 'wd' ? 'WD' : 'PixAI'} · 重新打标
-              {prepared && ' / 重新导入源 TXT'}
-            </DisclosureSummary>
-            {settings}
-          </details>
-          <details className={styles.settingsDisclosure}>
-            <DisclosureSummary>
-              调整阈值{showWd && ` · WD ${filters.wd.toFixed(2)}`}
-              {showPixai && ` · PixAI ${filters.pixai.toFixed(2)}`}
-              {mixed && ` · 共同支持 ${filters.commonWd.toFixed(2)} / ${filters.commonPixai.toFixed(2)}`}
-            </DisclosureSummary>
-            {thresholds}
-          </details>
+        <section className={styles.filterPanel} aria-label='打标结果与设置'>
           <div className={styles.toolbar}>
-            {selected.length ? (
-              <p>
-                {preview.sampleCounts
-                  ? `当前样本 · 预览保留 ${preview.sampleCounts.kept} 项，过滤 ${preview.sampleCounts.filtered} 项`
-                  : '全部有效样本'}
-              </p>
-            ) : (
-              <p>该样本的打标结果已失效，请重新选择样本。</p>
-            )}
-            <button type='button' disabled={!canApplyFilters} onClick={handleApply}>
-              应用阈值
+            <div className={formStyles.segmented} role='group' aria-label='浏览范围'>
+              <button aria-pressed={!selectedSample} onClick={() => handleSample()}>
+                全部结果
+              </button>
+              <button
+                aria-pressed={!!selectedSample}
+                disabled={!current}
+                onClick={() => handleSample(current?.key)}
+              >
+                当前图片
+              </button>
+            </div>
+            <button
+              className={styles.previewButton}
+              aria-expanded={settingsOpen}
+              onClick={() => setSettingsOpen(!settingsOpen)}
+            >
+              打标设置 {settingsOpen ? '▴' : '▾'}
             </button>
+          </div>
+          {settingsOpen && settings}
+          <div className={styles.toolbar}>
+            <p>
+              {selectedSample ? '当前图片' : `全部 ${scored.length} 份有效结果`} ·{' '}
+              {(selectedSample?.evidence.mode ?? v.state?.tagging_options?.mode) === 'mixed' && '混合模型 · '}
+              {showWd && `WD ${filters.wd.toFixed(2)} `}
+              {showPixai && `PixAI ${filters.pixai.toFixed(2)} `}
+              {mixed && `· 共同支持 ${filters.commonWd.toFixed(2)} / ${filters.commonPixai.toFixed(2)}`}
+            </p>
+            {!adjusting && (
+              <button onClick={handleAdjust} disabled={disabled}>
+                调整阈值
+              </button>
+            )}
           </div>
         </section>
         <section className={styles.tagPreview} aria-label={selectedSample ? '样本标签预览' : '全部标签预览'}>
@@ -456,6 +492,10 @@ export function TaggingPage() {
               ) : null}
               {selectedSample ? <p>内容分级 · {selectedSample.ratingTags.join(' · ') || '未分级'}</p> : null}
               <div className={`${styles.toolbar} ${formStyles.controls}`}>
+                <strong className={styles.kept}>
+                  保留标签 {sortedTags.length}
+                  {preview.sampleCounts && ` · 过滤 ${preview.sampleCounts.filtered}`}
+                </strong>
                 <label htmlFor='taggingTagSort'>
                   排序
                   <Select
@@ -484,7 +524,12 @@ export function TaggingPage() {
                   <button
                     className={styles.previewButton}
                     type='button'
-                    onClick={() => v.setPreviewImage(selectedSample.image)}
+                    onClick={() =>
+                      v.setPreviewImage(
+                        selectedSample.image,
+                        visibleSamples.map((sample) => sample.image),
+                      )
+                    }
                   >
                     查看大图
                   </button>
@@ -497,7 +542,8 @@ export function TaggingPage() {
                       <li className={`tagChip ${styles.scoreColor}`} key={name} style={scoreStyle(score)}>
                         <span className='tagText'>{name}</span>
                         <span className={`tagCount ${styles.chipScore}`}>
-                          <span className='sr-only'>置信度 </span>[{score.toFixed(2)}]
+                          <span className='sr-only'>置信度 </span>
+                          {score.toFixed(2)}
                         </span>
                       </li>
                     ))}
@@ -509,7 +555,50 @@ export function TaggingPage() {
             </>
           ) : null}
         </section>
-        <footer className={styles.legend}>
+        {adjusting && (
+          <section className={`${styles.adjust} ${formStyles.controls}`} aria-label='调整阈值'>
+            {thresholds}
+            <div className={styles.toolbar}>
+              <div className={styles.scopes} role='radiogroup' aria-label='写入范围'>
+                <strong>写入范围</strong>
+                {(['current', 'filtered', 'all'] as const).map((value) => (
+                  <label key={value}>
+                    <input
+                      type='radio'
+                      name='writeScope'
+                      value={value}
+                      disabled={
+                        disabled ||
+                        (value === 'current' && !selectedSample) ||
+                        (value === 'filtered' && !visibleSamples.length)
+                      }
+                      checked={scope === value}
+                      onChange={() => setScope(value)}
+                    />
+                    {value === 'current'
+                      ? '当前图'
+                      : value === 'all'
+                        ? `全部 ${scored.length}`
+                        : `筛选 ${visibleSamples.length}`}
+                  </label>
+                ))}
+              </div>
+              <button
+                disabled={disabled}
+                onClick={() => {
+                  setFilters(beforeAdjust);
+                  setAdjusting(false);
+                }}
+              >
+                取消
+              </button>
+              <button type='button' className='primary' disabled={!canApplyFilters} onClick={handleApply}>
+                应用至 {targets.length} 张
+              </button>
+            </div>
+          </section>
+        )}
+        <footer className={styles.legend} hidden={adjusting}>
           <p>原始置信度 · {selectedSample ? '双模型取较高分' : '同名标签取最高分'}</p>
           <ul className={styles.legendScale} role='list' aria-label='置信度色阶'>
             {SCORE_TICKS.map((score) => (

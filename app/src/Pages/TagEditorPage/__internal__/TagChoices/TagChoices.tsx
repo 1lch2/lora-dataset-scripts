@@ -32,16 +32,18 @@ export function TagChoices({ frequency = false }: TagChoicesProps) {
               <span className='tagText'>{tag}</span>
               <span className='tagCount'>[{count}]</span>
             </button>
-            <button
-              type='button'
-              className={marked ? 'active' : ''}
-              aria-label={`${removing ? '选择待删除标签' : '排除'} ${tag}`}
-              aria-pressed={marked}
-              disabled={v.busy}
-              onClick={removing ? handleToggleRemoval : () => v.tags.handleToggleFilter('notTag', tag)}
-            >
-              −
-            </button>
+            {!removing && (
+              <button
+                type='button'
+                className={marked ? 'active' : ''}
+                aria-label={`排除 ${tag}`}
+                aria-pressed={marked}
+                disabled={v.busy}
+                onClick={() => v.tags.handleToggleFilter('notTag', tag)}
+              >
+                −
+              </button>
+            )}
           </div>
         );
       })}

@@ -1,0 +1,146 @@
+.panel:global(#batchToolPanel) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: var(--review-space-3);
+  gap: var(--review-space-2);
+}
+.inputs,
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--review-space-2);
+  min-height: 0;
+}
+.inputs {
+  flex: none;
+  max-height: 55%;
+  overflow: auto;
+}
+.inputs > * {
+  flex: none;
+}
+.operation,
+.entry,
+.hints,
+.footer,
+.tokens {
+  display: flex;
+  align-items: center;
+  gap: var(--review-space-2);
+}
+.operation > div,
+.tokens,
+.entry textarea {
+  flex: 1;
+  min-width: 0;
+}
+.entry textarea {
+  resize: none;
+  min-height: 36px;
+}
+.tokens button {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tokens small,
+.entry label,
+.hints small {
+  flex: none;
+  white-space: nowrap;
+}
+.inputs > div:global(#matchInputs) {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+}
+.inputs :global(#matchInputs) :global(.fieldRow) {
+  grid-column: 1/-1;
+  align-items: center;
+}
+.inputs :global(#matchInputs) label {
+  flex-direction: row;
+  align-items: center;
+  white-space: nowrap;
+  gap: 6px;
+}
+.inputs :global(#matchInputs) p {
+  grid-column: 1/-1;
+}
+.picker,
+.preview,
+.cleanup {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--color-review-line);
+  padding-top: var(--review-space-2);
+}
+.search {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) repeat(3, auto auto);
+  align-items: center;
+  column-gap: var(--review-space-2);
+}
+.search label {
+  font-size: var(--review-text-xs);
+  white-space: nowrap;
+}
+.search label:not(:first-child) {
+  justify-self: end;
+  margin-inline-start: var(--review-space-2);
+}
+.search input {
+  min-width: 0;
+  width: 100%;
+}
+.hints {
+  color: var(--color-review-muted);
+  font-size: var(--review-text-xs);
+}
+.hints span {
+  flex: 1;
+  min-width: 0;
+}
+.hints div {
+  display: flex;
+  gap: 4px;
+}
+.hints div button {
+  font-size: var(--review-text-xs);
+  padding-inline: 6px;
+}
+.footer {
+  flex: none;
+  border-top: 1px solid var(--color-review-line);
+  padding-top: var(--review-space-2);
+}
+.footer strong {
+  margin-right: auto;
+}
+.panel .footer button {
+  width: auto;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.inputs :global(#matchInputs) input:not([type='checkbox']) {
+  flex: 1;
+  min-width: 0;
+}
+.picker :global(.tagChoice) :global(.tagChip)[aria-pressed='true'] {
+  background: var(--color-review-accent);
+  color: var(--color-review-surface);
+}
+.picker :global(.tagChip)[aria-pressed='true'] :global(.tagCount) {
+  color: inherit;
+}
+.picker :global(.tagChoice) :global(.tagChip):only-child {
+  border-radius: var(--review-radius);
+  border-left: 1px solid var(--color-review-line);
+}
+.picker :global(.tagChoice) :global(.tagChip):only-child[aria-pressed='false']::before {
+  display: none;
+}

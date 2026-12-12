@@ -50,6 +50,7 @@ export function CropEditor() {
   }
   return (
     <main id='cropView' role='tabpanel' aria-labelledby='cropTab' hidden={v.stage !== 'crop'}>
+      {!v.source && <p className='emptyState'>当前条件下没有图片，请调整左侧筛选。</p>}
       <section className='editor' hidden={!v.source}>
         <div className='editorHeading'>
           <div className='sourceHeadingInfo'>
@@ -76,6 +77,7 @@ export function CropEditor() {
           <figure className='workingFigure'>
             {subjectCropping ? <figcaption>裁切主体 · 在完整图上拖出主体范围</figcaption> : null}
             <CropCanvas
+              key={JSON.stringify([v.source?.id, subjectCropping, v.candidate?.id, v.candidate?.box])}
               image={
                 v.source?.working
                   ? imageUrl(v.source, subjectCropping ? 'original' : 'working', v.state!.updated_at)
@@ -226,7 +228,13 @@ export function CropEditor() {
               aria-label='查看完整原图'
               disabled={v.busy}
               onClick={() => {
-                if (v.source?.working) v.setPreviewImage(imageUrl(v.source, 'original', v.state!.updated_at));
+                if (v.source?.working)
+                  v.setPreviewImage(
+                    imageUrl(v.source, 'original', v.state!.updated_at),
+                    v.tags.filteredSources
+                      .filter((s) => s.working)
+                      .map((s) => imageUrl(s, 'original', v.state!.updated_at)),
+                  );
               }}
             >
               <img
@@ -281,19 +289,19 @@ export function CropEditor() {
             ) : (
               <>
                 <button
-                  id='saveCrop'
-                  disabled={v.processing || !v.dirty || !v.box || v.full}
-                  onClick={() => v.handleAction('saveCrop')}
-                >
-                  保存修改
-                </button>
-                <button
                   id='deleteCrop'
                   className='destructive'
                   disabled={v.processing || v.full || (!v.candidate && !v.box)}
                   onClick={() => v.handleAction('deleteCrop')}
                 >
                   删除裁切
+                </button>
+                <button
+                  id='saveCrop'
+                  disabled={v.processing || !v.dirty || !v.box || v.full}
+                  onClick={() => v.handleAction('saveCrop')}
+                >
+                  保存为待审
                 </button>
                 <button
                   id='acceptCrop'

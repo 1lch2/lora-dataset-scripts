@@ -24,9 +24,23 @@
   grid-template-columns: minmax(0, 1fr) 120px;
   gap: var(--review-space-4);
 }
-.search :global(.filters) {
-  padding: 0;
-  border: none;
+.conditions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-content: safe center;
+  max-height: 64px;
+  overflow: auto;
+  color: var(--color-review-muted);
+  font-size: var(--review-text-xs);
+}
+.conditions button {
+  font-size: inherit;
+  padding: 2px 5px;
+  min-height: 22px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
 }
 .search label {
   margin: 0;

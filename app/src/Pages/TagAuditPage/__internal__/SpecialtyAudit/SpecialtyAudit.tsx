@@ -49,7 +49,7 @@ function SpecialtyObservation({ label, result }: SpecialtyObservationProps) {
   return (
     <div>
       <strong>
-        {label} · {result.model} · {result.state ? STATE_LABELS[result.state] : '失败'}
+        {label} · {result.state ? STATE_LABELS[result.state] : '失败'}
         {result.stale ? '（已过期）' : ''}
       </strong>
       <p>
@@ -198,7 +198,14 @@ export function SpecialtyAudit({ options, disabled, onOpenCostumeReference }: Sp
           <p role='alert'>{v.job.errors.join('；')}</p>
         ) : null}
         {!scope ? <p>确认检查对象后可运行专项。</p> : null}
-        {scope && !visible.length ? <p>当前筛选下没有样本。</p> : null}
+        {scope && !visible.length ? (
+          <div className={styles.empty}>
+            <p>{targets.length ? '当前筛选没有匹配项' : '没有参考图以外的可检查样本'}</p>
+            {filter !== 'all' && targets.length > 0 && (
+              <button onClick={() => handleFilter('all')}>清除筛选</button>
+            )}
+          </div>
+        ) : null}
         {visible.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE).map((target) => {
           const [source, candidate] = target;
           const key = imageKey(source, candidate);
@@ -210,14 +217,16 @@ export function SpecialtyAudit({ options, disabled, onOpenCostumeReference }: Sp
               <button
                 type='button'
                 className={`${styles.imageButton} ${formStyles.customButton}`}
-                onClick={() => v.setPreviewImage(url)}
+                onClick={() =>
+                  v.setPreviewImage(
+                    url,
+                    visible.map(([s, c]) => imageUrl(s, 'tag', updatedAt, c)),
+                  )
+                }
               >
                 <img src={url} alt={`查看 ${source.relative} · ${candidate.id}`} loading='lazy' />
               </button>
               <div className={styles.detail}>
-                <span>
-                  {source.relative} · {candidate.id}
-                </span>
                 {scope && !sample ? <strong>未检查</strong> : null}
                 {sample?.review ? (
                   <strong>
@@ -227,6 +236,17 @@ export function SpecialtyAudit({ options, disabled, onOpenCostumeReference }: Sp
                 ) : null}
                 {sample?.local ? <SpecialtyObservation label='本地观察' result={sample.local} /> : null}
                 {sample?.external ? <SpecialtyObservation label='外部观察' result={sample.external} /> : null}
+                <small className={styles.file} title={source.relative}>
+                  {source.relative} · {candidate.id}
+                </small>
+                {sample && (
+                  <details className={styles.evidence}>
+                    <summary>原始判断</summary>
+                    {sample.local && <p>本地模型　{sample.local.model}</p>}
+                    {sample.external && <p>外部模型　{sample.external.model}</p>}
+                    <p>当前标签　{candidate.tag.tags.join(', ')}</p>
+                  </details>
+                )}
                 {scope ? (
                   <div className={styles.toolbar}>
                     <Select<TagAuditSpecialtyState | ''>

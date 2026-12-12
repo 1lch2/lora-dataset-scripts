@@ -1,3 +1,4 @@
+import { ExportDialog } from './__internal__/ExportDialog';
 import { Activity, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getSessionInfo } from '../api/client';
@@ -41,9 +42,14 @@ function Workspace({ session }: WorkspaceProps) {
             onToast={review.showToast}
           />
           <CropPage />
-          {review.stage === 'tagging' && runDirectory ? (
-            <TaggingPage key={`tagging:${runDirectory}`} />
-          ) : null}
+          {runDirectory && (
+            <Activity
+              key={`tagging:${runDirectory}`}
+              mode={review.stage === 'tagging' ? 'visible' : 'hidden'}
+            >
+              <TaggingPage />
+            </Activity>
+          )}
           <Activity mode={review.stage === 'tag' ? 'visible' : 'hidden'}>
             <TagEditorPage />
           </Activity>
@@ -56,9 +62,11 @@ function Workspace({ session }: WorkspaceProps) {
         {review.stage !== 'home' ? <StatusBar /> : null}
         <PreviewDialog
           image={review.previewImage}
+          images={review.previewImages}
           alt='样本大图'
           onClose={() => review.setPreviewImage('')}
         />
+        {review.exportOpen && review.state?.datasetLoaded && <ExportDialog state={review.state} />}
         {review.pendingChange && (
           <dialog
             ref={draftDialog}

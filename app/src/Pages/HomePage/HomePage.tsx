@@ -149,7 +149,7 @@ export function HomePage() {
               <div className={styles.datasetHeading}>
                 <h2 title={currentName}>{currentName}</h2>
                 <span className={styles.badge}>
-                  {currentRun.config.crop_mode === 'prepared' ? '完整打标' : '待处理'}
+                  {currentRun.config.crop_mode === 'prepared' ? '图片 + TXT' : '原始素材'}
                 </span>
                 <span className={styles.currentLabel}>当前</span>
               </div>
@@ -242,7 +242,7 @@ export function HomePage() {
                     required
                   />
                   <span>
-                    <strong>完整打标数据集</strong>
+                    <strong>图片 + TXT</strong>
                     <small>图片与同名 TXT 标签已就绪，直接编辑标签、导出。</small>
                   </span>
                 </label>
@@ -259,7 +259,7 @@ export function HomePage() {
                     required
                   />
                   <span>
-                    <strong>待处理数据集</strong>
+                    <strong>原始素材</strong>
                     <small>原始图片素材，按需超分、识别裁切和打标。</small>
                   </span>
                 </label>
@@ -351,7 +351,7 @@ export function HomePage() {
                       <span className={styles.datasetHeading}>
                         <strong title={dataset.name}>{dataset.name}</strong>
                         <span className={styles.badge}>
-                          {dataset.cropMode === 'prepared' ? '完整打标' : '待处理'}
+                          {dataset.cropMode === 'prepared' ? '图片 + TXT' : '原始素材'}
                         </span>
                         {dataset.runDir === currentRunDir ? (
                           <span className={styles.currentLabel}>当前</span>

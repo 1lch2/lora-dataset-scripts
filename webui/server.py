@@ -4,9 +4,12 @@ import mimetypes
 import os
 import secrets
 import threading
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+
+from PIL import Image, ImageOps
 
 from core.dataset_pipeline.core import DEFAULTS, Run, asset, caption_tags, is_rating_tag, run_lock
 from core.dataset_pipeline.costume_audit import prepare_costume_reference, validate_costume_description
@@ -204,6 +207,18 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
             scunet_images.clear()
             threading.Thread(target=process_scunet, args=(selected, upload, directories, options), daemon=True).start()
             return {**scunet, 'errors': []}
+
+    # 列表只需要小图。限制同时解码的大图数量，缓存压缩结果，不保留原始像素。
+    thumbnail_slots = threading.BoundedSemaphore(2)
+
+    @lru_cache(maxsize=256)
+    def thumbnail_bytes(path, modified_ns, size):
+        with Image.open(path) as image:
+            image.thumbnail((128, 128), Image.Resampling.LANCZOS)
+            with ImageOps.exif_transpose(image) as oriented:
+                data = io.BytesIO()
+                oriented.convert('RGBA').save(data, format='PNG')
+                return data.getvalue()
 
     def load_run(folder):
         overrides = {key: template[key] for key in RUNTIME_KEYS} if settings_path else None
@@ -503,15 +518,24 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     self.reply(200, data)
                 elif route.path == "/image":
                     query = parse_qs(route.query)
-                    run = load_run(directory)
-                    source = run.locate(query["source"][0])
                     kind = query.get("kind", ["working"])[0]
+                    folder = directory
+                    if kind == 'thumbnail':
+                        with thumbnail_slots:
+                            source = load_run(folder).locate(query["source"][0])
+                            path = asset(folder, source["working"])
+                            stat = path.stat()
+                            thumbnail = thumbnail_bytes(path, stat.st_mtime_ns, stat.st_size)
+                        self.reply(200, thumbnail, "image/png")
+                        return
+                    run = load_run(folder)
+                    source = run.locate(query["source"][0])
                     if kind in ("original", "working"):
                         relative = source[kind]
                     else:
                         _, candidate = run.locate(source["id"], query["candidate"][0])
                         relative = candidate["tag"]["image"]
-                    path = asset(directory, relative)
+                    path = asset(folder, relative)
                     self.reply(200, path.read_bytes(), mimetypes.guess_type(path.name)[0] or "image/png")
                 else:
                     self.reply(404, {"error": "未找到页面"})

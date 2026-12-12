@@ -321,16 +321,6 @@ h3 {
 :global(.stageActions) > button {
   flex: none;
 }
-:global(#stageStatus) {
-  flex: 1;
-  inline-size: 0;
-  color: var(--color-review-muted);
-  font-size: 12px;
-  overflow: hidden;
-  text-align: end;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 :global(.stageActions) button {
   white-space: nowrap;
 }
@@ -494,6 +484,8 @@ figcaption {
   border-radius: 4px;
 }
 canvas {
+  flex: none;
+  max-width: none;
   display: block;
   touch-action: none;
   user-select: none;
@@ -779,10 +771,6 @@ body:global(.tagEditing) :global(#tagView) {
 :global(#singleName) {
   overflow-wrap: anywhere;
 }
-:global(#previewTags) {
-  margin-bottom: 8px;
-  width: 100%;
-}
 :global(.card) {
   position: relative;
   border: 1px solid var(--color-review-line);
@@ -854,12 +842,6 @@ body:global(.tagEditing) :global(#tagView) {
   grid-template-columns: 3fr;
   grid-auto-columns: minmax(max-content, 1fr);
   gap: var(--review-space-2);
-  padding-block: var(--review-space-3);
-  margin-bottom: var(--review-space-3);
-  border-bottom: 1px solid var(--color-review-line);
-}
-:global(#batchTabs) {
-  margin-bottom: var(--review-space-4);
 }
 :global(#batchToolPanel) :global(#tagInputGroup),
 :global(#batchToolPanel) :global(#matchInputs) > label {
@@ -870,26 +852,6 @@ body:global(.tagEditing) :global(#tagView) {
   flex: none;
   align-self: center;
 }
-:global(.batchApply) {
-  display: flex;
-  gap: 8px;
-  margin: 12px 0 14px;
-}
-:global(.batchApply) :global(#previewTags) {
-  flex: 0 0 120px;
-  margin: 0;
-}
-:global(.batchApply) :global(#applyTags) {
-  flex: 1;
-  margin: 0;
-}
-:global(.batchTagPicker) {
-  border-top: 1px solid var(--color-review-line);
-  padding-top: 14px;
-}
-:global(.batchTagPicker) h3 {
-  margin: 0 0 6px;
-}
 :global(#frequencySearchError):empty {
   display: none;
 }
@@ -898,7 +860,7 @@ body:global(.tagEditing) :global(#tagView) {
   flex-wrap: wrap;
   gap: 5px;
   margin-top: 10px;
-  max-height: 210px;
+  min-height: 100px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -909,14 +871,6 @@ body:global(.tagEditing) :global(#tagView) {
   gap: 6px;
   margin: 6px 0;
 }
-:global(.compactActions) :global(#applyTags) {
-  width: auto;
-  margin: 0;
-}
-:global(.compactActions) :global(#previewTags) {
-  width: auto;
-  margin: 0;
-}
 :global(.batchScope) {
   display: flex;
   align-items: center;
@@ -925,14 +879,10 @@ body:global(.tagEditing) :global(#tagView) {
 :global(#editScope) {
   flex: 1;
 }
-:global(#batchToolPanel) :global(.toolHeading) {
-  padding: 4px 0;
-}
-:global(#batchToolPanel) label {
-  margin-bottom: 6px;
-}
-:global(#batchToolPanel) :global(.hint) {
-  margin: 5px 0;
+:global(#batchToolPanel) label,
+:global(#batchToolPanel) :global(.hint),
+:global(#batchToolPanel) :global(#commonTags) {
+  margin: 0;
 }
 :global(#batchToolPanel) :global(#commonTags) {
   white-space: nowrap;
@@ -943,8 +893,9 @@ body:global(.tagEditing) :global(#tagView) {
   min-width: 0;
 }
 :global(#batchToolPanel) :global(#frequencies) {
-  max-height: none;
-  overflow: visible;
+  flex: 1;
+  align-content: flex-start;
+  margin: 0;
 }
 :global(#imageFilterBasket) {
   display: grid;
@@ -1045,6 +996,9 @@ body:global(.tagEditing) :global(#tagView) {
   color: var(--color-review-muted);
   padding: 40px 12px;
 }
+:global(.appStatus):has(:global(#jobStatus):empty):has(progress[hidden]) {
+  display: none;
+}
 :global(.appStatus) {
   display: flex;
   align-items: center;
@@ -1056,10 +1010,6 @@ body:global(.tagEditing) :global(#tagView) {
   border-top: 1px solid var(--color-review-line);
   background: var(--color-review-surface);
   font-size: 11px;
-}
-:global(#summary) {
-  color: var(--color-review-muted);
-  flex: none;
 }
 :global(#jobStatus) {
   white-space: pre-wrap;

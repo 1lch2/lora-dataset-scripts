@@ -1,0 +1,32 @@
+.dialog[open] {
+  display: grid;
+  gap: var(--review-space-4);
+  width: min(600px, 90vw);
+  height: fit-content;
+  max-height: 85dvh;
+  overflow: auto;
+  padding: var(--review-space-6);
+  background: var(--color-review-surface);
+  color: var(--color-review-ink);
+  overflow-wrap: anywhere;
+}
+.dialog dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--review-space-3);
+  padding-block: var(--review-space-3);
+  border-block: 1px solid var(--color-review-line);
+}
+.dialog dt,
+.dialog p {
+  color: var(--color-review-muted);
+}
+.dialog details {
+  max-height: 150px;
+  overflow: auto;
+}
+.dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--review-space-2);
+}

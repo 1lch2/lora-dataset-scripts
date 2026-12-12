@@ -1,0 +1,33 @@
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: var(--review-space-3);
+  gap: var(--review-space-2);
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--review-space-2);
+}
+.bar span {
+  flex: 1;
+  color: var(--color-review-muted);
+  font-size: var(--review-text-xs);
+}
+.stage {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-review-canvas-stage);
+  user-select: none;
+}
+.stage img {
+  max-width: 100%;
+  max-height: 100%;
+  margin: 0;
+  flex: none;
+}

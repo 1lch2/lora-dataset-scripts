@@ -80,10 +80,10 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: var(--review-space-4);
+  padding: var(--review-space-3);
   display: flex;
   flex-direction: column;
-  gap: var(--review-space-4);
+  gap: var(--review-space-2);
 }
 .controls,
 .filterPanel {
@@ -161,7 +161,7 @@
   flex: 1;
   flex-direction: column;
   gap: var(--review-space-2);
-  min-height: 260px;
+  min-height: 170px;
   padding-top: var(--review-space-3);
   border-top: 1px solid var(--color-review-line);
 }
@@ -177,24 +177,10 @@
   flex: none;
   margin-inline-start: auto;
 }
-.settingsDisclosure {
-  border-bottom: 1px solid var(--color-review-line);
-  padding-bottom: var(--review-space-2);
-}
-.settingsDisclosure[open] > summary {
-  margin-bottom: var(--review-space-3);
-}
 .tagScroll {
-  min-height: 120px;
+  min-height: 80px;
   overflow: auto;
-}
-/* 展开参数后由右栏统一滚动，避免滚轮在列表与外层之间切换。 */
-.results:has(.settingsDisclosure[open]) .tagPreview {
-  flex: none;
-  min-height: 0;
-}
-.results:has(.settingsDisclosure[open]) .tagScroll {
-  overflow: visible;
+  overscroll-behavior: contain;
 }
 .chips,
 .legendScale {
@@ -203,9 +189,21 @@
   list-style: none;
 }
 .chips {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: var(--review-space-1);
+}
+.chips li.scoreColor {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border: 0;
+  border-radius: var(--review-radius);
+  background: linear-gradient(
+    to right,
+    color-mix(in oklab, var(--color-review-surface), var(--score-blue) 50%) var(--score-tint),
+    var(--color-review-tint) var(--score-tint)
+  );
+  font-variant-numeric: tabular-nums;
 }
 .chips .scoreColor,
 .legendScale .scoreColor {
@@ -275,4 +273,55 @@
   justify-content: flex-end;
   gap: var(--review-space-2);
   margin-top: var(--review-space-4);
+}
+
+.kept {
+  margin-right: auto;
+}
+.filterPanel .controls {
+  padding: var(--review-space-3);
+  background: var(--color-review-canvas);
+  border-radius: var(--review-radius);
+}
+.adjust {
+  flex: none;
+  border-top: 1px solid var(--color-review-line);
+  padding-top: var(--review-space-2);
+}
+.adjust .thresholds {
+  border: 0;
+  padding: 0 0 var(--review-space-3);
+  max-width: none;
+}
+.adjust .thresholdGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.adjust .slider {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--review-space-2);
+}
+.adjust .slider > span {
+  white-space: nowrap;
+}
+.adjust .slider input {
+  flex: 1;
+}
+.scopes {
+  display: flex;
+  align-items: center;
+  gap: var(--review-space-3);
+  margin-right: auto;
+}
+.scopes label {
+  white-space: nowrap;
+  cursor: pointer;
+}
+.scopes input {
+  width: auto;
+  accent-color: var(--color-review-ink);
+}
+.scopes label:has(:disabled) {
+  opacity: 0.5;
+  cursor: default;
 }

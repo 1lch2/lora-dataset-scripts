@@ -1,0 +1,62 @@
+.filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  padding: 10px 8px 0;
+}
+.filters button {
+  padding: 5px 0;
+  font-size: var(--review-text-xs);
+}
+.filters button[aria-pressed='true'] {
+  background: var(--color-review-accent);
+  color: var(--color-review-surface);
+}
+.item {
+  position: relative;
+  margin-bottom: 5px;
+}
+.item img {
+  pointer-events: none;
+}
+.item img,
+:global(#sources) .item .retry {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 7px;
+  margin: 0;
+  padding: 0;
+  font-size: var(--review-text-xs);
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+}
+.text {
+  min-width: 0;
+}
+.text :global(.sourceName) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:global(#sources) .item button:first-child {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 48px minmax(0, 1fr);
+  min-height: 62px;
+  gap: 8px;
+  padding: 6px 34px 6px 6px;
+  margin: 0;
+}
+:global(#sources) .item .copy {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 4px;
+  width: auto;
+  padding: 5px;
+  margin: 0;
+  display: grid;
+  place-items: center;
+}

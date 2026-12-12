@@ -4,9 +4,6 @@ export function StatusBar() {
   const v = useReviewContext();
   return (
     <footer className='appStatus'>
-      <span id='summary' title={v.state?.config.run_dir}>
-        {v.state ? `${v.sources.length} 张源图` : ''}
-      </span>
       <progress
         id='jobProgress'
         hidden={

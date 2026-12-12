@@ -23,11 +23,11 @@
 }
 
 .currentPath {
-  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--color-review-muted);
+  color: var(--color-review-ink);
 }
 
 .processing {
@@ -104,4 +104,21 @@
 .help:hover .tooltip,
 .help:focus-within .tooltip {
   visibility: visible;
+}
+
+.manager {
+  background: var(--color-review-canvas);
+}
+.current svg,
+.stats {
+  flex: none;
+}
+.stats {
+  white-space: nowrap;
+  padding-left: var(--review-space-4);
+  border-left: 1px solid var(--color-review-control);
+  color: var(--color-review-muted);
+}
+.stats strong {
+  color: var(--color-review-ink);
 }

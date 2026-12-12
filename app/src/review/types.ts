@@ -1,6 +1,7 @@
 export interface ReviewFields {
   group: string;
   search: string;
+  cropStatus: string;
   hasTag: string;
   notTag: string;
   hasLogic: string;

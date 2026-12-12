@@ -1,4 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useImageViewport } from '../useImageViewport';
+import styles from './styles.module.css';
+import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import type { Box } from '../../api/types';
 import type { CropCanvasProps, CropDrag } from './types';
@@ -7,7 +9,60 @@ const IMAGE_PADDING_RATIO = 0.04;
 
 export function CropCanvas({ image, box, disabled, visible, onChange }: CropCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const stageRef = useRef<HTMLDivElement>(null);
+  const viewport = useImageViewport();
+  const { stageRef } = viewport;
+  const [space, setSpace] = useState(false);
+  const [cursor, setCursor] = useState('crosshair');
+  const [past, setPast] = useState<(Box | null)[]>([]);
+  const [future, setFuture] = useState<Box[]>([]);
+  function handleUndo() {
+    if (!past.length || !box || dragRef.current) return;
+    setFuture([...future, box]);
+    onChange(past[past.length - 1]);
+    setPast(past.slice(0, -1));
+  }
+  function handleRedo() {
+    if (!future.length || dragRef.current) return;
+    setPast([...past, box]);
+    onChange(future[future.length - 1]);
+    setFuture(future.slice(0, -1));
+  }
+  useEffect(() => {
+    if (!visible) {
+      setSpace(false);
+      setPast([]);
+      setFuture([]);
+      return;
+    }
+    function handleSpace(e: KeyboardEvent) {
+      if (e.code !== 'Space') return;
+      if (e.type === 'keyup') {
+        setSpace(false);
+        return;
+      }
+      if (
+        document.querySelector('dialog[open]') ||
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      )
+        return;
+      if (!stageRef.current?.matches(':hover, :focus-within') && !space) return;
+      e.preventDefault();
+      setSpace(true);
+    }
+    function handleBlur() {
+      setSpace(false);
+    }
+    window.addEventListener('keydown', handleSpace);
+    window.addEventListener('keyup', handleSpace);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('keydown', handleSpace);
+      window.removeEventListener('keyup', handleSpace);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, [visible, space]);
   const imageRef = useRef<HTMLImageElement | null>(null);
   const imagePaddingRef = useRef(0);
   const dragRef = useRef<CropDrag | null>(null);
@@ -57,6 +112,10 @@ export function CropCanvas({ image, box, disabled, visible, onChange }: CropCanv
   }
   useEffect(() => {
     const canvas = canvasRef.current!;
+    viewport.contentRef.current = canvas;
+    viewport.reset();
+    setPast([]);
+    setFuture([]);
     imageRef.current = null;
     imagePaddingRef.current = 0;
     dragRef.current = null;
@@ -87,7 +146,7 @@ export function CropCanvas({ image, box, disabled, visible, onChange }: CropCanv
   useEffect(() => {
     if (visible) fitCanvas();
   }, [visible]);
-  useEffect(draw, [box]);
+  useEffect(draw, [box, viewport.zoom]);
   function point(event: PointerEvent<HTMLCanvasElement>) {
     const canvas = canvasRef.current!,
       r = canvas.getBoundingClientRect();
@@ -96,11 +155,8 @@ export function CropCanvas({ image, box, disabled, visible, onChange }: CropCanv
       ((event.clientY - r.top) * canvas.height) / r.height - imagePaddingRef.current,
     ];
   }
-  function handlePointerDown(event: PointerEvent<HTMLCanvasElement>) {
-    const img = imageRef.current;
-    if (disabled || !img || event.button !== 0) return;
+  function hitTest(p: number[]) {
     const canvas = canvasRef.current!,
-      p = point(event),
       tolerance = (12 * canvas.width) / canvas.getBoundingClientRect().width;
     const corner = box
       ? [
@@ -111,10 +167,21 @@ export function CropCanvas({ image, box, disabled, visible, onChange }: CropCanv
         ].findIndex((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < tolerance)
       : -1;
     const moving = box && p[0] > box[0] && p[0] < box[2] && p[1] > box[1] && p[1] < box[3];
+    const mode = corner >= 0 ? 'corner' : moving ? 'move' : 'new';
+    const cursor = corner >= 0 ? (corner % 2 ? 'nesw-resize' : 'nwse-resize') : moving ? 'move' : 'crosshair';
+    return { mode, corner, cursor, moving };
+  }
+  function handlePointerDown(event: PointerEvent<HTMLCanvasElement>) {
+    const img = imageRef.current;
+    if (disabled || space || !img || event.button !== 0) return;
+    const canvas = canvasRef.current!,
+      p = point(event);
+    const { mode, corner, cursor, moving } = hitTest(p);
+    setCursor(cursor);
     dragRef.current = {
       p: moving ? p : p.map((v, i) => Math.max(0, Math.min(v, i === 0 ? img.width : img.height))),
       before: box && [...box],
-      mode: corner >= 0 ? 'corner' : moving ? 'move' : 'new',
+      mode,
       corner,
     };
     canvas.setPointerCapture(event.pointerId);
@@ -122,7 +189,11 @@ export function CropCanvas({ image, box, disabled, visible, onChange }: CropCanv
   function handlePointerMove(event: PointerEvent<HTMLCanvasElement>) {
     const drag = dragRef.current;
     const img = imageRef.current;
-    if (!drag || !img) return;
+    if (!img || disabled) return;
+    if (!drag) {
+      setCursor(hitTest(point(event)).cursor);
+      return;
+    }
     const p = point(event).map((v, i) => Math.max(0, Math.min(v, i === 0 ? img.width : img.height)));
     let next: Box;
     if (drag.mode === 'new')
@@ -146,26 +217,60 @@ export function CropCanvas({ image, box, disabled, visible, onChange }: CropCanv
     onChange(next);
   }
   function handlePointerUp() {
-    if (!dragRef.current) return;
+    const drag = dragRef.current;
+    if (!drag) return;
     dragRef.current = null;
     const b = boxRef.current;
-    if (b)
-      onChange(
-        [Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])].map(
-          Math.round,
-        ) as Box,
-      );
+    if (!b) return;
+    const next = [Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])].map(
+      Math.round,
+    ) as Box;
+    if (next.some((value, i) => value !== drag.before?.[i])) {
+      setPast((previous) => [...previous.slice(-49), drag.before]);
+      setFuture([]);
+    }
+    onChange(next);
+  }
+  function handleCancel() {
+    if (dragRef.current) onChange(dragRef.current.before);
+    dragRef.current = null;
   }
   return (
-    <div id='canvasStage' ref={stageRef}>
-      <canvas
-        id='canvas'
-        ref={canvasRef}
-        aria-label='工作图裁框编辑器'
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-      />
-    </div>
+    <>
+      <div className={styles.tools}>
+        <span>滚轮缩放 · 空格 + 拖动平移</span>
+        <button onClick={viewport.reset}>适应窗口</button>
+        <button disabled={disabled || !past.length} onClick={handleUndo}>
+          撤销选框
+        </button>
+        <button disabled={disabled || !future.length} onClick={handleRedo}>
+          重做选框
+        </button>
+      </div>
+      <div
+        id='canvasStage'
+        ref={stageRef}
+        style={{ cursor: viewport.panning ? 'grabbing' : space ? 'grab' : 'default' }}
+        onPointerDown={(e) => {
+          if (space && imageRef.current) viewport.handlePanStart(e);
+        }}
+        onPointerMove={viewport.handlePanMove}
+        onLostPointerCapture={viewport.handlePanEnd}
+      >
+        <canvas
+          style={{
+            transform: viewport.transform,
+            cursor: space || viewport.panning || disabled ? 'inherit' : cursor,
+          }}
+          onPointerCancel={handleCancel}
+          id='canvas'
+          ref={canvasRef}
+          aria-label='工作图裁框编辑器'
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+        />
+      </div>
+    </>
   );
 }

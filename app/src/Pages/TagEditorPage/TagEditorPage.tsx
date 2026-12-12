@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { RangeInput } from '../../components/RangeInput';
-import { CROP_NAMES, imageKey, imageUrl } from '../../review/utils';
+import { CROP_NAMES, imageKey, imageUrl, handleTabKeys, splitTags } from '../../review/utils';
 import styles from './styles.module.css';
 import formStyles from '../../components/FormControls/styles.module.css';
 import { useReviewContext } from '../../review/context';
-import { handleTabKeys } from '../../review/utils';
-import { DatasetFilters } from '../../components/DatasetFilters';
+
 import { TagFilters } from './__internal__/TagFilters';
 import { BatchEditor } from './__internal__/BatchEditor';
 import { SingleEditor } from './__internal__/SingleEditor';
@@ -39,7 +38,7 @@ export function TagEditorPage() {
               id='resetTagView'
               disabled={v.busy}
               onClick={() => v.handleAction('resetTagView')}
-              title='清空当前图片、勾选、文件名、标签筛选与搜索、图片过滤及待过滤列表'
+              title='清空当前图片、勾选、标签筛选与搜索、图片过滤及待过滤列表'
             >
               全部复位
             </button>
@@ -79,11 +78,39 @@ export function TagEditorPage() {
             </div>
           )}
           <div className={styles.search}>
-            <div id='tagDatasetFilters'>
-              <DatasetFilters
-                search={v.fields.search}
-                onSearchChange={(value) => v.handleField('search', value)}
-              />
+            <div className={styles.conditions} aria-label='当前图片筛选'>
+              {v.tags.imageFilter !== null && (
+                <button disabled={v.busy} onClick={() => v.handleAction('resetImageFilter')}>
+                  图片 {v.tags.filterCount} ×
+                </button>
+              )}
+              {(['hasTag', 'notTag'] as const).map((name) => {
+                const terms = splitTags(v.fields[name]);
+                if (!terms.length) return null;
+                const include = name === 'hasTag';
+                const logic = include ? v.fields.hasLogic : v.fields.notLogic;
+                return terms.map((term, i) => (
+                  <button
+                    key={name + term}
+                    disabled={v.busy}
+                    aria-label={`移除${include ? '包含' : '排除'}条件 ${term}`}
+                    onClick={() => {
+                      const next = terms.filter((t) => t !== term);
+                      v.setField(name, next.join(', '));
+                      if (include)
+                        v.tags.setClickedTags(
+                          (previous) => new Set([...previous].filter((t) => next.includes(t))),
+                        );
+                    }}
+                  >
+                    {i === 0 ? (include ? '包含 ' : '排除 ') : logic === 'all' ? '且 ' : '或 '}
+                    {term} ×
+                  </button>
+                ));
+              })}
+              {!splitTags(v.fields.hasTag + ',' + v.fields.notTag).length && v.tags.imageFilter === null && (
+                <span>未设置筛选条件</span>
+              )}
             </div>
             <label>
               缩略图大小
@@ -120,7 +147,12 @@ export function TagEditorPage() {
                     className='imageButton'
                     key={imageKey(source, candidate)}
                     title={label}
-                    onClick={() => v.setPreviewImage(url)}
+                    onClick={() =>
+                      v.setPreviewImage(
+                        url,
+                        selectionPreview.map(([s, c]) => imageUrl(s, 'tag', v.state!.updated_at, c)),
+                      )
+                    }
                   >
                     <img src={url} alt={label} loading='lazy' />
                     <span>{label}</span>

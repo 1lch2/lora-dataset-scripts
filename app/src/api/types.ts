@@ -46,11 +46,14 @@ export interface Source {
   error?: string;
   notes?: string[];
   working?: string;
+  prepare_key?: string;
   person_index?: number;
   detection?: { persons: { score: number }[] };
   candidates: Candidate[];
 }
 export interface RunInfo {
+  exports?: Record<string, string>;
+  export_pending?: Record<string, string>;
   tag_edit_undo?: { id: string; mode: 'remove' | 'replace'; count: number };
   tag_audit?: TagAuditInfo;
   tagging_options?: { mode: TaggingMode; filters: TaggingFilters };

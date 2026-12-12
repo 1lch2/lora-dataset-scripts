@@ -1,0 +1,45 @@
+.gallery {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.large {
+  position: absolute;
+  inset: 0;
+  background: var(--color-review-canvas);
+  padding: var(--review-space-2);
+}
+.large :global(.imageButton),
+.large :global(.imageButton) img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  max-height: none;
+}
+.gallery .zoom {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  padding: 0;
+  background: var(--color-review-surface);
+  color: var(--color-review-ink);
+  opacity: 0.85;
+}
+.gallery .zoom:hover,
+.gallery .zoom:focus-visible {
+  opacity: 1;
+  border-color: currentColor;
+}
+
+.edit {
+  position: absolute;
+  bottom: var(--review-space-2);
+  left: 50%;
+  transform: translateX(-50%);
+}

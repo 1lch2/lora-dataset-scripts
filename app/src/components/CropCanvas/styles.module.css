@@ -1,0 +1,16 @@
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--review-space-2);
+  margin-bottom: var(--review-space-2);
+  font-size: var(--review-text-xs);
+  color: var(--color-review-muted);
+}
+.tools span {
+  flex: 1;
+}
+.tools button {
+  font-size: inherit;
+  padding: 4px 8px;
+  white-space: nowrap;
+}

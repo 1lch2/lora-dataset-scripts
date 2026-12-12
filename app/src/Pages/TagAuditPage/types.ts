@@ -44,6 +44,8 @@ export interface AuditRow {
   name: string;
   status: ResultStatus;
   alternate?: boolean;
+  executionId?: string;
+  regions?: TagAuditCostumeSample['regions'];
   reason?: string;
   finding?: TagAuditFinding;
 }

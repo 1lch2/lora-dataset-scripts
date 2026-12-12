@@ -4,7 +4,7 @@ import { getJobInfo, getRunInfo, updateReview } from '../api/client';
 import type { Box, EditRequest, JobInfo, PreviewInfo, RunInfo, SessionInfo, Source } from '../api/types';
 import type { ToastMessage, ToastVariant } from '../components/Toast';
 import { CROP_NAMES, splitTags } from './utils';
-import { useTags } from './useTags';
+import { cropStatus, useTags } from './useTags';
 import { INITIAL_FIELDS } from './constants';
 import type { FieldName, PendingChange, ReviewStage } from './types';
 
@@ -26,7 +26,14 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [jobStatus, setJobStatus] = useState('');
   const [preview, setPreview] = useState<PreviewInfo>();
-  const [previewImage, setPreviewImage] = useState('');
+  const [previewImages, setPreviewImages] = useState<string[]>([]);
+  const [previewImage, setPreviewUrl] = useState('');
+  function setPreviewImage(url: string, images: string[] = []) {
+    const list = images.includes(url) ? [...new Set(images)] : [url];
+    setPreviewImages(url ? list : []);
+    setPreviewUrl(url);
+  }
+  const [exportOpen, setExportOpen] = useState(false);
   const [reviewAdvance, setReviewAdvance] = useState(0);
   const [datasetSwitching, setDatasetSwitching] = useState(false);
   const handledJob = useRef<string | undefined>(undefined);
@@ -164,7 +171,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
       })
       .catch((error) => {
         handledJob.current = undefined;
-        setJobStatus(`${error.message}，正在重连；可用“刷新数据”核对已保存结果。`);
+        setJobStatus(`${error.message}，正在重连；可用“同步”核对已保存结果。`);
       });
   }, [job, busy, client]);
   useEffect(() => {
@@ -320,7 +327,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     );
     const si = list.findIndex((s) => s.id === previousSource);
     const nextSource = [...list.slice(si + 1), ...list.slice(0, si)].find(
-      (s) => !s.error && s.candidates.some((c) => c.status === 'pending'),
+      (s) => ['pending', 'all'].includes(fields.cropStatus) && cropStatus(s) === 'pending',
     );
     if (nextSource) {
       setSourceId(nextSource.id);
@@ -490,7 +497,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
       if (!source) return;
       return startJob('start_detect', source.id);
     },
-    exportDataset: () => startJob('export'),
+    exportDataset: () => setExportOpen(true),
     refresh: async () => {
       try {
         if (!processing && state?.datasetLoaded) {
@@ -567,7 +574,6 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
       setFields((p) => ({
         ...p,
         group: '',
-        search: '',
         frequencySearch: '',
         frequencySearchMode: INITIAL_FIELDS.frequencySearchMode,
         tagSearchMode: INITIAL_FIELDS.tagSearchMode,
@@ -602,6 +608,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
       }));
     },
     restore: () => edit({ action: 'tags', selections: tags.targets, operation: { mode: 'restore' } }),
+    closePreview: () => setPreview(undefined),
     previewTags: async () => {
       try {
         const data = await previewMutation.mutateAsync({
@@ -661,6 +668,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
       dirty &&
       editingSource &&
       ((name === 'group' && value && editingSource.group !== value) ||
+        (name === 'cropStatus' && value !== 'all' && cropStatus(editingSource) !== value) ||
         (name === 'search' && !editingSource.relative.toLowerCase().includes(value.toLowerCase())))
     )
       return guardDraft(() => setField(name, value));
@@ -694,6 +702,12 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
       });
     },
     guardDraft,
+    exportOpen,
+    closeExport: () => setExportOpen(false),
+    confirmExport: () => {
+      setExportOpen(false);
+      void startJob('export');
+    },
     pendingChange,
     handleDraftDecision,
     dirty,
@@ -713,6 +727,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     showToast,
     dismissToast,
     preview: visiblePreview,
+    previewImages,
     previewImage,
     setPreviewImage,
     tags,
@@ -736,7 +751,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     replaceSourceImage,
     sources,
     jobStatus: jobQuery.error
-      ? `${jobQuery.error.message}，正在重连；可用“刷新数据”核对已保存结果。`
+      ? `${jobQuery.error.message}，正在重连；可用“同步”核对已保存结果。`
       : job.status === 'running'
         ? job.action === 'start_tag'
           ? `已处理 ${job.done} / ${job.total} 份。`

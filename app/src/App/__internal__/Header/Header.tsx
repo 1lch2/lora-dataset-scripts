@@ -160,7 +160,6 @@ export function Header() {
         </button>
       </nav>
       <div className='stageActions' hidden={v.stage === 'home'}>
-        <span id='stageStatus'>{v.stageStatus}</span>
         <button
           id='exportDataset'
           className='primary'
@@ -169,22 +168,6 @@ export function Header() {
           onClick={() => v.handleAction('exportDataset')}
         >
           导出训练集
-        </button>
-        <button
-          id='openWorkdir'
-          title='在文件资源管理器中打开当前图片工作目录'
-          disabled={v.processing || !v.state?.datasetLoaded}
-          onClick={() => v.handleAction('openWorkdir')}
-        >
-          打开工作目录
-        </button>
-        <button
-          id='refresh'
-          title='同步目录文件和已保存记录，不执行图片处理'
-          disabled={v.processing || !v.state?.datasetLoaded}
-          onClick={() => v.handleAction('refresh')}
-        >
-          刷新
         </button>
       </div>
       {v.session.settingsEnabled ? <Settings icon={<HeaderIcon name='settings' />} /> : null}

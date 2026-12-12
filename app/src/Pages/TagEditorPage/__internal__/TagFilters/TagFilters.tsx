@@ -82,7 +82,10 @@ export function TagFilters() {
             disabled={v.busy}
             onClick={() => {
               if (v.tags.focused)
-                v.setPreviewImage(imageUrl(v.tags.focused[0], 'tag', v.state!.updated_at, v.tags.focused[1]));
+                v.setPreviewImage(
+                  imageUrl(v.tags.focused[0], 'tag', v.state!.updated_at, v.tags.focused[1]),
+                  v.tags.visibleTags.map(([s, c]) => imageUrl(s, 'tag', v.state!.updated_at, c)),
+                );
             }}
           >
             查看大图

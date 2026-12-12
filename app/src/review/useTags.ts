@@ -3,6 +3,11 @@ import type { FieldName, ReviewFields } from './types';
 import type { Source, TagImage } from '../api/types';
 import { imageKey, sortedCounts, splitTags, tagContains, tagMatcher } from './utils';
 
+export function cropStatus(source: Source) {
+  if (source.error) return 'error';
+  return source.candidates.some((c) => c.status === 'pending') ? 'pending' : 'complete';
+}
+
 export function useTags(
   sources: Source[],
   fields: ReviewFields,
@@ -16,6 +21,7 @@ export function useTags(
   const {
     allImages,
     allTargets,
+    searched,
     filteredSources,
     visibleTags,
     focused,
@@ -39,13 +45,15 @@ export function useTags(
       s.candidates.filter((c) => c.status === 'accepted' && c.tag).map((c) => [s, c] as TagImage),
     );
     const allTargets = allImages.filter(([, c]) => c.tag_current).map(([s, c]) => [s.id, c.id]);
-    const filteredSources = sources.filter(
-      (s) =>
-        (!fields.group || s.group === fields.group) &&
-        s.relative.toLowerCase().includes(fields.search.toLowerCase()),
+    const grouped = sources.filter((s) => !fields.group || s.group === fields.group);
+    const searched = grouped.filter((s) => s.relative.toLowerCase().includes(fields.search.toLowerCase()));
+    const filteredSources = searched.filter(
+      (s) => fields.cropStatus === 'all' || cropStatus(s) === fields.cropStatus,
     );
     const baseImages = allImages.filter(
-      ([s, c]) => filteredSources.includes(s) && (imageFilter === null || imageFilter.has(imageKey(s, c))),
+      ([s, c]) =>
+        (!fields.group || s.group === fields.group) &&
+        (imageFilter === null || imageFilter.has(imageKey(s, c))),
     );
     const positive = splitTags(fields.hasTag),
       negative = splitTags(fields.notTag);
@@ -99,6 +107,7 @@ export function useTags(
     return {
       allImages,
       allTargets,
+      searched,
       filteredSources,
       visibleTags,
       focused,
@@ -150,6 +159,7 @@ export function useTags(
     setClickedTags,
     allImages,
     allTargets,
+    searched,
     filteredSources,
     visibleTags,
     selections,

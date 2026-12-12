@@ -120,12 +120,28 @@ function getFindingTags(finding: TagAuditFinding) {
   return finding.tags ?? (finding.tag ? [finding.tag] : []);
 }
 
-function getAdditionRowTitle(row: AuditRow, costumeMode: boolean, featureTags?: string[]) {
-  if (row.status === 'minor') return COSTUME_STATUS_LABELS.minor;
-  const tags = row.finding ? getFindingTags(row.finding) : costumeMode ? [COSTUME_TAG] : featureTags;
-  const labels = costumeMode ? COSTUME_STATUS_LABELS : FEATURE_STATUS_LABELS;
-  return `${tags?.join(' + ')} · ${labels[row.status]}`;
+function getResultStatus(row: AuditRow, mode: AuditMode) {
+  if (mode === 'anomaly' && row.finding) return STATUS_LABELS[row.finding.status];
+  if (mode === 'costume' || row.status === 'minor') return COSTUME_STATUS_LABELS[row.status];
+  return FEATURE_STATUS_LABELS[row.status];
 }
+
+function getResultTitle(row: AuditRow, mode: AuditMode, featureTags?: string[]) {
+  if (mode === 'anomaly' && !row.finding) return '错标检查';
+  if (row.status === 'minor') return '服装局部差异';
+  const tags = row.finding ? getFindingTags(row.finding) : mode === 'costume' ? [COSTUME_TAG] : featureTags;
+  if (row.status === 'pending')
+    return `${mode === 'anomaly' ? '建议删除' : '建议添加'}  ${tags?.join(' + ')}`;
+  return tags?.join(' + ') || '检查结果';
+}
+
+const REGION_NAMES = {
+  top: '上衣',
+  outerwear: '外套',
+  bottom: '下装',
+  footwear: '鞋袜',
+  headwear: '头部配饰',
+};
 
 function isRetryStatus(status: AuditFilter): status is AuditRetryStatus {
   return status === 'failed' || status === 'uncertain';
@@ -996,6 +1012,34 @@ export function TagAuditPage() {
   const costumeReferenceUrl = costumeSample
     ? getImageUrl(costumeSample[0], 'tag', updatedAt, costumeSample[1])
     : '';
+  const round = costumeMode ? costumeRun : latest;
+  const checked = anomalyMode ? (audit?.samples?.length ?? 0) : rows.length;
+  const hasRun = anomalyMode ? !!(audit?.anomalyRunId || checked || rows.length) : !!round;
+  const hasFilters = status !== 'all' || category !== 'all';
+  const incomplete = !anomalyMode && round && round.samples.length < round.total;
+  const defaultView =
+    category === 'all' && (status === 'pending' || status === 'alternate' || status === 'all');
+  function emptyMessage() {
+    if (activeAudit) return '检查进行中，请稍候';
+    if (v.job.action === 'start_audit' && v.job.status === 'failed' && !v.job.auditSpecialty) {
+      const failedHere =
+        (costumeMode && v.job.auditCostume) ||
+        (featureMode && v.job.auditFeature && v.job.auditFeature.id === feature?.id) ||
+        (anomalyMode && !v.job.auditCostume && !v.job.auditFeature);
+      if (failedHere) return '最近一次检查中断，请查看任务错误后重试';
+    }
+    if (!hasRun) {
+      if (costumeMode) return '在右侧选择参考图，确认服装描述后运行检查。';
+      if (featureMode) return featureEmptyMessage;
+      return '在右侧确认禁用标签和检查范围后，点击「运行检查，不改标签」。';
+    }
+    if (!defaultView || pending) return '当前筛选没有匹配项';
+    if (failed.length || uncertain.length) return '还有样本需要复核';
+    if (incomplete) return '本轮检查记录不完整';
+    if (!checked) return '本轮暂无可查看的样本记录';
+    if (status === 'alternate') return '当前没有识别为换装的样本';
+    return anomalyMode ? '✓ 本轮没有待处理项' : '✓ 本轮没有待补标项';
+  }
   const checkContent = (
     <>
       {descriptionUpload ? (
@@ -1012,17 +1056,17 @@ export function TagAuditPage() {
           onClose={handleConfirmationClose}
         />
       ) : null}
-      <section className={`tagGallery ${styles.results}`} aria-label={`${modeTitle}结果`}>
+      <section className={`tagGallery ${styles.results} ${styles.review}`} aria-label={`${modeTitle}结果`}>
         <div className={styles.toolbar}>
           <h2>{modeTitle}</h2>
           {anomalyMode ? <span>待处理 {pending} 项</span> : null}
-          {anomalyMode && status !== 'uncertain' && uncertain.length ? (
-            <button type='button' onClick={() => handleFilter('uncertain')}>
+          {status !== 'uncertain' && uncertain.length ? (
+            <button type='button' onClick={() => handleFilter('uncertain', 'all')}>
               不确定（{uncertain.length}）
             </button>
           ) : null}
           {status !== 'failed' && failed.length ? (
-            <button type='button' onClick={() => handleFilter('failed')}>
+            <button type='button' onClick={() => handleFilter('failed', 'all')}>
               失败（{failed.length}）
             </button>
           ) : null}
@@ -1072,97 +1116,101 @@ export function TagAuditPage() {
         {costumeMode && costumeRun && !costumeRun.reference.description ? (
           <p>上一轮使用旧规则，请确认标准服装描述后重新检查。</p>
         ) : null}
-        <div className={styles.toolbar}>
-          {retryStatus ? (
-            <>
+        {visible.length > 0 && (retryStatus || visiblePendingIds.length > 0 || clearStatus) && (
+          <div className={styles.toolbar}>
+            {retryStatus ? (
+              <>
+                <button
+                  type='button'
+                  className='primary'
+                  disabled={disabled || !retryable}
+                  onClick={() => handleRetryAudit(retryStatus)}
+                >
+                  重试全部{RETRY_STATUS_LABELS[retryStatus]}项（{retryable}）
+                </button>
+                {visible.length > retryable ? (
+                  <span>{visible.length - retryable} 份样本已不在有效范围</span>
+                ) : null}
+              </>
+            ) : visiblePendingIds.length ? (
+              <>
+                <button
+                  disabled={disabled || !pagePendingIds.length}
+                  onClick={() => setSelected(new Set(pagePendingIds))}
+                >
+                  选择本页{anomalyMode ? '待处理项' : '待补标项'}
+                </button>
+                <button
+                  type='button'
+                  disabled={disabled || !visiblePendingIds.length}
+                  onClick={() => setSelected(new Set(visiblePendingIds))}
+                >
+                  选择当前筛选全部{anomalyMode ? '待处理项' : '待补标项'}（{visiblePendingIds.length}）
+                </button>
+              </>
+            ) : null}
+            {clearStatus ? (
               <button
                 type='button'
-                className='primary'
-                disabled={disabled || !retryable}
-                onClick={() => handleRetryAudit(retryStatus)}
+                className={styles.clearResults}
+                disabled={disabled || !visible.length}
+                onClick={handleClearResults}
               >
-                重试全部{RETRY_STATUS_LABELS[retryStatus]}项（{retryable}）
+                清空
               </button>
-              {visible.length > retryable ? (
-                <span>{visible.length - retryable} 份样本已不在有效范围</span>
-              ) : null}
-            </>
-          ) : !clearStatus || clearStatus === 'pending' ? (
-            <>
-              <button
-                disabled={disabled || !pagePendingIds.length}
-                onClick={() => setSelected(new Set(pagePendingIds))}
-              >
-                选择本页{anomalyMode ? '待处理项' : '待补标项'}
-              </button>
-              <button
-                type='button'
-                disabled={disabled || !visiblePendingIds.length}
-                onClick={() => setSelected(new Set(visiblePendingIds))}
-              >
-                选择当前筛选全部{anomalyMode ? '待处理项' : '待补标项'}（{visiblePendingIds.length}）
-              </button>
-              <button disabled={disabled || !selectedIds.length} onClick={() => setSelected(new Set())}>
-                清空选择
-              </button>
-              <button
-                className='primary'
-                disabled={disabled || !selectedIds.length}
-                onClick={() => handleDecision('apply_audit', selectedIds)}
-              >
-                {anomalyMode ? '应用所选删除' : '补标所选'}（{selectedIds.length}）
-              </button>
-              <button
-                disabled={disabled || !selectedIds.length}
-                onClick={() => handleDecision('ignore_audit', selectedIds)}
-              >
-                {anomalyMode ? '保留所选原标签' : '忽略所选'}
-              </button>
-            </>
-          ) : null}
-          {clearStatus ? (
-            <button
-              type='button'
-              className={styles.clearResults}
-              disabled={disabled || !visible.length}
-              onClick={handleClearResults}
-            >
-              清空
-            </button>
-          ) : null}
-        </div>
-        <div className={styles.list}>
+            ) : null}
+          </div>
+        )}
+        <div className={styles.list} key={JSON.stringify([mode, category, status, currentPage, feature?.id])}>
           {pageRows.map((row) => {
             const finding = row.finding;
             const url = imageUrl(row);
             const sampleStatus =
               row.status === 'failed' || (anomalyMode && row.status === 'uncertain') ? row.status : undefined;
-            const sample = sampleStatus ? editableSamples.get(`${row.source}/${row.candidate}`) : undefined;
+            const sample = editableSamples.get(`${row.source}/${row.candidate}`);
+            const statusText = getResultStatus(row, mode);
+            const model =
+              finding?.model ?? (row.executionId && audit?.executions?.[row.executionId]?.options.model);
+            const pendingItem = finding?.status === 'pending';
+            const marked = pendingItem && selected.has(finding.id);
+
             return (
-              <article key={row.id} className={styles.finding}>
+              <article key={row.id} className={`${styles.finding} ${styles.card}`} data-selected={marked}>
+                {pendingItem && (
+                  <label className={styles.mark}>
+                    <input
+                      type='checkbox'
+                      checked={selected.has(finding.id)}
+                      disabled={disabled}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        setSelected((previous) => {
+                          const next = new Set(previous);
+                          if (checked) next.add(finding.id);
+                          else next.delete(finding.id);
+                          return next;
+                        });
+                      }}
+                    />
+                    <span className='sr-only'>选择此项 {row.name}</span>
+                  </label>
+                )}
                 <button
                   className={`${styles.imageButton} ${formStyles.customButton}`}
                   aria-label={`查看 ${row.name}`}
-                  onClick={() => v.setPreviewImage(url)}
+                  onClick={() => v.setPreviewImage(url, visible.map(imageUrl))}
                 >
                   <img src={url} alt={row.name} loading='lazy' />
                 </button>
                 <div className={styles.detail}>
-                  <span>{row.name}</span>
-                  <strong>
-                    {!anomalyMode
-                      ? getAdditionRowTitle(row, costumeMode, latest?.feature.tags)
-                      : finding
-                        ? `${CATEGORY_LABELS[finding.category]} · ${finding.tag}`
-                        : sampleStatus && RETRY_STATUS_LABELS[sampleStatus]}
-                  </strong>
-                  <p>{row.reason}</p>
-                  {anomalyMode && finding ? (
-                    <span>
-                      建议删除：{finding.tag} · {STATUS_LABELS[finding.status]}
-                    </span>
-                  ) : null}
-                  {finding?.model ? <small>观察模型：{finding.model}</small> : null}
+                  <div className={styles.cardHeading}>
+                    <strong>{getResultTitle(row, mode, latest?.feature.tags)}</strong>
+                    <span>{pendingItem ? '待确认' : statusText}</span>
+                  </div>
+                  {row.reason && <p className={!sampleStatus ? styles.reason : undefined}>{row.reason}</p>}
+                  <small className={styles.file} title={row.name}>
+                    {row.name.replace(/^(.{10}).{12,}([^.]{5}\.[^.]+)$/, '$1…$2')}
+                  </small>
                   {anomalyMode && sample && sampleStatus ? (
                     <AuditSampleActions
                       name={row.name}
@@ -1188,55 +1236,82 @@ export function TagAuditPage() {
                       </button>
                     </div>
                   ) : null}
-                  {finding?.status === 'pending' ? (
-                    <div className={styles.toolbar}>
-                      <label>
-                        <input
-                          type='checkbox'
-                          checked={selected.has(finding.id)}
+                  <div className={styles.decisions}>
+                    <details className={styles.evidence}>
+                      <DisclosureSummary>原始判断</DisclosureSummary>
+                      {model && <p>观察模型　{model}</p>}
+                      {finding && <p>检查类型　{CATEGORY_LABELS[finding.category]}</p>}
+                      <p>当前标签　{sample ? sample.tag.tags.join(', ') || '无' : '当前标签已失效'}</p>
+                      {row.reason && <p>原始依据　{row.reason}</p>}
+                      {row.regions?.map((region) => (
+                        <p key={region.region}>
+                          {REGION_NAMES[region.region]}　参考图 · {region.reference}　当前图 · {region.target}
+                        </p>
+                      ))}
+                      <p>来源　{row.name}</p>
+                    </details>
+                    {pendingItem && (
+                      <div className={styles.toolbar}>
+                        <button
                           disabled={disabled}
-                          onChange={(event) => {
-                            const checked = event.target.checked;
-                            setSelected((previous) => {
-                              const next = new Set(previous);
-                              if (checked) next.add(finding.id);
-                              else next.delete(finding.id);
-                              return next;
-                            });
-                          }}
-                        />
-                        选择此项
-                      </label>
-                      <button disabled={disabled} onClick={() => handleDecision('apply_audit', [finding.id])}>
-                        {anomalyMode ? '应用删除' : '应用补标'}
-                      </button>
-                      <button
-                        disabled={disabled}
-                        onClick={() => handleDecision('ignore_audit', [finding.id])}
-                      >
-                        {anomalyMode ? '保留原标签' : '忽略此项'}
-                      </button>
-                    </div>
-                  ) : null}
+                          onClick={() => handleDecision('ignore_audit', [finding.id])}
+                        >
+                          {anomalyMode ? '保留原标签' : '忽略'}
+                        </button>
+                        <button
+                          className='primary'
+                          disabled={disabled}
+                          onClick={() => handleDecision('apply_audit', [finding.id])}
+                        >
+                          {anomalyMode ? '确认删除' : '确认补标'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </article>
             );
           })}
-          {!visible.length ? (
-            <p className='emptyState'>
-              {status === 'failed'
-                ? '没有失败样本。'
-                : status === 'uncertain' && anomalyMode
-                  ? '没有不确定样本。'
-                  : costumeMode && !costumeRun
-                    ? '选择标准服装参考图并确认描述后运行检查。'
-                    : featureMode && !latest
-                      ? featureEmptyMessage
-                      : '当前筛选下没有检查结果。'}
-            </p>
-          ) : null}
+          {!visible.length && (
+            <div className={styles.empty} role='status'>
+              <strong>{emptyMessage()}</strong>
+              {hasRun && !activeAudit && (
+                <>
+                  <span>
+                    已检查 {checked} 份 · 待处理 {pending} · 不确定 {uncertain.length} · 失败 {failed.length}
+                  </span>
+                  {hasFilters && rows.length > 0 && (
+                    <button onClick={() => handleFilter('all', 'all')}>
+                      {defaultView && !pending ? '查看全部检查结果' : '清除筛选'}
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
-        {visible.length ? (
+        {selectedIds.length > 0 && (
+          <div className={`${styles.toolbar} ${styles.batch}`} aria-label='批量审核'>
+            <strong>已选择 {selectedIds.length} 项</strong>
+            <button disabled={disabled || !selectedIds.length} onClick={() => setSelected(new Set())}>
+              清空选择
+            </button>
+            <button
+              className='primary'
+              disabled={disabled || !selectedIds.length}
+              onClick={() => handleDecision('apply_audit', selectedIds)}
+            >
+              {anomalyMode ? '应用所选删除' : '补标所选'}（{selectedIds.length}）
+            </button>
+            <button
+              disabled={disabled || !selectedIds.length}
+              onClick={() => handleDecision('ignore_audit', selectedIds)}
+            >
+              {anomalyMode ? '保留所选原标签' : '忽略所选'}
+            </button>
+          </div>
+        )}
+        {pageCount > 1 ? (
           <div className={styles.toolbar}>
             <button disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
               上一页
