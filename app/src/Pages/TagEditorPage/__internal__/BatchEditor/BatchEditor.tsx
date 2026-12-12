@@ -7,6 +7,7 @@ import { TagChoices } from '../TagChoices';
 
 export function BatchEditor() {
   const v = useReviewContext();
+  const undo = v.state?.tag_edit_undo;
   return (
     <div
       id='batchToolPanel'
@@ -18,12 +19,22 @@ export function BatchEditor() {
       <div className='batchDedupe'>
         <button
           id='dedupeTags'
-          className='primary'
+          title='对数据集内全部可编辑图片去重，不受筛选和勾选影响'
           disabled={v.processing || !v.tags.allTargets.length}
           onClick={() => v.handleAction('dedupeTags')}
         >
-          移除全部图片的重复标签
+          标签去重 · 全部 {v.tags.allTargets.length} 张
         </button>
+        {undo && (
+          <button
+            id='undoTagEdit'
+            disabled={v.processing}
+            title='仅撤销上一次实际修改标签的删除或替换，保留之后的添加和去重'
+            onClick={() => v.handleAction('undoTagEdit')}
+          >
+            撤销上次{undo.mode === 'remove' ? '批量删除' : '批量替换'} · {undo.count} 张
+          </button>
+        )}
       </div>
       <div className='batchScope'>
         <span>操作范围</span>
@@ -105,14 +116,15 @@ export function BatchEditor() {
       <label id='tagInputGroup' hidden={!['add', 'remove'].includes(v.mode)}>
         <span id='tagInputLabel'>{v.mode === 'remove' ? '待删除标签' : '添加标签／触发词'}</span>
         <textarea
+          key={v.tagInput}
           id='editTags'
           name='editTags'
           rows={2}
           placeholder='例如 white shirt, blue skirt…'
           autoComplete='off'
           spellCheck='false'
-          value={v.fields.editTags}
-          onChange={(event) => v.handleField('editTags', event.target.value)}
+          value={v.fields[v.tagInput]}
+          onChange={(event) => v.handleField(v.tagInput, event.target.value)}
         ></textarea>
       </label>
       <div id='replaceInputs' hidden={v.mode !== 'replace'}>

@@ -51,6 +51,7 @@ export interface Source {
   candidates: Candidate[];
 }
 export interface RunInfo {
+  tag_edit_undo?: { id: string; mode: 'remove' | 'replace'; count: number };
   tag_audit?: TagAuditInfo;
   tagging_options?: { mode: TaggingMode; filters: TaggingFilters };
   datasetLoaded: boolean;

@@ -22,6 +22,42 @@ class TagEditingTests(unittest.TestCase):
             self.assertEqual(captions[0].read_text(), "blue hair, white shirt\n")
             self.assertEqual(captions[1].read_text(), "red hair, white shirt\n")
 
+    def test_only_latest_change_can_be_undone_and_later_additions_survive(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            run = self.make_run(Path(temporary))
+            first, second = (run.directory / f"images/{i}.txt" for i in (0, 1))
+            first.write_text("blue hair, white shirt, rating:g\n", encoding="utf-8")
+            targets = [["0", "full"], ["1", "full"]]
+            run.edit_tags(targets, {"mode": "remove", "tags": ["white shirt"]})
+            old = run.data["tag_edit_undo"]["id"]
+            run.edit_tags(targets, {"mode": "match", "match": "prefix", "search": "blue", "new": "green"})
+            current = run.data["tag_edit_undo"]["id"]
+            run.edit_tags(targets, {"mode": "remove", "tags": ["missing"]})
+            run.edit_tags(targets, {"mode": "remove", "tags": ["green hair"]}, preview=True)
+            run.edit_tags(targets, {"mode": "add", "tags": ["trigger"], "prepend": True})
+            run.edit_tags(targets, {"mode": "dedupe"})
+            with self.assertRaises(ValueError):
+                run.undo_tag_edit(old)
+            self.assertEqual(first.read_text(), "trigger, green hair, rating:g\n")
+            run.undo_tag_edit(current)
+            self.assertEqual(first.read_text(), "trigger, blue hair, rating:g\n")
+            self.assertEqual(second.read_text(), "trigger, red hair\n")
+            with self.assertRaises(ValueError):
+                run.undo_tag_edit(old)
+            with self.assertRaises(ValueError):
+                run.undo_tag_edit(current)
+
+    def test_undo_refuses_entire_batch_if_one_caption_was_edited_externally(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            run = self.make_run(Path(temporary))
+            first, second = (run.directory / f"images/{i}.txt" for i in (0, 1))
+            run.edit_tags([["0", "full"], ["1", "full"]], {"mode": "remove", "tags": ["white shirt"]})
+            second.write_text("hand edited\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                run.undo_tag_edit(run.data["tag_edit_undo"]["id"])
+            self.assertEqual(first.read_text(), "blue hair\n")
+            self.assertEqual(second.read_text(), "hand edited\n")
+
     def test_match_modes_and_empty_replacement(self):
         tags = ["blue hair", "blue skirt", "dark blue", "blue"]
         cases = [("exact", ["blue hair", "blue skirt", "dark blue", "red"]),

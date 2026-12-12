@@ -364,6 +364,10 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
           data.action === 'delete_crop' ? '已删除裁切' : '已接受',
           data.action === 'delete_crop' ? previousIndex : undefined,
         );
+      else if (data.action === 'undo_tag_edit')
+        showToast(`已撤销上次批量编辑，涉及 ${result.result.changed} 张图片。`, 'success');
+      else if (data.action === 'tags' && result.result.changed !== undefined)
+        showToast(`已处理 ${result.result.total} 张图片，${result.result.changed} 张标签有变化。`, 'success');
       else showToast(data.action === 'crop' ? '裁框已保存，尚待接受或删除' : '已保存', 'success');
       return true;
     } catch (error) {
@@ -454,9 +458,10 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     height = box ? Math.abs(Math.round(box[3]) - Math.round(box[1])) : 0;
   const enough = !!box && width * height >= (state?.config.min_area || 0),
     full = candidate?.kind === 'full';
+  const tagInput: 'removalTags' | 'editTags' = fields.tagOperation === 'remove' ? 'removalTags' : 'editTags';
   const operation = {
     mode: fields.tagOperation,
-    tags: splitTags(fields.editTags),
+    tags: splitTags(fields[tagInput]),
     old: fields.oldTag,
     new: fields.tagOperation === 'match' ? fields.matchReplacement : fields.newTag,
     search: fields.matchSearch,
@@ -472,7 +477,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
       ? !fields.oldTag.trim() || !fields.newTag.trim()
       : mode === 'match'
         ? !fields.matchSearch.trim()
-        : !splitTags(fields.editTags).length);
+        : !operation.tags.length);
   const previewSignature = JSON.stringify([operation, tags.targets]);
   const currentPreviewSignature = useRef(previewSignature);
   currentPreviewSignature.current = previewSignature;
@@ -577,17 +582,21 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     showAllTags: () => tags.handleFocus(),
     chooseRemovalTags: () =>
       setField(
-        'editTags',
-        [...new Set([...splitTags(fields.editTags), ...tags.frequencies.map(([t]) => t)])].join(', '),
+        'removalTags',
+        [...new Set([...splitTags(fields.removalTags), ...tags.frequencies.map(([t]) => t)])].join(', '),
       ),
-    clearRemovalTags: () => setField('editTags', ''),
+    clearRemovalTags: () => setField('removalTags', ''),
+    undoTagEdit: () => {
+      if (!state?.tag_edit_undo) return;
+      return edit({ action: 'undo_tag_edit', runDir: state.config.run_dir, batchId: state.tag_edit_undo.id });
+    },
     dedupeTags: () => edit({ action: 'tags', selections: tags.allTargets, operation: { mode: 'dedupe' } }),
     applyTags: async () => {
       const saved = await edit({ action: 'tags', selections: tags.targets, operation });
       if (!saved || mode !== 'remove') return;
       setFields((previous) => ({
         ...previous,
-        editTags: splitTags(previous.editTags)
+        removalTags: splitTags(previous.removalTags)
           .filter((tag) => !operation.tags.includes(tag))
           .join(', '),
       }));
@@ -719,6 +728,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     enough,
     full,
     mode,
+    tagInput,
     applyDisabled,
     previewPending: previewMutation.isPending,
     handleAction,

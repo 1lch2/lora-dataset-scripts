@@ -8,7 +8,7 @@ export function TagChoices({ frequency = false }: TagChoicesProps) {
   const rows = frequency ? v.tags.frequencies : v.tags.vocabulary;
   const removing = frequency && v.mode === 'remove';
   const negative = splitTags(v.fields.notTag),
-    removals = splitTags(v.fields.editTags);
+    removals = splitTags(v.fields.removalTags);
   return (
     <>
       {rows.map(([tag, count]) => {
@@ -16,7 +16,7 @@ export function TagChoices({ frequency = false }: TagChoicesProps) {
         const selected = removing ? marked : v.tags.clickedTags.has(tag);
         function handleToggleRemoval() {
           v.setField(
-            'editTags',
+            'removalTags',
             (removals.includes(tag) ? removals.filter((t) => t !== tag) : [...removals, tag]).join(', '),
           );
         }

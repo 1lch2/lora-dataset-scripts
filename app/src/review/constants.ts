@@ -14,6 +14,7 @@ export const INITIAL_FIELDS: ReviewFields = {
   editScope: 'filtered',
   tagOperation: 'add',
   editTags: '',
+  removalTags: '',
   oldTag: '',
   newTag: '',
   matchSearch: '',

@@ -8,6 +8,7 @@ import re
 import shutil
 import tempfile
 import time
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlparse
@@ -555,22 +556,71 @@ class Run:
                                for c in changes if c['before'] != c['after']][:20]}
         if preview:
             return result
+        undo_rows = []
         for (_, candidate), change in zip(targets, changes):
             tag = candidate["tag"]
             if mode == "restore":
                 tag.setdefault("edit_history", []).append(copy.deepcopy(tag["operations"]))
                 tag.update(operations=[], restore_raw=True)
             else:
-                if mode == "dedupe" and change["before"] == change["after"]:
-                    self.write_tag_file(tag)
-                    continue
-                if mode in ("match", "sort") and change["before"] == change["after"]:
+                if mode in ("match", "replace", "remove", "sort", "dedupe") and change["before"] == change["after"]:
+                    if mode == "dedupe":
+                        self.write_tag_file(tag)
                     continue
                 tag["operations"].append(copy.deepcopy(operation))
             tag["tags"] = edited_tags(tag)
             self.write_tag_file(tag)
+            if mode in ("remove", "match", "replace"):
+                index = len(tag["operations"]) - 1
+                undo_rows.append({"source": change["source"], "candidate": change["candidate"],
+                                  "index": index, "signature": tag_edit_signature(tag, index)})
+        if undo_rows:
+            deleting = mode == "remove" or (mode == "match" and not operation.get("new"))
+            self.data["tag_edit_undo"] = {"id": uuid.uuid4().hex, "mode": "remove" if deleting else "replace",
+                                          "rows": undo_rows}
         self.save()
         return result
+
+    def undo_tag_edit(self, batch_id):
+        """只移除最近批次对应的操作，保留之后的添加与去重。"""
+        batch = self.data.get("tag_edit_undo")
+        if not batch or batch["id"] != batch_id:
+            raise ValueError("可撤销的批次已变化，请刷新后重试")
+        updates = []
+        for row in batch["rows"]:
+            source, candidate = self.locate(row["source"], row["candidate"])
+            if candidate["status"] != "accepted" or not self.current_tag(source, candidate):
+                raise ValueError("批次中的图片或标签已失效，未执行撤销")
+            tag = candidate["tag"]
+            index = row["index"]
+            operations = tag["operations"]
+            if (len(operations) <= index or tag_edit_signature(tag, index) != row["signature"]
+                    or any(op["mode"] not in ("add", "dedupe") for op in operations[index + 1:])):
+                raise ValueError(f"{source['relative']} 的标签已有后续修改，未执行撤销")
+            path = self.tag_file(tag)
+            if (not path.is_file() or path.read_text(encoding="utf-8-sig") != ", ".join(tag["tags"]) + "\n"
+                    or edited_tags(tag) != tag["tags"]):
+                raise ValueError(f"{source['relative']} 的工作标签已变化，未执行撤销")
+            restored = {**tag, "operations": operations[:index] + operations[index + 1:]}
+            restored["tags"] = edited_tags(restored)
+            updates.append((candidate, tag, restored))
+
+        # 所有样本验证通过后才写入，写入中断时复原本次已写的工作标签。
+        written = []
+        try:
+            for candidate, original, restored in updates:
+                self.write_tag_file(restored)
+                candidate["tag"] = restored
+                written.append((candidate, original))
+            del self.data["tag_edit_undo"]
+            self.save()
+        except Exception:
+            self.data["tag_edit_undo"] = batch
+            for candidate, original in reversed(written):
+                candidate["tag"] = original
+                self.write_tag_file(original)
+            raise
+        return {"changed": len(updates)}
 
     def export(self):
         self.read_tag_files()
@@ -681,6 +731,12 @@ def is_rating_tag(tag):
 
 def caption_tags(tags):
     return [tag for tag in tags if not is_rating_tag(tag)]
+
+
+def tag_edit_signature(tag, index):
+    """绑定工作图、原始标签及批次之前和当次的操作，不复制完整历史。"""
+    return digest([tag.get("key"), tag["image"], tag.get("caption"), tag["raw"], tag["auto_removed"],
+                   tag.get("restore_raw"), tag["operations"][:index + 1]])
 
 
 def edited_tags(tag):

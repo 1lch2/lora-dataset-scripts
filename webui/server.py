@@ -478,6 +478,9 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         if 'tag_audit' in data:
                             data['tag_audit'] = audit_view(run)
                         data['datasetLoaded'] = True
+                        if batch := data.get('tag_edit_undo'):
+                            data['tag_edit_undo'] = {'id': batch['id'], 'mode': batch['mode'],
+                                                     'count': len(batch['rows'])}
                         for source in data["sources"].values():
                             source['candidates'] = [c for c in source.get('candidates', []) if c['status'] != 'rejected']
                             for candidate in source.get("candidates", []):
@@ -785,6 +788,10 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             if candidate["status"] == "pending":
                                 run.change_crop(source["id"], candidate["id"], status="accepted")
                         result = {}
+                    elif action == 'undo_tag_edit':
+                        if data.get('runDir') != str(run.directory):
+                            raise ValueError('当前数据集已变化，请刷新后重试')
+                        result = run.undo_tag_edit(data.get('batchId'))
                     elif action in ("tags", "preview_tags"):
                         result = run.edit_tags(data["selections"], data["operation"], preview=action == "preview_tags")
                     elif action == "drop_tags":

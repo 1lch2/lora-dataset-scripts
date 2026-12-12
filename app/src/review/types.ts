@@ -12,6 +12,7 @@ export interface ReviewFields {
   editScope: string;
   tagOperation: string;
   editTags: string;
+  removalTags: string;
   oldTag: string;
   newTag: string;
   matchSearch: string;
