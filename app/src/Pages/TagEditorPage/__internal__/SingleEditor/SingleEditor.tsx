@@ -13,7 +13,7 @@ export function SingleEditor() {
       hidden={v.tool !== 'single'}
     >
       <h2>单图标签{v.singleDirty && ' · 未保存'}</h2>
-      <p className='hint'>点击左侧缩略图选择图片。</p>
+      <p className='hint'>点击左侧缩略图选择图片。Ctrl + S 保存，Ctrl + Enter 保存并继续。</p>
       <p id='singleName'>
         {v.tags.focused ? `${v.tags.focused[0].relative} · ${CROP_NAMES[v.tags.focused[1].kind]}` : ''}
       </p>
@@ -33,6 +33,7 @@ export function SingleEditor() {
       <p id='singleNotes' className='bad'>
         {v.tags.focused
           ? [
+              ...(!v.tags.focused[1].tag_current ? ['标签已过期，请重新打标后再编辑。'] : []),
               ...(v.tags.focused[1].tag.auto_removed.length
                 ? [
                     `${v.tags.focused[1].tag.restore_raw ? '已恢复自动删除' : '自动删除'}：${v.tags.focused[1].tag.auto_removed.join(', ')}`,

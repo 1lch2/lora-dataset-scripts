@@ -28,6 +28,15 @@ export function ScunetPage({ active, settingsActive, token, processing }: Scunet
   const { image, inputError, reading, selectImage } = useImageSelection();
   const [selectedMode, setSelectedMode] = useState<ScunetRequest['mode']>();
   const [inputDir, setInputDir] = useState('');
+  const [recursive, setRecursive] = useState(false);
+
+  function handleDirectory(value: string) {
+    // 兼容旧版递归路径，保留盘符后的分隔符。
+    if (/[\\/]\*\*$/.test(value.trimEnd())) {
+      setRecursive(true);
+      setInputDir(value.trimEnd().slice(0, -2));
+    } else setInputDir(value);
+  }
   const [outputDir, setOutputDir] = useState('');
   const [preserveTexture, setPreserveTexture] = useState(false);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
@@ -86,7 +95,15 @@ export function ScunetPage({ active, settingsActive, token, processing }: Scunet
             event.preventDefault();
             if (busy || invalidFusion) return;
             if (mode === 'batch') {
-              run.mutate({ mode, inputDir: inputDir.trim(), outputDir: outputDir.trim(), ...options });
+              run.mutate({
+                mode,
+                inputDir:
+                  recursive && inputDir.trim()
+                    ? inputDir.trim().replace(/[\\/]+$/, '') + '/**'
+                    : inputDir.trim(),
+                outputDir: outputDir.trim(),
+                ...options,
+              });
             } else if (image && !sizeError) {
               run.mutate({ mode, file: image.file, ...options });
             }
@@ -119,21 +136,26 @@ export function ScunetPage({ active, settingsActive, token, processing }: Scunet
                   <h3 id='scunetDirectoryTitle' className={formStyles.fieldTitle}>
                     处理目录
                   </h3>
-                  <label>
-                    输入目录
-                    <input
-                      name='inputDir'
-                      value={inputDir}
-                      onChange={(event) => setInputDir(event.target.value)}
-                      aria-describedby='scunetFolderHint'
-                      spellCheck={false}
-                      required
-                    />
-                  </label>
-                  <small id='scunetFolderHint'>
-                    以 <code>{'/**'}</code> 或 <code>{'\\**'}</code>{' '}
-                    结尾时包含子文件夹。普通路径只处理当前文件夹。
-                  </small>
+                  <div className={formStyles.directoryRow}>
+                    <label>
+                      输入目录
+                      <input
+                        name='inputDir'
+                        value={inputDir}
+                        onChange={(event) => handleDirectory(event.target.value)}
+                        spellCheck={false}
+                        required
+                      />
+                    </label>
+                    <label>
+                      <input
+                        type='checkbox'
+                        checked={recursive}
+                        onChange={(event) => setRecursive(event.target.checked)}
+                      />
+                      包含子目录
+                    </label>
+                  </div>
                   <label>
                     输出目录
                     <input

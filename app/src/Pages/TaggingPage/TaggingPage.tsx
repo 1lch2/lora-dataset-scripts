@@ -1,3 +1,4 @@
+import { revealReviewImage, useReviewKeys } from '../../review/useReviewKeys';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useIsFetching, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -216,6 +217,38 @@ export function TaggingPage() {
     onSettled: () => v.setDatasetSwitching(false),
   });
   const disabled = v.processing || mutation.isPending || awaitingResults;
+  function handleCancelAdjust() {
+    setFilters(beforeAdjust);
+    setAdjusting(false);
+  }
+  function handlePreviewSample() {
+    if (selectedSample)
+      v.setPreviewImage(
+        selectedSample.image,
+        visibleSamples.map((sample) => sample.image),
+      );
+  }
+  const selectedRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    revealReviewImage(selectedRef.current);
+  }, [sampleKey]);
+  useReviewKeys(v.stage === 'tagging' && !disabled, {
+    step: (direction) => {
+      const index = selectedSample
+        ? visibleSamples.indexOf(selectedSample)
+        : direction > 0
+          ? -1
+          : visibleSamples.length;
+      const next = visibleSamples[index + direction];
+      if (next) handleSample(next.key);
+    },
+    preview: selectedSample ? handlePreviewSample : undefined,
+    cancel: () => {
+      if (adjusting) handleCancelAdjust();
+      else if (settingsOpen) setSettingsOpen(false);
+      else if (selectedSample) handleSample();
+    },
+  });
   const canApplyFilters =
     !disabled &&
     targets.some(
@@ -430,6 +463,8 @@ export function TaggingPage() {
               key={sample.key}
               type='button'
               className={styles.thumbnail}
+              ref={selectedSample === sample ? selectedRef : undefined}
+              data-review-image=''
               title={sample.name}
               aria-label={`查看 ${sample.name} 的标签${sample.ratingTags.length ? ` · ${sample.ratingTags.join(' · ')}` : ''}`}
               aria-pressed={selectedSample === sample}
@@ -521,16 +556,7 @@ export function TaggingPage() {
                   />
                 </label>
                 {selectedSample ? (
-                  <button
-                    className={styles.previewButton}
-                    type='button'
-                    onClick={() =>
-                      v.setPreviewImage(
-                        selectedSample.image,
-                        visibleSamples.map((sample) => sample.image),
-                      )
-                    }
-                  >
+                  <button className={styles.previewButton} type='button' onClick={handlePreviewSample}>
                     查看大图
                   </button>
                 ) : null}
@@ -583,13 +609,7 @@ export function TaggingPage() {
                   </label>
                 ))}
               </div>
-              <button
-                disabled={disabled}
-                onClick={() => {
-                  setFilters(beforeAdjust);
-                  setAdjusting(false);
-                }}
-              >
+              <button disabled={disabled} onClick={handleCancelAdjust}>
                 取消
               </button>
               <button type='button' className='primary' disabled={!canApplyFilters} onClick={handleApply}>

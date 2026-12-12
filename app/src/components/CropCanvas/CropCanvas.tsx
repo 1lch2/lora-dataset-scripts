@@ -1,3 +1,4 @@
+import { useReviewKeys } from '../../review/useReviewKeys';
 import { useImageViewport } from '../useImageViewport';
 import styles from './styles.module.css';
 import { useEffect, useRef, useState } from 'react';
@@ -7,7 +8,7 @@ import type { CropCanvasProps, CropDrag } from './types';
 
 const IMAGE_PADDING_RATIO = 0.04;
 
-export function CropCanvas({ image, box, disabled, visible, onChange }: CropCanvasProps) {
+export function CropCanvas({ image, box, disabled, visible, onChange, onPreview }: CropCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewport = useImageViewport();
   const { stageRef } = viewport;
@@ -27,42 +28,58 @@ export function CropCanvas({ image, box, disabled, visible, onChange }: CropCanv
     onChange(future[future.length - 1]);
     setFuture(future.slice(0, -1));
   }
+  const previewOnRelease = useRef(false);
+  useReviewKeys(visible && !!image, {
+    canPan: () => !!stageRef.current?.matches(':hover'),
+    undo: disabled ? undefined : handleUndo,
+    redo: disabled ? undefined : handleRedo,
+    preview: () => {
+      if (dragRef.current) return;
+      previewOnRelease.current = true;
+      setSpace(true);
+    },
+  });
   useEffect(() => {
     if (!visible) {
+      previewOnRelease.current = false;
       setSpace(false);
       setPast([]);
       setFuture([]);
       return;
     }
-    function handleSpace(e: KeyboardEvent) {
-      if (e.code !== 'Space') return;
-      if (e.type === 'keyup') {
-        setSpace(false);
-        return;
-      }
-      if (
-        document.querySelector('dialog[open]') ||
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
-      )
-        return;
-      if (!stageRef.current?.matches(':hover, :focus-within') && !space) return;
-      e.preventDefault();
-      setSpace(true);
-    }
     function handleBlur() {
+      previewOnRelease.current = false;
       setSpace(false);
     }
-    window.addEventListener('keydown', handleSpace);
-    window.addEventListener('keyup', handleSpace);
+    function handleRelease(event: KeyboardEvent) {
+      if (event.code !== 'Space' && event.key !== ' ') return;
+      const preview = previewOnRelease.current;
+      handleBlur();
+      if (preview && !document.querySelector('dialog[open]')) onPreview();
+    }
+    function handleDrag(event: KeyboardEvent) {
+      if (event.key === 'Escape' && space) {
+        handleBlur();
+        event.preventDefault();
+        return;
+      }
+      if (!dragRef.current) return;
+      if (event.key === 'Escape') handleCancel();
+      if (
+        ['Escape', 'Enter', 'ArrowLeft', 'ArrowRight', ' '].includes(event.key) ||
+        (event.ctrlKey && event.key.toLowerCase() === 's')
+      )
+        event.preventDefault();
+    }
+    window.addEventListener('keydown', handleDrag, true);
+    window.addEventListener('keyup', handleRelease);
     window.addEventListener('blur', handleBlur);
     return () => {
-      window.removeEventListener('keydown', handleSpace);
-      window.removeEventListener('keyup', handleSpace);
+      window.removeEventListener('keydown', handleDrag, true);
+      window.removeEventListener('keyup', handleRelease);
       window.removeEventListener('blur', handleBlur);
     };
-  }, [visible, space]);
+  }, [visible, onPreview, space]);
   const imageRef = useRef<HTMLImageElement | null>(null);
   const imagePaddingRef = useRef(0);
   const dragRef = useRef<CropDrag | null>(null);
@@ -238,12 +255,16 @@ export function CropCanvas({ image, box, disabled, visible, onChange }: CropCanv
   return (
     <>
       <div className={styles.tools}>
-        <span>滚轮缩放 · 空格 + 拖动平移</span>
+        <span>滚轮缩放 · 空格预览 · 空格拖动平移</span>
         <button onClick={viewport.reset}>适应窗口</button>
-        <button disabled={disabled || !past.length} onClick={handleUndo}>
+        <button title='撤销选框（Ctrl + Z）' disabled={disabled || !past.length} onClick={handleUndo}>
           撤销选框
         </button>
-        <button disabled={disabled || !future.length} onClick={handleRedo}>
+        <button
+          title='重做选框（Ctrl + Shift + Z）'
+          disabled={disabled || !future.length}
+          onClick={handleRedo}
+        >
           重做选框
         </button>
       </div>
@@ -252,7 +273,10 @@ export function CropCanvas({ image, box, disabled, visible, onChange }: CropCanv
         ref={stageRef}
         style={{ cursor: viewport.panning ? 'grabbing' : space ? 'grab' : 'default' }}
         onPointerDown={(e) => {
-          if (space && imageRef.current) viewport.handlePanStart(e);
+          if (space && imageRef.current) {
+            previewOnRelease.current = false;
+            viewport.handlePanStart(e);
+          }
         }}
         onPointerMove={viewport.handlePanMove}
         onLostPointerCapture={viewport.handlePanEnd}

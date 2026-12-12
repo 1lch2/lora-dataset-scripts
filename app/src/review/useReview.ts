@@ -624,6 +624,14 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
       }
     },
     saveDrop: () => edit({ action: 'drop_tags', tags: splitTags(fields.dropTags) }),
+    saveSingleNext: async () => {
+      const index = tags.visibleTags.findIndex((pair) => pair === tags.focused);
+      if (index < 0 || processing || !tags.focused?.[1].tag_current) return;
+      const next = tags.visibleTags.slice(index + 1).find(([, item]) => item.tag_current);
+      if (singleDirty && !(await actions.saveSingle())) return;
+      if (next) tags.handleFocus(next);
+      else showToast('已到最后一张可编辑图片。', 'info');
+    },
     saveSingle: async () => {
       const saved = await edit({
         action: 'tags',

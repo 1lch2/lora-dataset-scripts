@@ -4,7 +4,7 @@ not_yet_mapped: []
 features:
   - id: scunet-denoise
     name: 图像降噪（Forge 1× 与双模型融合）
-    keywords: [图像降噪, ScuNET, Manhwa Null, Forge 超分, 降噪设置, 双模型融合, 低频校色, 单图降噪, 文件夹批量降噪, 保留排线, 亮度混合, 色度, 递归, PNG]
+    keywords: [图像降噪, ScuNET, Manhwa Null, Forge 超分, 降噪设置, 双模型融合, 低频校色, 单图降噪, 文件夹批量降噪, 保留排线, 亮度混合, 色度, 递归, 包含子目录, PNG]
     doc: docs/features/scunet-denoise.md
     entrypoints:
       - app/src/Pages/DatasetToolsPage/ScunetPage/ScunetPage.tsx
@@ -65,18 +65,19 @@ features:
       - core/dataset_pipeline/forge.py
   - id: review-app
     name: 启动主页、数据集导入与管理删除、React 审核前端
-    keywords: [React, Vite, app/src, 主页, 欢迎页, IDE, 已有数据集, 导入, 递归遍历, 子目录, 图片 + TXT, 原始素材, 完整打标, 待处理, 单行数据集栏, 固定操作栏, 返回选标, 图片列表, 序号, 裁框, 删除裁切, 标签, 标签编辑, 未保存, 草稿, 保存并继续, 页签切换, 批量编辑, 批量删除, 批量替换, 搜索替换, 单步撤销, undo_tag_edit, 标签去重, 重复标签, 筛选, 全部复位, 筛选外, 仅看勾选, 追加选择, 操作范围, 缩略图大小, 筛选条件, 放大镜, 裁切缩略图, thumbnail, 审核状态, 保存为待审, 撤销选框, 重做选框, 滚轮缩放, 空格平移, 预览, PreviewDialog, 导出, 数据集目录, 接入, 已裁切, 同步, 预处理, 放大, 倍率, 批量超分, 单图识别, 主体, 裁切主体, 替换完整图, 恢复原始图, 原文件名, 扩展名, Toast, 通知, 浮动提示]
+    keywords: [React, Vite, app/src, 主页, 欢迎页, IDE, 已有数据集, 导入, 递归遍历, 子目录, 图片 + TXT, 原始素材, 完整打标, 待处理, 单行数据集栏, 固定操作栏, 返回选标, 图片列表, 序号, 裁框, 删除裁切, 标签, 标签编辑, 未保存, 草稿, 快捷键, useReviewKeys, 虚线, 保存并继续, 页签切换, 批量编辑, 批量删除, 批量替换, 搜索替换, 单步撤销, undo_tag_edit, 标签去重, 重复标签, 筛选, 全部复位, 筛选外, 仅看勾选, 追加选择, 操作范围, 缩略图大小, 筛选条件, 放大镜, 裁切缩略图, thumbnail, 审核状态, 保存为待审, 撤销选框, 重做选框, 滚轮缩放, 空格平移, 预览, PreviewDialog, 导出, 数据集目录, 接入, 已裁切, 同步, 预处理, 放大, 倍率, 批量超分, 单图识别, 主体, 裁切主体, 替换完整图, 恢复原始图, 原文件名, 扩展名, Toast, 通知, 浮动提示]
     doc: docs/features/review-app.md
     entrypoints:
       - app/src/App/App.tsx
       - app/src/Pages/HomePage/HomePage.tsx
       - app/src/Pages/CropPage/CropPage.tsx
       - app/src/review/useReview.ts
+      - app/src/review/useReviewKeys.ts
       - app/src/components/Toast/Toast.tsx
       - webui/server.py
   - id: dataset-analysis
     name: 本地数据集分析
-    keywords: [分析, 亮度, 姿势, 重复, 报告, CSV, 对照]
+    keywords: [分析, 包含子目录, 亮度, 姿势, 重复, 报告, CSV, 对照]
     doc: docs/features/dataset-analysis.md
     entrypoints:
       - app/src/Pages/DatasetToolsPage/AnalysisPage/AnalysisPage.tsx

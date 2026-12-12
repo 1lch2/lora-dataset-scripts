@@ -4,6 +4,7 @@ export interface CropCanvasProps {
   box: Box | null;
   disabled: boolean;
   visible: boolean;
+  onPreview: () => void;
   onChange: (box: Box | null) => void;
 }
 

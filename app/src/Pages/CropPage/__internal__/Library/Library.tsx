@@ -1,3 +1,4 @@
+import { revealReviewImage } from '../../../../review/useReviewKeys';
 import { imageUrl } from '../../../../review/utils';
 import { cropStatus } from '../../../../review/useTags';
 import styles from './styles.module.css';
@@ -59,8 +60,8 @@ export function Library() {
   }
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (v.reviewAdvance) ref.current?.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
-  }, [v.reviewAdvance]);
+    if (v.stage === 'crop') revealReviewImage(ref.current?.querySelector('button.active'));
+  }, [v.reviewAdvance, v.source?.id, v.stage]);
   return (
     <aside ref={ref} className='libraryPanel' aria-label='图片筛选和列表'>
       {v.stage !== 'tag' ? (
@@ -96,6 +97,8 @@ export function Library() {
             return (
               <div key={s.id} className={styles.item}>
                 <button
+                  data-review-image=''
+                  aria-current={s.id === v.source?.id}
                   title={s.relative}
                   className={s.id === v.source?.id ? 'active' : ''}
                   disabled={v.busy}

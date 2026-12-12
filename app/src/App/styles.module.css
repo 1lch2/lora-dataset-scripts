@@ -46,6 +46,9 @@ body:global(.loraTools) :global(.appShell) {
   font-weight: 600;
   letter-spacing: -0.02em;
 }
+:global(.analysisOptions) {
+  margin-top: var(--review-space-3);
+}
 :global(.analysisOptions),
 :global(.analysisSettings),
 :global(.analysisReportHeading) {
@@ -744,7 +747,6 @@ body:global(.tagEditing) :global(#tagView) {
 :global(#batchPreview) {
   padding: 12px;
   margin-bottom: 14px;
-  border: 1px solid var(--color-review-line);
   border-radius: var(--review-radius);
   background: var(--color-review-canvas);
   overflow-wrap: anywhere;
@@ -778,6 +780,10 @@ body:global(.tagEditing) :global(#tagView) {
   background: var(--color-review-surface);
   padding: 3px;
 }
+:global(.card):hover {
+  border-color: var(--color-review-control);
+  background: var(--color-review-canvas);
+}
 :global(.card):global(.selected) {
   background: var(--color-review-tint);
   border-color: var(--color-review-control);
@@ -787,15 +793,24 @@ body:global(.tagEditing) :global(#tagView) {
   position: absolute;
   bottom: var(--review-space-1);
   right: var(--review-space-1);
-  padding: 1px var(--review-space-2);
+  padding: 1px var(--review-space-1);
   border-radius: var(--review-space-1);
   font-size: var(--review-text-xs);
   background: var(--color-review-accent);
   color: var(--color-review-surface);
   pointer-events: none;
 }
+:global(.card) :global(.imageButton):focus-visible {
+  outline-style: dashed;
+}
+:global(.card):global(.focused) :global(.imageButton):focus-visible {
+  outline: none;
+}
+:global(.card):global(.focused):has(:global(.imageButton):focus-visible) {
+  outline-width: 3px;
+}
 :global(.card):global(.focused) {
-  outline: 2px solid var(--color-review-accent);
+  outline: 2px dashed var(--color-review-accent);
   outline-offset: 1px;
 }
 :global(.card) > input[type='checkbox'] {
@@ -932,7 +947,7 @@ body:global(.tagEditing) :global(#tagView) {
   max-width: 100%;
   padding: 4px 8px;
   background: var(--color-review-tint);
-  border: 1px solid var(--color-review-line);
+  border: 1px solid transparent;
   border-radius: 8px;
   font-size: 14px;
   line-height: 1.4;

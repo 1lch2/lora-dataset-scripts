@@ -159,22 +159,25 @@ export function BatchProcessingPage({ active, token, currentDirectory }: BatchPr
                 使用当前审核数据集
               </button>
             ) : null}
-            <label>
-              输入目录
-              <input
-                value={directory}
-                onChange={(event) => setDirectory(event.target.value)}
-                placeholder='也可粘贴原始素材或导出数据集目录'
-              />
-            </label>
-            <label className={styles.check}>
-              <input
-                type='checkbox'
-                checked={recursive}
-                onChange={(event) => setRecursive(event.target.checked)}
-              />
-              包含子目录
-            </label>
+            <div className={formStyles.directoryRow}>
+              <label>
+                输入目录
+                <input
+                  value={directory}
+                  onChange={(event) => setDirectory(event.target.value)}
+                  placeholder='也可粘贴原始素材或导出数据集目录'
+                />
+              </label>
+              <label>
+                <input
+                  type='checkbox'
+                  checked={recursive}
+                  onChange={(event) => setRecursive(event.target.checked)}
+                />
+                包含子目录
+              </label>
+            </div>
+
             <button type='button' disabled={!directory.trim()} onClick={() => scan.mutate()}>
               {scan.isPending ? '正在扫描…' : '扫描图片'}
             </button>

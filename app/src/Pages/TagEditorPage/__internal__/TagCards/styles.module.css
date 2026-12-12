@@ -4,6 +4,16 @@
   flex: 1;
   min-height: 0;
 }
+.expired {
+  position: absolute;
+  bottom: var(--review-space-1);
+  left: var(--review-space-1);
+  padding: 1px var(--review-space-1);
+  font-size: var(--review-text-xs);
+  border-radius: var(--review-space-1);
+  background: var(--color-review-surface);
+  pointer-events: none;
+}
 .large {
   position: absolute;
   inset: 0;

@@ -18,19 +18,19 @@ export function AnalysisPage({ token, active }: AnalysisPageProps) {
           本地只读分析 · 不上传图片 · 不展示缩略图 · 不修改源文件。只有点击开始后才读取指定目录。
         </p>
         <form id='analysisForm' className={formStyles.controls} onSubmit={a.handleSubmit}>
-          <label>
-            图片目录
-            <input
-              id='analysisDirectory'
-              required={true}
-              placeholder='粘贴本地目录的完整路径'
-              autoComplete='off'
-              value={a.fields.analysisDirectory}
-              onChange={(event) => a.setField('analysisDirectory', event.target.value)}
-            />
-          </label>
-          <div className='analysisOptions'>
-            <label className='checkLabel'>
+          <div className={formStyles.directoryRow}>
+            <label>
+              图片目录
+              <input
+                id='analysisDirectory'
+                required={true}
+                placeholder='粘贴本地目录的完整路径'
+                autoComplete='off'
+                value={a.fields.analysisDirectory}
+                onChange={(event) => a.setField('analysisDirectory', event.target.value)}
+              />
+            </label>
+            <label>
               <input
                 id='analysisRecursive'
                 type='checkbox'
@@ -42,6 +42,8 @@ export function AnalysisPage({ token, active }: AnalysisPageProps) {
               />
               包含子目录
             </label>
+          </div>
+          <div className='analysisOptions'>
             <label className='checkLabel'>
               <input
                 id='analysisPose'

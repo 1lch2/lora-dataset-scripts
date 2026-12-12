@@ -16,6 +16,11 @@
   position: relative;
   margin-bottom: 5px;
 }
+:global(#sources) .item button:global(.active) {
+  border-color: transparent;
+  outline: 2px dashed var(--color-review-accent);
+  outline-offset: -2px;
+}
 .item img {
   pointer-events: none;
 }

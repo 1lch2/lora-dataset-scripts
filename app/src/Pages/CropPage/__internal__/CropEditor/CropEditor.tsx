@@ -4,6 +4,7 @@ import formStyles from '../../../../components/FormControls/styles.module.css';
 import { Select } from '../../../../components/Select';
 import { useReviewContext } from '../../../../review/context';
 import { CROP_NAMES, imageUrl } from '../../../../review/utils';
+import { useReviewKeys } from '../../../../review/useReviewKeys';
 import { CropCanvas } from '../../../../components/CropCanvas';
 
 function formatScaleOption(label: string, scale: number, size?: [number, number]) {
@@ -48,6 +49,40 @@ export function CropEditor() {
   async function handleRestoreOriginal() {
     if (await v.replaceSourceImage('restore_original')) handleCancelSubjectCrop();
   }
+  function handlePreview() {
+    if (v.source?.working)
+      v.setPreviewImage(
+        imageUrl(v.source, 'original', v.state!.updated_at),
+        v.tags.filteredSources
+          .filter((s) => s.working)
+          .map((s) => imageUrl(s, 'original', v.state!.updated_at)),
+      );
+  }
+  const canAccept = !v.processing && !subjectCropping && v.enough && !v.full;
+  function handleAccept() {
+    if (canAccept) v.handleAction('acceptCrop');
+  }
+  useReviewKeys(v.stage === 'crop' && !!v.source && !v.busy, {
+    save: (advance) => {
+      if (subjectCropping || v.processing) return;
+      if (advance) handleAccept();
+      else if (v.dirty && v.box && !v.full) v.handleAction('saveCrop');
+    },
+    accept: canAccept ? handleAccept : undefined,
+    step: (direction) => {
+      const list = v.tags.filteredSources;
+      const next = list[list.findIndex((item) => item.id === v.source?.id) + direction];
+      if (next)
+        v.guardDraft(() => {
+          v.setSourceId(next.id);
+          v.restoreDraft(next);
+        });
+    },
+    cancel: () => {
+      if (subjectCropping) v.guardDraft(handleCancelSubjectCrop, false);
+      else if (v.dirty || !v.candidate) v.guardDraft(() => v.restoreDraft(v.source, v.candidate?.id), false);
+    },
+  });
   return (
     <main id='cropView' role='tabpanel' aria-labelledby='cropTab' hidden={v.stage !== 'crop'}>
       {!v.source && <p className='emptyState'>当前条件下没有图片，请调整左侧筛选。</p>}
@@ -86,6 +121,7 @@ export function CropEditor() {
               box={subjectCropping ? subjectBox : v.box}
               disabled={v.processing || (!subjectCropping && v.full)}
               visible={v.stage === 'crop'}
+              onPreview={handlePreview}
               onChange={subjectCropping ? setSubjectBox : v.setBox}
             />
           </figure>
@@ -227,15 +263,7 @@ export function CropEditor() {
               className='imageButton'
               aria-label='查看完整原图'
               disabled={v.busy}
-              onClick={() => {
-                if (v.source?.working)
-                  v.setPreviewImage(
-                    imageUrl(v.source, 'original', v.state!.updated_at),
-                    v.tags.filteredSources
-                      .filter((s) => s.working)
-                      .map((s) => imageUrl(s, 'original', v.state!.updated_at)),
-                  );
-              }}
+              onClick={handlePreview}
             >
               <img
                 id='original'
@@ -298,6 +326,7 @@ export function CropEditor() {
                 </button>
                 <button
                   id='saveCrop'
+                  title='保存为待审（Ctrl + S）'
                   disabled={v.processing || !v.dirty || !v.box || v.full}
                   onClick={() => v.handleAction('saveCrop')}
                 >
@@ -305,9 +334,10 @@ export function CropEditor() {
                 </button>
                 <button
                   id='acceptCrop'
+                  title='接受并继续（Enter 或 Ctrl + Enter）'
                   className='primary'
-                  disabled={v.processing || !v.enough || v.full}
-                  onClick={() => v.handleAction('acceptCrop')}
+                  disabled={!canAccept}
+                  onClick={handleAccept}
                 >
                   接受并继续
                 </button>

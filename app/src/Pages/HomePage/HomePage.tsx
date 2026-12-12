@@ -266,18 +266,29 @@ export function HomePage() {
               </fieldset>
               {cropMode ? (
                 <>
-                  <label>
-                    数据集目录
-                    <input
-                      id='datasetDirectory'
-                      required
-                      value={directory}
-                      placeholder='粘贴本地目录的完整路径'
-                      onChange={(event) => setDirectory(event.target.value)}
-                      disabled={disabled}
-                      autoComplete='off'
-                    />
-                  </label>
+                  <div className={formStyles.directoryRow}>
+                    <label>
+                      数据集目录
+                      <input
+                        id='datasetDirectory'
+                        required
+                        value={directory}
+                        placeholder='粘贴本地目录的完整路径'
+                        onChange={(event) => setDirectory(event.target.value)}
+                        disabled={disabled}
+                        autoComplete='off'
+                      />
+                    </label>
+                    <label>
+                      <input
+                        type='checkbox'
+                        checked={recursive}
+                        onChange={(event) => setRecursive(event.target.checked)}
+                        disabled={disabled}
+                      />
+                      包含子目录
+                    </label>
+                  </div>
                   <label>
                     角色名称（可选）
                     <input
@@ -288,15 +299,7 @@ export function HomePage() {
                       disabled={disabled}
                     />
                   </label>
-                  <label className={styles.recursiveOption}>
-                    <input
-                      type='checkbox'
-                      checked={recursive}
-                      onChange={(event) => setRecursive(event.target.checked)}
-                      disabled={disabled}
-                    />
-                    递归遍历子目录
-                  </label>
+
                   <p className={styles.formHint}>
                     {cropMode === 'prepared'
                       ? '保留图片原尺寸与文件名，读取同名 UTF-8 TXT；缺少标签的图片可在导入后补充。'
