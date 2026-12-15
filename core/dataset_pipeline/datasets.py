@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from .core import DEFAULTS, EXTENSIONS, Run, asset, digest, file_digest, inside, normalize, run_lock, validate_config
+from .core import DEFAULTS, EXTENSIONS, Run, asset, digest, file_digest, inside, parse_caption_tags, run_lock, validate_config
 from .geometry import area, iou, validate_box
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -262,7 +262,7 @@ def import_sources(config):
                     run.write_tag_file(full['tag'])
                 if not full.get('tag'):
                     text = caption.read_text(encoding='utf-8-sig') if caption else ''
-                    tags = list(dict.fromkeys(normalize(t) for t in re.split(r'[,\r\n]+', text) if normalize(t)))
+                    tags = parse_caption_tags(text)
                     full['tag'] = {'key': run.tag_key(source, full), 'image': source['original'], 'raw': tags,
                                    'tags': tags, 'scores': {}, 'auto_removed': [], 'operations': [],
                                    'suggestions': [], 'stale': False, 'origin': 'imported_caption',

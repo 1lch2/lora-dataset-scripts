@@ -2,13 +2,12 @@
 import copy
 import json
 import math
-import re
 import time
 from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from .core import RATING_TAGS, asset, file_digest, is_rating_tag, normalize
+from .core import RATING_TAGS, asset, file_digest, is_rating_tag, normalize, parse_caption_tags
 from .geometry import full_body_conflict
 
 MODELS = {'wd': 'wd-eva02-large-tagger-v3', 'pixai': 'pixai-tagger-v1.0'}
@@ -194,7 +193,7 @@ def restore_captions(run):
         path = image.with_name(source['caption_name'])
         if not path.is_file():
             continue
-        tags = list(dict.fromkeys(normalize(t) for t in re.split(r'[,\r\n]+', path.read_text(encoding='utf-8-sig')) if normalize(t)))
+        tags = parse_caption_tags(path.read_text(encoding='utf-8-sig'))
         candidate = next(c for c in source['candidates'] if c['kind'] == 'full')
         tag = {'key': run.tag_key(source, candidate), 'image': source['original'], 'raw': tags, 'tags': tags,
                'scores': {}, 'auto_removed': [], 'operations': [], 'suggestions': [], 'stale': False,

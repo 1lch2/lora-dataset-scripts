@@ -874,12 +874,12 @@ def prepare_specialty_check(run, data, proxy=None):
                 indices &= {target}
         elif target is not None or data.get('retryStatus') is not None:
             raise ValueError('专项重试参数无效')
-    pairs = [(s['id'], c['id']) for s, c in eligible_samples(run, indices) if (s['id'], c['id']) != reference]
-    if not pairs:
+    samples = [(s, c) for s, c in eligible_samples(run, indices) if (s['id'], c['id']) != reference]
+    if not samples:
         raise ValueError('没有符合条件的待查训练图')
     routing = None
     if batch:
-        routing = prepare_external_batch(run, data, eligible_samples(run, set(pairs)), scope['reference'], proxy)
+        routing = prepare_external_batch(run, data, samples, scope['reference'], proxy)
         if data.get('previewExternal') is True:
             return routing
     elif external is not None:
@@ -887,6 +887,7 @@ def prepare_specialty_check(run, data, proxy=None):
         check_external_images(run, sample[1], run.locate(*reference)[1])
         routing = ExternalBatch(options, {target: image_version(run, *sample)}, api_key, proxy)
         options = None
+    pairs = [(s['id'], c['id']) for s, c in samples]
     return {'scope_id': scope['id'], 'options': options, 'pairs': pairs, 'routing': routing}
 
 

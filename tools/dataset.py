@@ -106,14 +106,17 @@ class DatasetToolsJob:
             mode = data.get('duplicateMode', 'separate')
             if mode not in ('separate', 'omit'):
                 raise ValueError('未知重复图处理方式')
-            files = []
+            files, seen = [], set()
             for relative in sorted(set(paths)):
                 path = source / relative
                 ordinary_path(path)
-                if Path(relative).is_absolute() or not path.resolve().is_relative_to(source) or not path.is_file() or path.suffix.lower() not in EXTENSIONS:
+                if Path(relative).is_absolute() or path.suffix.lower() not in EXTENSIONS:
                     raise ValueError('所选图片不存在或路径越界')
                 resolved = path.resolve()
-                if resolved not in files:
+                if not resolved.is_relative_to(source) or not path.is_file():
+                    raise ValueError('所选图片不存在或路径越界')
+                if resolved not in seen:
+                    seen.add(resolved)
                     files.append(resolved)
             self.cancelled.clear()
             self.plan = None
@@ -126,6 +129,7 @@ class DatasetToolsJob:
     def prepare(self, source, output, files, operation, length, threshold, mode):
         try:
             records, hashes = [], []
+            captions_by_dir = {}
             for index, path in enumerate(files):
                 self.check_cancel()
                 fingerprint = file_digest(path)
@@ -146,7 +150,15 @@ class DatasetToolsJob:
                         raise ValueError(f'无法读取图片：{path.name}')
                     small = cv2.resize(cv2.cvtColor(decoded, cv2.COLOR_BGR2GRAY), (8, 8), interpolation=cv2.INTER_AREA)
                     hashes.append(sum(int(bit) << i for i, bit in enumerate((small > small.mean()).flat)))
-                captions = [p for p in path.parent.iterdir() if p.is_file() and p.stem.casefold() == path.stem.casefold() and p.suffix.lower() == '.txt']
+                folder = path.parent
+                if folder not in captions_by_dir:
+                    index_by_stem = {}
+                    for entry in folder.iterdir():
+                        self.check_cancel()
+                        if entry.suffix.lower() == '.txt' and entry.is_file():
+                            index_by_stem.setdefault(entry.stem.casefold(), []).append(entry)
+                    captions_by_dir[folder] = index_by_stem
+                captions = captions_by_dir[folder].get(path.stem.casefold(), [])
                 if len(captions) > 1:
                     raise ValueError(f'图片存在多个同名标签：{path.name}')
                 caption = captions[0] if captions else None

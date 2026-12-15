@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getJobInfo, getRunInfo, updateReview } from '../api/client';
 import type { Box, EditRequest, JobInfo, PreviewInfo, RunInfo, SessionInfo, Source } from '../api/types';
 import type { ToastMessage, ToastVariant } from '../components/Toast';
-import { CROP_NAMES, splitTags } from './utils';
+import { CROP_NAMES, imageKey, splitTags } from './utils';
 import { cropStatus, useTags } from './useTags';
 import { INITIAL_FIELDS } from './constants';
 import type { FieldName, PendingChange, ReviewStage } from './types';
@@ -42,8 +42,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   const mutation = useMutation({
     mutationFn: (data: EditRequest) => updateReview(data, session.token),
     onSuccess: async (_result, data) => {
-      if (['start_tag', 'export', 'sync_sources', 'start_upscale', 'start_detect'].includes(data.action))
-        return;
+      if (['export', 'sync_sources', 'start_upscale', 'start_detect'].includes(data.action)) return;
       await client.fetchQuery({ queryKey: ['run'], queryFn: getRunInfo });
     },
   });
@@ -386,18 +385,6 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   }
   async function startJob(action: string, targetSourceId?: string) {
     if (processing || !state?.datasetLoaded) return;
-    if (action === 'start_tag' && box && (!candidate?.box || box.some((v, i) => v !== candidate.box![i]))) {
-      showToast('当前裁框尚未保存，请先保存并审核，再开始打标。', 'error');
-      return;
-    }
-    if (
-      action === 'start_tag' &&
-      sources.every((s) => s.candidates.every((c) => c.status !== 'accepted' || c.tag_current)) &&
-      job.status !== 'failed'
-    ) {
-      handleStage('tag');
-      return;
-    }
     try {
       await mutation.mutateAsync({
         action,
@@ -453,16 +440,6 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
           : ready
             ? `无待审裁框 · ${samples.length} 份样本可打标`
             : '请先完成图片准备';
-  const startLabel =
-    job.status === 'running' && job.action === 'start_tag'
-      ? '正在打标…'
-      : job.status === 'failed' && job.action === 'start_tag'
-        ? '重试打标'
-        : !untagged && samples.length
-          ? '查看标签'
-          : tagging
-            ? '重新打标'
-            : '开始打标';
   const width = box ? Math.abs(Math.round(box[2]) - Math.round(box[0])) : 0,
     height = box ? Math.abs(Math.round(box[3]) - Math.round(box[1])) : 0;
   const enough = !!box && width * height >= (state?.config.min_area || 0),
@@ -492,7 +469,6 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   currentPreviewSignature.current = previewSignature;
   const previewValidSignature = useRef('');
   const actions: Record<string, () => void | Promise<unknown>> = {
-    startTag: () => startJob('start_tag'),
     upscaleDataset: () => startJob('start_upscale'),
     detectDataset: () => startJob('start_detect'),
     detectSource: () => {
@@ -551,7 +527,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     },
     filterChecked: () =>
       tags.setImageBasket(
-        (previous) => new Set([...previous, ...tags.selections.map((pair) => pair.join('/'))]),
+        (previous) => new Set([...previous, ...tags.checkedImages.map((pair) => imageKey(...pair))]),
       ),
     filterVisible: () =>
       tags.setImageBasket(
@@ -743,7 +719,6 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     tags,
     reviewAdvance,
     stageStatus,
-    startLabel,
     pending,
     samples,
     untagged,

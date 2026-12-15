@@ -183,7 +183,7 @@ class Run:
                 path = self.tag_file(tag)
                 if not path.is_file():
                     continue
-                tags = list(dict.fromkeys(normalize(t) for t in re.split(r"[,\r\n]+", path.read_text(encoding="utf-8-sig")) if normalize(t)))
+                tags = parse_caption_tags(path.read_text(encoding="utf-8-sig"))
                 if tags != tag["tags"]:
                     tag["operations"].append({"mode": "set", "tags": tags, "origin": "txt"})
                     tag["tags"] = tags
@@ -504,7 +504,7 @@ class Run:
         caption = Path(source['source_path']).with_suffix('.txt')
         if candidate.get('tag') or not caption.is_file():
             return
-        tags = list(dict.fromkeys(normalize(t) for t in re.split(r'[,\r\n]+', caption.read_text(encoding='utf-8-sig')) if normalize(t)))
+        tags = parse_caption_tags(caption.read_text(encoding='utf-8-sig'))
         key = self.tag_key(source, candidate)
         tag = {'key': key, 'image': self._materialize(source, candidate, key), 'raw': tags,
                'tags': tags, 'scores': {}, 'auto_removed': [], 'operations': [],
@@ -663,6 +663,8 @@ class Run:
             # 标签身份清理仍按角色分组执行，最终文件路径独立保留原目录结构。
             captions = Path(temporary) / 'captions'
             caption_outputs = []
+            extra_drop = self.data.get("drop_tags_override", self.config["drop_tags"])
+            drop = character_tags | {normalize(t) for t in extra_drop}
             for source, candidate in selected:
                 tag = candidate["tag"]
                 name = f"{source['id']}_{candidate['id']}"
@@ -680,9 +682,7 @@ class Run:
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(image_path, destination)
                 protected = manual_additions(tag)
-                extra_drop = self.data.get("drop_tags_override", self.config["drop_tags"])
-                drop = (character_tags | {normalize(t) for t in extra_drop}) - protected
-                tags = [t for t in caption_tags(tag["tags"]) if t not in drop]
+                tags = [t for t in caption_tags(tag["tags"]) if t not in drop or t in protected]
                 # Existing caption routine skips an empty file; seed its identity in that case.
                 caption = ", ".join(tags) or f"{source['group']} ({self.config['copyright']})"
                 caption_file = asset(captions, Path(source['group']) / f'{name}.txt')
@@ -725,6 +725,11 @@ class Run:
 
 def normalize(tag):
     return tag.replace("_", " ").strip()
+
+
+def parse_caption_tags(text):
+    tags = (normalize(part) for part in re.split(r"[,\r\n]+", text))
+    return list(dict.fromkeys(tag for tag in tags if tag))
 
 
 def is_rating_tag(tag):

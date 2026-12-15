@@ -63,7 +63,7 @@ export function BatchEditor() {
               aria-pressed={v.fields.editScope === 'selected'}
               onClick={() => v.handleField('editScope', 'selected')}
             >
-              已勾选 {v.tags.selections.length} 张
+              已勾选 {v.tags.checkedImages.length} 张
             </button>
           </div>
           <small id='selectionHint'>

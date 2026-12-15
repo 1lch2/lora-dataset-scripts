@@ -557,8 +557,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 elif route.path == "/api/job":
                     with mutex:
                         data = dict(job)
-                    if data.get('action') not in ('start_upscale', 'start_detect', 'start_audit',
-                                                  'denoise', 'denoise_models', 'scunet') and not data.get('explicitTagging'):
+                    if data.get('action') == 'start_tag' and not data.get('explicitTagging'):
                         run = load_run(directory)
                         samples = [(s, c) for s in run.data["sources"].values() if s.get("active", True)
                                    for c in s["candidates"] if c["status"] == "accepted"]

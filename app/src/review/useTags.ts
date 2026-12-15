@@ -25,7 +25,6 @@ export function useTags(
     filteredSources,
     visibleTags,
     focused,
-    selections,
     targets,
     counts,
     common,
@@ -58,16 +57,10 @@ export function useTags(
     const positive = splitTags(fields.hasTag),
       negative = splitTags(fields.notTag);
     const visibleTags = baseImages.filter(([, c]) => {
-      const matches = (terms: string[]) => terms.map((t) => c.tag.tags.some((tag) => tagContains(tag, t)));
-      if (
-        positive.length &&
-        !(fields.hasLogic === 'all' ? matches(positive).every(Boolean) : matches(positive).some(Boolean))
-      )
+      const matches = (term: string) => c.tag.tags.some((tag) => tagContains(tag, term));
+      if (positive.length && !(fields.hasLogic === 'all' ? positive.every(matches) : positive.some(matches)))
         return false;
-      if (
-        negative.length &&
-        (fields.notLogic === 'all' ? matches(negative).every(Boolean) : matches(negative).some(Boolean))
-      )
+      if (negative.length && (fields.notLogic === 'all' ? negative.every(matches) : negative.some(matches)))
         return false;
       return true;
     });
@@ -76,7 +69,6 @@ export function useTags(
     const filteredImages = visibleTags.filter(([, c]) => c.tag_current);
     const filteredKeys = new Set(filteredImages.map((pair) => imageKey(...pair)));
     const outside = checkedImages.filter((pair) => !filteredKeys.has(imageKey(...pair)));
-    const selections = checkedImages.map(([s, c]) => [s.id, c.id]);
     const targetImages = fields.editScope === 'filtered' ? filteredImages : checkedImages;
     const targets = targetImages.map(([s, c]) => [s.id, c.id]);
     const editedCount = targetImages.filter(([, c]) =>
@@ -111,7 +103,6 @@ export function useTags(
       filteredSources,
       visibleTags,
       focused,
-      selections,
       targets,
       counts,
       common,
@@ -162,7 +153,6 @@ export function useTags(
     searched,
     filteredSources,
     visibleTags,
-    selections,
     targets,
     counts,
     commonTags:
