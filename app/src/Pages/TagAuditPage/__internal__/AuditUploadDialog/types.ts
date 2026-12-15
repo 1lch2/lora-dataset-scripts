@@ -1,11 +1,10 @@
-import type { TagAuditModelOptions } from '../../../../api/types';
+import type { TagAuditExternalPreview, TagAuditModelOptions, TagAuditReference } from '../../../../api/types';
 
 export interface AuditUploadDialogProps {
   model: TagAuditModelOptions;
-  images: { name: string; url: string }[];
-  localCount?: number;
-  requestCount?: number;
-  referenceBlocked?: boolean;
-  onLocal?: () => void;
+  images: (TagAuditReference & { name: string; url: string })[];
+  preview?: TagAuditExternalPreview;
+  onPreview?: (excludeImages: TagAuditReference[]) => Promise<unknown>;
+  onLocal: () => void;
   onClose: (confirmed: boolean) => void;
 }

@@ -38,6 +38,12 @@ function filterSample(sample: TagAuditSpecialtySample | undefined, filter: Speci
   if (filter === 'all') return true;
   if (!sample) return filter === 'unchecked';
   const { local, external, review } = sample;
+  if (filter === 'conflict') {
+    if (review && !review.stale) return false;
+    if (!local?.state || !external?.state || local.stale || external.stale) return false;
+    if (local.status === 'failed' || external.status === 'failed') return false;
+    return local.state !== 'unknown' && external.state !== 'unknown' && local.state !== external.state;
+  }
   if (filter === 'stale') return !!(local?.stale || external?.stale || review?.stale);
   if (filter === 'failed')
     return [local, external].some((result) => result?.status === 'failed' && !result.stale);
@@ -99,6 +105,9 @@ export function SpecialtyAudit({ options, disabled, onBatch, onOpenCostumeRefere
   const model = audit?.costumeDescriptionModel;
   const samples = new Map(scope?.samples.map((sample) => [referenceKey(sample), sample]));
   const targets = eligible.filter(([source, candidate]) => imageKey(source, candidate) !== referenceId);
+  const conflicts = targets.filter(([source, candidate]) =>
+    filterSample(samples.get(imageKey(source, candidate)), 'conflict'),
+  ).length;
   const visible = scope
     ? targets.filter(([source, candidate]) => filterSample(samples.get(imageKey(source, candidate)), filter))
     : [];
@@ -133,7 +142,7 @@ export function SpecialtyAudit({ options, disabled, onBatch, onOpenCostumeRefere
     });
   }
 
-  function handleUploadClose(confirmed: boolean) {
+  function handleUploadClose(confirmed: boolean, local = false) {
     setUpload(undefined);
     if (!confirmed || !upload || busy) return;
     const [source, candidate] = upload.target;
@@ -141,7 +150,7 @@ export function SpecialtyAudit({ options, disabled, onBatch, onOpenCostumeRefere
       action: 'start_specialty_audit',
       auditRunId: upload.scopeId,
       specialtyTarget: { source: source.id, candidate: candidate.id },
-      ...confirmedExternalRequest(upload.model),
+      ...(local ? { audit: options } : confirmedExternalRequest(upload.model)),
     });
   }
 
@@ -153,6 +162,8 @@ export function SpecialtyAudit({ options, disabled, onBatch, onOpenCostumeRefere
   function imageInfo(sample: TagImage, label: string) {
     const [source, candidate] = sample;
     return {
+      source: source.id,
+      candidate: candidate.id,
       name: `${label} · ${source.relative} · ${candidate.id}`,
       url: imageUrl(source, 'tag', updatedAt, candidate),
     };
@@ -164,18 +175,21 @@ export function SpecialtyAudit({ options, disabled, onBatch, onOpenCostumeRefere
         <AuditUploadDialog
           model={upload.model}
           images={[imageInfo(upload.reference, '参考图'), imageInfo(upload.target, '目标图')]}
+          onLocal={() => handleUploadClose(true, true)}
           onClose={handleUploadClose}
         />
       ) : null}
       <section className={`tagGallery ${styles.results}`} aria-label='专项结果'>
         <div className={styles.toolbar}>
           <h2>外套穿着检查</h2>
+          <span>模型判断冲突 {conflicts} 张</span>
           <Select<SpecialtyFilter>
             aria-label='专项状态'
             value={filter}
             onChange={handleFilter}
             options={[
               { value: 'all', label: '全部状态' },
+              { value: 'conflict', label: `模型判断冲突（${conflicts}）` },
               ...STATE_OPTIONS,
               { value: 'unchecked', label: '未检查' },
               { value: 'reviewed', label: '已人工确认' },
@@ -236,6 +250,9 @@ export function SpecialtyAudit({ options, disabled, onBatch, onOpenCostumeRefere
                 <img src={url} alt={`查看 ${source.relative} · ${candidate.id}`} loading='lazy' />
               </button>
               <div className={styles.detail}>
+                {filterSample(sample, 'conflict') && (
+                  <strong className={styles.conflict}>模型判断冲突 · 待人工复核</strong>
+                )}
                 {scope && !sample ? <strong>未检查</strong> : null}
                 {sample?.review ? (
                   <strong>

@@ -22,7 +22,7 @@ from core.dataset_pipeline.geometry import default_scale
 from core.dataset_pipeline.feature_audit import edit_feature
 from core.dataset_pipeline.tag_audit import (AuditRetry, audit_run, audit_view, check_costume_conflict, clear_audit_results,
                                              clear_previous_audit_failures, confirmed_external_model,
-                                             check_external_images, prepare_external_batch,
+                                             check_external_images, prepare_external_batch, save_local_only,
                                              describe_costume, edit_audit, eligible_samples, image_part,
                                              migrate_feature_run, prepare_feature_check, prepare_specialty_check,
                                              retry_result, retry_sample_indices, run_specialty_check,
@@ -758,9 +758,9 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                                 raise ValueError('请确认外部模型发送范围')
                             options, api_key = validate_model_options(data.get('audit')), None
                         reference = prepare_costume_reference(run, data.get('costumeReference'))
-                        _, candidate = run.locate(reference['source'], reference['candidate'])
+                        reference_source, candidate = run.locate(reference['source'], reference['candidate'])
                         if external is not None:
-                            check_external_images(run, candidate)
+                            check_external_images(run, (reference_source, candidate))
                         proxy = external_proxy() if external is not None else None
                         reference_image = image_part(asset(run.directory, candidate['tag']['image']))
                     description = describe_costume(reference_image, options, use_generation_defaults=external is None,
@@ -834,12 +834,14 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     action = data["action"]
                     if action in ('apply_audit', 'ignore_audit', 'undo_audit'):
                         result = edit_audit(run, data)
-                    elif action in ('save_costume_description_model', 'save_costume_reference',
+                    elif action in ('save_local_only', 'save_costume_description_model', 'save_costume_reference',
                                     'save_specialty_scope', 'save_specialty_review'):
                         requested = data.get('runDir')
                         if not isinstance(requested, str) or Path(requested).resolve() != run.directory:
                             raise ValueError('当前数据集已变化，请刷新后重试')
-                        if action == 'save_costume_description_model':
+                        if action == 'save_local_only':
+                            result = save_local_only(run, data)
+                        elif action == 'save_costume_description_model':
                             result = save_costume_description_model(run, data['modelOptions'], data.get('externalFilter'))
                         elif action == 'save_costume_reference':
                             result = save_confirmed_costume_reference(run, data.get('costumeReference'),

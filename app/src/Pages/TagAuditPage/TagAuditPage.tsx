@@ -1129,13 +1129,13 @@ export function TagAuditPage() {
   const batchDialog = batchUpload ? (
     <AuditUploadDialog
       model={batchUpload.model}
-      images={batchUpload.preview.images.map((item) => ({
+      images={batchUpload.preview.choices.map((item) => ({
+        ...item,
         name: (item.reference ? '参考图 · ' : '') + item.name + ' · ' + item.candidate,
         url: imageUrl(item) + '&scope=' + batchUpload.preview.scope,
       }))}
-      localCount={batchUpload.preview.localCount}
-      requestCount={batchUpload.preview.requestCount}
-      referenceBlocked={batchUpload.preview.referenceBlocked}
+      preview={batchUpload.preview}
+      onPreview={(excludeImages) => previewMutation.mutateAsync({ ...batchUpload.data, excludeImages })}
       onLocal={() => {
         setBatchUpload(undefined);
         if (!disabled) mutation.mutate(batchUpload.data);
@@ -1148,7 +1148,11 @@ export function TagAuditPage() {
       {descriptionUpload ? (
         <AuditUploadDialog
           model={descriptionUpload.model}
-          images={[descriptionUpload.image]}
+          images={[{ ...descriptionUpload.reference, ...descriptionUpload.image }]}
+          onLocal={() => {
+            setDescriptionUpload(undefined);
+            if (!disabled) descriptionMutation.mutate({ reference: descriptionUpload.reference });
+          }}
           onClose={handleDescriptionUploadClose}
         />
       ) : null}
@@ -1216,6 +1220,9 @@ export function TagAuditPage() {
             {minor} 份 · 失败 {failed.length} 份
           </p>
         ) : null}
+        {costumeMode && costumeRun?.baselineChanged && (
+          <p role='status'>标准服装参考图或描述已变化，上一轮结果已过期，请重新检查。</p>
+        )}
         {costumeMode && costumeRun && !costumeRun.reference.description ? (
           <p>上一轮使用旧规则，请确认标准服装描述后重新检查。</p>
         ) : null}

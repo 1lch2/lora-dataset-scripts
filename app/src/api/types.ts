@@ -268,6 +268,7 @@ export interface TagAuditExternalFilter {
 
 export interface TagAuditExternalPreview {
   images: (TagAuditReference & { name: string; reference?: boolean })[];
+  choices: TagAuditExternalPreview['images'];
   requestCount: number;
   localCount: number;
   referenceBlocked: boolean;
@@ -275,6 +276,7 @@ export interface TagAuditExternalPreview {
 }
 
 export interface TagAuditInfo {
+  localOnly?: TagAuditReference[];
   externalFilter?: TagAuditExternalFilter;
   options?: TagAuditOptions;
   costumeDescriptionModel?: TagAuditCostumeDescriptionModelOptions | null;
@@ -290,6 +292,7 @@ export interface TagAuditInfo {
   costumeRun?: {
     id: string;
     reference: TagAuditCostumeReference;
+    baselineChanged?: boolean;
     referenceError?: string;
     total: number;
     samples: TagAuditCostumeSample[];

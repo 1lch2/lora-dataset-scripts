@@ -11,7 +11,8 @@ export interface SpecialtyAuditProps {
   onOpenCostumeReference: () => void;
 }
 
-export type SpecialtyFilter = TagAuditSpecialtyState | 'all' | 'unchecked' | 'failed' | 'stale' | 'reviewed';
+export type SpecialtyFilter =
+  TagAuditSpecialtyState | 'all' | 'unchecked' | 'failed' | 'stale' | 'reviewed' | 'conflict';
 
 export interface SpecialtyObservationProps {
   label: string;

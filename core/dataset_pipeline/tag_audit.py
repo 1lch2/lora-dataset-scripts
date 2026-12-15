@@ -182,9 +182,36 @@ def matches_external_filter(candidate, rules):
             and tags.isdisjoint(rules['exclude']))
 
 
-def check_external_images(run, *candidates):
+def local_only_pairs(items):
+    if not isinstance(items, list) or any(
+            not isinstance(item, dict) or any(not isinstance(item.get(k), str) or not item[k]
+                                              for k in ('source', 'candidate')) for item in items):
+        raise ValueError('仅本地处理的图片范围无效')
+    return {(item['source'], item['candidate']) for item in items}
+
+
+def save_local_only(run, data):
+    pair, = local_only_pairs([data.get('image')])
+    run.locate(*pair)
+    if type(data.get('enabled')) is not bool:
+        raise ValueError('仅本地处理设置无效')
+    audit = run.data.setdefault('tag_audit', {'findings': [], 'batches': []})
+    pairs = local_only_pairs(audit.get('localOnly', []))
+    if data['enabled']:
+        pairs.add(pair)
+    else:
+        pairs.discard(pair)
+    audit['localOnly'] = [{'source': s, 'candidate': c} for s, c in sorted(pairs)]
+    run.save()
+    return {}
+
+
+def check_external_images(run, *samples):
+    excluded = local_only_pairs(run.data['tag_audit'].get('localOnly', []))
+    if any((s['id'], c['id']) in excluded for s, c in samples):
+        raise ValueError('参考图或目标图已设为始终仅本地处理')
     rules = run.data['tag_audit'].get('externalFilter')
-    if rules is not None and not all(matches_external_filter(c, rules) for c in candidates):
+    if rules is not None and not all(matches_external_filter(c, rules) for _, c in samples):
         raise ValueError('图片不符合当前数据集的外部检查筛选条件，请核对目标图和参考图')
 
 
@@ -239,7 +266,7 @@ class ExternalBatch:
 
     def check_target(self, run, source, candidate):
         pair = source['id'], candidate['id']
-        check_external_images(run, candidate)
+        check_external_images(run, (source, candidate))
         if image_version(run, source, candidate) != self.versions[pair]:
             raise ValueError('待查训练图已变化，请重新确认发送范围')
 
@@ -251,33 +278,47 @@ def prepare_external_batch(run, data, samples, reference, proxy, features=()):
         raise ValueError('请先保存外部模型和批量筛选设置')
     rules = validate_external_filter(rules)
     reference_pair = (reference['source'], reference['candidate']) if reference else None
-    blocked = reference is not None and not matches_external_filter(run.locate(*reference_pair)[1], rules)
+    permanent = local_only_pairs(audit.get('localOnly', []))
+    excluded = permanent | local_only_pairs(data.get('excludeImages', []))
+    blocked = False
+    choices = []
+    allowed = not reference or matches_external_filter(run.locate(*reference_pair)[1], rules)
+    if reference:
+        blocked = not allowed or reference_pair in excluded
+        if allowed:
+            choices.append({'source': reference_pair[0], 'candidate': reference_pair[1],
+                            'name': reference['name'], 'reference': True})
     versions, images = {}, []
     local_count = 0
     for source, candidate in samples:
         pair = source['id'], candidate['id']
         if pair == reference_pair:
             continue
-        if blocked or not matches_external_filter(candidate, rules):
+        if not allowed or not matches_external_filter(candidate, rules):
             local_count += 1
             continue
         try:
-            versions[pair] = image_version(run, source, candidate)
+            version = image_version(run, source, candidate)
         except OSError:
             # 无法预览的图片不外发，由本地检查单独记录读取失败。
             local_count += 1
             continue
-        images.append({'source': pair[0], 'candidate': pair[1], 'name': source['relative']})
+        item = {'source': pair[0], 'candidate': pair[1], 'name': source['relative']}
+        choices.append(item)
+        if blocked or pair in excluded:
+            local_count += 1
+            continue
+        versions[pair] = version
+        images.append(item)
     if reference and images:
-        images.insert(0, {'source': reference_pair[0], 'candidate': reference_pair[1],
-                          'name': reference['name'], 'reference': True})
+        images.insert(0, choices[0])
     # 绑定本轮实际图片版本、参考图和检查内容，防止预览后扩大上传范围。
     definitions = [(item['id'], get_feature(run, item['id'])['version']) for item in features]
     scope = digest([str(run.directory), rules, reference, list(versions.items()), data.get('action'),
                     definitions, data.get('auditRunId')])
     if data.get('previewExternal') is True:
         feature_count = max(1, len(definitions))
-        return {'images': images, 'scope': scope, 'localCount': local_count,
+        return {'images': images, 'choices': choices, 'scope': scope, 'localCount': local_count,
                 'referenceBlocked': blocked, 'requestCount': len(versions) * feature_count}
     consent = data.get('externalConsent')
     options, api_key = confirmed_external_model(run, consent, data.get('credential'))
@@ -482,6 +523,12 @@ def costume_reference_error(run, reference, checked):
     return checked[key]
 
 
+def costume_baseline_changed(run, latest):
+    current = run.data['tag_audit'].get('costumeReference')
+    return current is not None and any(current.get(key) != latest['reference'].get(key)
+                                       for key in ('version', 'description'))
+
+
 def addition_current(run, latest, category, options, checked):
     if category == 'feature':
         feature = latest['feature']
@@ -489,6 +536,7 @@ def addition_current(run, latest, category, options, checked):
         return latest.get('input') == FEATURE_INPUT and feature_current(run, feature, checked)
     check_costume_conflict(options)
     return (latest.get('input') in (COSTUME_INPUT, LEGACY_COSTUME_INPUT)
+            and not costume_baseline_changed(run, latest)
             and not costume_reference_error(run, latest['reference'], checked))
 
 
@@ -562,12 +610,17 @@ def audit_view(run):
             if feature.get('reference'):
                 feature['reference'].pop('region', None)
         else:
+            if costume_baseline_changed(run, latest):
+                latest['baselineChanged'] = True
             error = costume_reference_error(run, latest['reference'], checked)
             if error:
                 latest['referenceError'] = error
         valid = addition_current(run, latest, category, {}, checked)
         required = addition_tags(latest, category)
         for sample in latest['samples']:
+            if latest.get('baselineChanged'):
+                sample['status'] = 'stale'
+                continue
             if sample.get('findingId') or sample['status'] == 'failed':
                 continue
             try:
@@ -792,7 +845,8 @@ def specialty_view(run, scopes, versions):
                 version = None
             for field in ('local', 'external', 'review'):
                 observation = sample.get(field)
-                if observation and (scope.get('referenceError') or observation.get('imageVersion') != version):
+                if observation and (scope.get('referenceError') or observation.get('imageVersion') != version
+                                    or observation.get('inputVersion', scope['id']) != scope['id']):
                     observation['stale'] = True
     return current
 
@@ -872,6 +926,8 @@ def prepare_specialty_check(run, data, proxy=None):
                        if sample.get('local', {}).get('status') == 'failed'}
             if target is not None:
                 indices &= {target}
+        elif target is not None and data.get('retryStatus') is None and not batch:
+            indices = {target}
         elif target is not None or data.get('retryStatus') is not None:
             raise ValueError('专项重试参数无效')
     samples = [(s, c) for s, c in eligible_samples(run, indices) if (s['id'], c['id']) != reference]
@@ -884,7 +940,7 @@ def prepare_specialty_check(run, data, proxy=None):
             return routing
     elif external is not None:
         sample = run.locate(*target)
-        check_external_images(run, sample[1], run.locate(*reference)[1])
+        check_external_images(run, sample, run.locate(*reference))
         routing = ExternalBatch(options, {target: image_version(run, *sample)}, api_key, proxy)
         options = None
     pairs = [(s['id'], c['id']) for s, c in samples]
@@ -914,9 +970,9 @@ def run_specialty_check(run, progress, report_failure, *, scope_id, options, pai
     samples = eligible_samples(run, set(pairs))
     if len(samples) != len(pairs):
         raise ValueError('待查训练图已变化，请刷新后重试')
-    _, candidate = run.locate(scope['reference']['source'], scope['reference']['candidate'])
+    reference_source, candidate = run.locate(scope['reference']['source'], scope['reference']['candidate'])
     if routing:
-        check_external_images(run, candidate)
+        check_external_images(run, (reference_source, candidate))
     reference_image = image_part(asset(run.directory, candidate['tag']['image']))
     audit = run.data['tag_audit']
     executions = {}
@@ -1012,9 +1068,9 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
     if category == 'costume':
         reference = latest['reference']
         check_costume_reference(run, reference)
-        _, candidate = run.locate(reference['source'], reference['candidate'])
+        reference_source, candidate = run.locate(reference['source'], reference['candidate'])
         if routing:
-            check_external_images(run, candidate)
+            check_external_images(run, (reference_source, candidate))
         reference_image = image_part(asset(run.directory, candidate['tag']['image']))
     execution_id = secrets.token_hex(12)
     if latest is not None and not retry:
@@ -1212,6 +1268,8 @@ def _edit_audit(run, data):
             options = audit.get('options', {})
             if finding['category'] == 'costume':
                 check_costume_conflict(options)
+                if audit.get('costumeRun') and costume_baseline_changed(run, audit['costumeRun']):
+                    raise ValueError('标准服装参考图或描述已变化，结果已过期，请重新检查')
             else:
                 latest = finding_addition_run(audit, finding)
                 if latest.get('id') == finding['round']:

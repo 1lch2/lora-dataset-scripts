@@ -94,6 +94,24 @@
   height: fit-content;
   max-height: 80dvh;
 }
+.uploadDialog {
+  width: min(94vw, 820px);
+}
+.uploadDialog .referenceGrid {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+.uploadTile {
+  display: grid;
+  align-content: start;
+  gap: var(--review-space-1);
+  margin: 0;
+}
+.uploadTile input {
+  accent-color: var(--color-review-accent);
+}
+.conflict {
+  color: var(--color-review-accent);
+}
 .picker[open],
 .confirmation[open] {
   display: grid;
