@@ -1,5 +1,6 @@
 import type {
   DatasetImportRequest,
+  DatasetDirectorySelection,
   DatasetListInfo,
   DatasetOpenResult,
   EditRequest,
@@ -40,6 +41,8 @@ export const updateDatasetCopyright = (runDir: string, copyright: string, token:
   request<{ ok: boolean }>('/api/datasets/copyright', { runDir, copyright }, token);
 export const deleteDataset = (runDir: string, token: string) =>
   request<{ ok: boolean; currentDeleted: boolean }>('/api/datasets/delete', { runDir }, token);
+export const selectDatasetDirectory = (token: string) =>
+  request<DatasetDirectorySelection>('/api/datasets/select-directory', {}, token);
 export const importDataset = (data: DatasetImportRequest, token: string) =>
   request<DatasetOpenResult>('/api/datasets/import', data, token);
 export const openDataset = (runDir: string, token: string) =>

@@ -3,6 +3,8 @@ import json
 import mimetypes
 import os
 import secrets
+import subprocess
+import sys
 import threading
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -42,6 +44,15 @@ from tools.scunet import (DEFAULT_MODEL as DEFAULT_SCUNET_MODEL, batch_directori
 
 from .frontend import DIST, start_frontend, stop_frontend
 from .settings import PROXY_DEFAULTS, RUNTIME_KEYS, save_settings, settings_info
+
+
+def select_dataset_directory():
+    # Tk 使用独立进程的主线程，避免在多个 HTTP 工作线程间共享图形界面状态。
+    result = subprocess.run([sys.executable, '-X', 'utf8', str(Path(__file__).with_name('select_directory.py'))],
+                            capture_output=True, encoding='utf-8')
+    if result.returncode:
+        raise ValueError('无法打开系统目录选择器，请手动输入路径')
+    return result.stdout or None
 
 
 def make_server(directory=None, port=8765, config=None, model_setup=None, settings_path=None):
@@ -598,7 +609,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 self.reply(403, {"error": "审核会话无效，请刷新页面"})
                 return
             if self.path not in ("/api/settings", "/api/edit", '/api/analysis/start', '/api/analysis/cancel', '/api/lora/rename',
-                                 '/api/datasets/import', '/api/datasets/open', '/api/datasets/delete', '/api/datasets/copyright',
+                                 '/api/datasets/select-directory', '/api/datasets/import', '/api/datasets/open',
+                                 '/api/datasets/delete', '/api/datasets/copyright',
                                  '/api/denoise/start', '/api/denoise/models', '/api/tag-audit/feature',
                                  '/api/scunet/start',
                                  '/api/forge/unload-checkpoint',
@@ -677,6 +689,11 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     with mutex:
                         changed = rename_files(requested, expected)
                     self.reply(200, {'ok': True, 'renamed': len(changed)})
+                    return
+                if self.path == '/api/datasets/select-directory':
+                    if analysis_only:
+                        raise ValueError('请在审核模式接入数据集')
+                    self.reply(200, {'directory': select_dataset_directory()})
                     return
                 if self.path == '/api/datasets/copyright':
                     if analysis_only:

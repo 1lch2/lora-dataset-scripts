@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import formStyles from '../../components/FormControls/styles.module.css';
-import { deleteDataset, getAllDatasetList, importDataset, openDataset } from '../../api/client';
+import {
+  deleteDataset,
+  getAllDatasetList,
+  importDataset,
+  openDataset,
+  selectDatasetDirectory,
+} from '../../api/client';
 import type { DatasetImportRequest, DatasetInfo } from '../../api/types';
 import { useReviewContext } from '../../review/context';
 import { imageUrl } from '../../review/utils';
@@ -58,7 +64,15 @@ export function HomePage() {
     },
     onSettled: () => v.setDatasetSwitching(false),
   });
-  const disabled = v.processing || v.busy || mutation.isPending || deletion.isPending;
+  const directoryPicker = useMutation({
+    mutationFn: () => selectDatasetDirectory(v.session.token),
+    onSuccess: (result) => {
+      if (result.directory !== null) setDirectory(result.directory);
+    },
+    onError: (error: Error) => v.showToast(error.message, 'error'),
+  });
+  const disabled =
+    v.processing || v.busy || mutation.isPending || deletion.isPending || directoryPicker.isPending;
   function handleStartImport() {
     setManaging(false);
     setImporting(true);
@@ -291,19 +305,22 @@ export function HomePage() {
               </fieldset>
               {cropMode ? (
                 <>
-                  <div className={formStyles.directoryRow}>
+                  <div className={`${formStyles.directoryRow} ${styles.directoryRow}`}>
                     <label>
                       数据集目录
                       <input
                         id='datasetDirectory'
                         required
                         value={directory}
-                        placeholder='粘贴本地目录的完整路径'
+                        placeholder='选择目录或粘贴本地目录的完整路径'
                         onChange={(event) => setDirectory(event.target.value)}
                         disabled={disabled}
                         autoComplete='off'
                       />
                     </label>
+                    <button type='button' disabled={disabled} onClick={() => directoryPicker.mutate()}>
+                      {directoryPicker.isPending ? '选择中…' : '选择目录'}
+                    </button>
                     <label>
                       <input
                         type='checkbox'
@@ -376,14 +393,7 @@ export function HomePage() {
                 </p>
               ) : null}
               {datasets?.length === 0 && !list.error ? (
-                <div className={styles.empty}>
-                  <p>{search.trim() ? '没有匹配的数据集' : '还没有已导入的数据集'}</p>
-                  {!search.trim() ? (
-                    <button type='button' disabled={disabled} onClick={handleStartImport}>
-                      导入第一个数据集
-                    </button>
-                  ) : null}
-                </div>
+                <p className={styles.empty}>{search.trim() ? '没有匹配的数据集' : '还没有已导入的数据集'}</p>
               ) : null}
               <ul className={styles.datasetList} aria-label='已有数据集列表'>
                 {datasets?.map((dataset) => (

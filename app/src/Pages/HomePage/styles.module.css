@@ -235,13 +235,13 @@
   line-height: 1.8;
 }
 
-.empty button {
-  margin-top: var(--review-space-2);
-}
-
 .form {
   display: grid;
   gap: var(--review-space-4);
+}
+
+.form .directoryRow {
+  grid-template-columns: minmax(0, 1fr) auto auto;
 }
 
 .names {

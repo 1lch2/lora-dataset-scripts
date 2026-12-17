@@ -86,6 +86,9 @@ export interface DatasetListInfo {
   datasets: DatasetInfo[];
   currentRunDir: string | null;
 }
+export interface DatasetDirectorySelection {
+  directory: string | null;
+}
 export interface DatasetImportRequest {
   directory: string;
   identity: string;
