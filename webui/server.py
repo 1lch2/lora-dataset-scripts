@@ -40,6 +40,7 @@ from tools.scunet import (DEFAULT_MODEL as DEFAULT_SCUNET_MODEL, batch_directori
                           denoise_options as scunet_options, model_names as scunet_model_names,
                           save_batch_image, scunet_image)
 
+from .frontend import DIST, start_frontend, stop_frontend
 from .settings import PROXY_DEFAULTS, RUNTIME_KEYS, save_settings, settings_info
 
 
@@ -53,7 +54,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
     dataset_tools = DatasetToolsJob()
     token = secrets.token_urlsafe(24)
     mutex = threading.RLock()
-    static = Path(__file__).resolve().parents[1] / 'app' / 'dist'
+    static = DIST.resolve()
     job = {"id": None, "status": "idle", "action": None, "errors": [], "total": 0, "done": 0}
     template = dict(config if config is not None else Run.load(directory).config if directory else {})
     # 代理属于本机设置，不进入导入模板和数据集记录。
@@ -481,8 +482,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     self.reply(200, content, 'image/png')
                 elif route.path == '/' or route.path.startswith('/assets/'):
                     path = (static / ('index.html' if route.path == '/' else route.path.lstrip('/'))).resolve()
-                    if not path.is_relative_to(static.resolve()) or not path.is_file():
-                        self.reply(404, {'error': '前端资源不存在，请使用 npm run dev 或先执行 npm run build'})
+                    if not path.is_relative_to(static) or not path.is_file():
+                        self.reply(404, {'error': '前端资源不存在，请检查 app/dist 是否完整'})
                         return
                     self.reply(200, path.read_bytes(), mimetypes.guess_type(path.name)[0] or 'application/octet-stream')
                 elif route.path == '/api/tools/status':
@@ -915,8 +916,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
     return ReviewServer(("127.0.0.1", port), Handler)
 
 
-def serve(directory, port=8765, open_browser=True, frontend_port=5173, config=None, model_setup=None, settings_path=None):
-    from .frontend import start_frontend, stop_frontend
+def serve(directory, port=8765, open_browser=True, frontend_port=None, config=None, model_setup=None, settings_path=None):
     server = make_server(directory, port, config, model_setup, settings_path)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

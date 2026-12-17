@@ -7,7 +7,7 @@
 - 前端：React 19、TypeScript、Vite 7、TanStack Query、Tailwind CSS 4 与 CSS Modules，源码位于 `app/src/`。
 - 后端：Python 3.10；`core/dataset_pipeline/` 仅放数据集处理流水线，`webui/` 管理启动、HTTP 服务与设置，`tools/` 放独立分析、降噪、批量图片工具与 LoRA 文件工具。
 - 模型调用：人物/头部检测与姿势估计由本地模型完成，超分、WD 与 PixAI 打标通过 Forge API 完成。视觉标签检查默认使用本机服务，可选外部模型。独立数据集分析无需 Forge。
-- 运行方式：Windows 下使用 `start-webui.bat` 协调 Forge、Python API 与 Vite；脚本和开发命令从仓库根目录执行。
+- 运行方式：Windows 下使用 `start-webui.bat` 由 Python 提供编译后的前端和 API，开发时用 `start-dev-webui.bat` 启动 Vite 热更新。两种模式均按需启动 Forge。脚本和开发命令从仓库根目录执行。
 - Python 包从仓库根目录导入；启动入口为 `python -m webui`，内部分析进程为 `python -m tools.analysis.worker`，不再设置 `PYTHONPATH=core`。流水线不反向依赖 WebUI 或独立工具。
 
 ## 功能导航
@@ -38,9 +38,9 @@ npm run format --prefix app
 
 Node.js 要求 22.12.0 或更新版本。单独运行 Vite 时，需要已启动 Python API；默认代理 `http://127.0.0.1:8765`，可通过 `REVIEW_API_URL` 调整。构建产物位于 `app/dist/`。
 
-WebUI 默认使用 API 8765 / Vite 5173，分析从同一页面的 tab 进入。启动入口接受 `--port` 与 `--frontend-port`。
+普通模式从 `app/dist/` 加载前端，与 API 共用端口 8765，开发模式另用 Vite 端口 5173。两种模式均接受 `--port`，仅开发模式接受 `--frontend-port`。分析从同一工作台进入。
 
-Python 预处理使用独立的 `.venv-preprocess` 环境，不与 Forge 环境或基础脚本依赖混装。首次安装运行 [install-deps.bat](install-deps.bat)，由 uv 管理 Python 3.10，通过 uv pip 按 [requirements-preprocess.txt](requirements-preprocess.txt) 安装 Python 依赖，并通过 npm ci 安装前端依赖；缺少 uv 或 Node.js 22.12+ 时提示安装，无需预装系统 Python 3.10。环境准备详见 [PREPROCESS.md](PREPROCESS.md)。
+Python 预处理使用独立的 `.venv-preprocess` 环境，不与 Forge 环境或基础脚本依赖混装。普通模式运行 [install-deps.bat](install-deps.bat)，由 uv 管理 Python 3.10，通过 uv pip 按 [requirements-preprocess.txt](requirements-preprocess.txt) 安装 Python 依赖。源码开发运行 [install-dev-deps.bat](install-dev-deps.bat)，同时通过 npm ci 安装前端依赖。环境准备详见 [PREPROCESS.md](PREPROCESS.md)。
 
 需要运行现有 Python 测试时，从仓库根目录执行：
 

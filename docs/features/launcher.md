@@ -2,17 +2,20 @@
 
 [返回功能导航](../feature-map.yaml)
 
-核对日期：2026-10-29。已核对空白 UI 启动、网页设置、端口复用、按需 Forge 启动及前端进程管理主链路。
+2026-12-17 核对了两种模式的安装、启动、静态资源托管与端口复用。按需启动 Forge 的主链路于 2026-10-29 核对。
 
-依赖安装入口核对日期：2026-11-05。[install-deps.bat](../../install-deps.bat) 检查 Node.js 22.12+、npm 和 uv；缺少 uv 时提示 WinGet 安装命令及官方安装文档。已有可用的 Python 3.10 虚拟环境直接复用，否则通过 `uv venv --python 3.10 --managed-python .venv-preprocess` 创建，缺少解释器时自动下载 uv 管理的版本。通过 `uv pip install --python` 指定该环境，通过清华 PyPI 镜像安装 [requirements-preprocess.txt](../../requirements-preprocess.txt)，再通过 `npm ci --prefix app` 安装前端依赖。无需系统 Python 3.10；失败即停止，不自动删除旧虚拟环境，不安装 Forge、插件或模型权重。运行依赖清单不锁定全部传递依赖。
+## 安装和启动
 
-1. [start-webui.bat](../../start-webui.bat) 切换到仓库根目录，以原 `.venv-preprocess` 执行 `python -m webui` 并透传参数。[webui/__main__.py](../../webui/__main__.py) 调用启动器，Forge 独立子窗口也使用同一模块入口。
+- [install-deps.bat](../../install-deps.bat) 通过 uv 创建或复用 Python 3.10 环境 `.venv-preprocess`，通过清华 PyPI 镜像安装 [requirements-preprocess.txt](../../requirements-preprocess.txt)。不要求预装系统 Python，不自动删除旧环境，也不安装 Forge、插件或模型权重。
+- [install-dev-deps.bat](../../install-dev-deps.bat) 将 `--dev` 传给同一安装脚本。开发模式先检查 Node.js 22.12+ 和 npm，装好 Python 依赖后执行 `npm ci --prefix app`。
+
+1. [start-webui.bat](../../start-webui.bat) 切换到仓库根目录，用 `.venv-preprocess` 执行 `python -m webui` 并透传参数。[start-dev-webui.bat](../../start-dev-webui.bat) 额外传入 `--dev`。[webui/__main__.py](../../webui/__main__.py) 调用启动器，Forge 独立子窗口也使用同一模块入口。
 2. [launcher.py](../../webui/launcher.py) 从内置默认值与 `.local/webui.json` 加载设置，不再要求根目录 JSON 或硬编码 Forge 目录。以 `serve(None, config=...)` 启动空白审核会话，不扫描默认目录或加载默认 manifest；通过 `/api/session` 的 `manualWorkflow`、`settingsEnabled` 与本项目 `settingsPath` 核对服务复用。Forge API 复用、占用端口等待、独立终端与原参数读取保留，但延迟到模型操作需要时执行。
-3. [server.py](../../webui/server.py) 启动 Python API 线程；`make_server` 以 `config` 区分空白审核与独立分析。`model_setup` 由工作图放大、打标、图像降噪和实验性去水印按需调用，导入与识别不启动 Forge。
-4. [frontend.py](../../webui/frontend.py) 在 `app/` 执行 `npm run dev`，通过 `REVIEW_API_URL` 配置代理，等待会话匹配后打开浏览器。
-5. 退出审核入口时停止本次创建的 Vite 进程树并关闭 API；独立 Forge 和复用的服务不被清理。
+3. [server.py](../../webui/server.py) 的 `make_server` 在同一端口提供 API、图片、`/` 对应的 `app/dist/index.html` 和 `/assets/` 下的构建资源。`model_setup` 由工作图放大、打标、图像降噪和实验性去水印按需调用，导入与识别不启动 Forge。
+4. 新建和复用 API 都通过 [frontend.py](../../webui/frontend.py) 的 `start_frontend` 打开页面。普通模式检查构建入口和资源目录后使用 Python 地址。开发模式在 `app/` 执行 `npm run dev`，通过 `REVIEW_API_URL` 配置 [Vite 代理](../../app/vite.config.ts)，确认会话和 Vite 客户端可用后打开开发地址。
+5. 退出时只停止本次创建的 Vite 进程树和 Python 服务，保留独立 Forge 和复用的服务。
 
-审核默认 API 8765 / Vite 5173；使用 `--port` 与 `--frontend-port` 修改。启动配置只包含处理参数，不预设输入、运行或输出目录；端口上已有 Vite 时校验代理会话匹配。升级前不支持 `manualWorkflow` 的审核进程需关闭或使用新端口。浏览器的普通审核入口默认显示主页，再选择已有数据集或导入完整打标/待处理素材；页面选择与后台同步见[审核专题](review-app.md)。
+Python 默认端口为 8765，可用 `--port` 修改。仅开发模式使用 Vite 端口，默认为 5173，可用 `--frontend-port` 修改。两种模式均支持 `--no-browser`。升级前不支持 `manualWorkflow` 的审核进程需关闭或使用新端口。页面选择与后台同步见[审核专题](review-app.md)。
 
 已有验证：[test_launcher.py](../../tests/test_launcher.py)。安装与启动命令见 [README](../../README.md)，配置和排错见[预处理说明](../../PREPROCESS.md)。
 

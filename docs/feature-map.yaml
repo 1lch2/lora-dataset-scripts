@@ -102,13 +102,16 @@ features:
       - tools/lora/prompts.py
   - id: launcher
     name: 依赖安装、WebUI 启动、Forge 与系统设置
-    keywords: [install-deps.bat, 安装, 依赖, uv, venv, Python, Node.js, start-webui.bat, python -m webui, 目录结构, 后端分层, npm run dev, Forge, 启动, 等待, 端口, 独立终端, 系统设置, .local/webui.json, RUNTIME_KEYS, 本机代理, LLM 代理, llm_proxy_url, CSV, tagger, 1lch2]
+    keywords: [install-deps.bat, install-dev-deps.bat, 安装, 依赖, uv, venv, Python, Node.js, start-webui.bat, start-dev-webui.bat, python -m webui, 普通模式, 开发模式, --dev, app/dist, 静态资源, Vite, 热更新, 目录结构, 后端分层, npm run dev, Forge, 启动, 等待, 端口, 独立终端, 系统设置, .local/webui.json, RUNTIME_KEYS, 本机代理, LLM 代理, llm_proxy_url, CSV, tagger, 1lch2]
     doc: docs/features/launcher.md
     entrypoints:
       - install-deps.bat
+      - install-dev-deps.bat
       - start-webui.bat
+      - start-dev-webui.bat
       - webui/__main__.py
       - webui/launcher.py
+      - webui/server.py
       - app/src/App/__internal__/Settings/Settings.tsx
       - webui/settings.py
       - webui/frontend.py

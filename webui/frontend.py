@@ -1,4 +1,4 @@
-"""管理审核 API 对应的 Vite 开发服务，Forge 进程由原启动器独立管理。"""
+"""打开 Python 托管的前端，或在开发模式下管理 Vite 服务。"""
 import os
 import shutil
 import socket
@@ -10,6 +10,7 @@ from pathlib import Path
 import requests
 
 APP = Path(__file__).resolve().parents[1] / 'app'
+DIST = APP / 'dist'
 
 
 def stop_frontend(process):
@@ -23,9 +24,19 @@ def stop_frontend(process):
     process.wait(timeout=10)
 
 
-def start_frontend(api_port, port=5173, open_browser=True):
-    url = f'http://127.0.0.1:{port}'
+def start_frontend(api_port, port=None, open_browser=True):
     api_url = f'http://127.0.0.1:{api_port}'
+    if port is None:
+        if not (DIST / 'index.html').is_file() or not (DIST / 'assets').is_dir():
+            raise ValueError('缺少前端编译产物，请使用包含 app/dist 的完整程序包。'
+                             '从源码运行可先执行 install-dev-deps.bat，再执行 npm run build --prefix app，'
+                             '或直接用 start-dev-webui.bat 开发。')
+        print(f'工作台：{api_url}', flush=True)
+        if open_browser:
+            webbrowser.open(api_url)
+        return None
+
+    url = f'http://127.0.0.1:{port}'
     session = requests.get(api_url + '/api/session', timeout=5)
     if session.status_code == 404:
         raise ValueError(f'端口 {api_port} 仍运行旧版审核服务，请关闭旧审核终端后重试，或使用 --port 指定其他端口；无需关闭 Forge')
@@ -52,9 +63,9 @@ def start_frontend(api_port, port=5173, open_browser=True):
     else:
         npm = shutil.which('npm.cmd' if os.name == 'nt' else 'npm')
         if not npm:
-            raise ValueError('未找到 npm，请安装 Node.js 22.12+，然后在 app 目录执行 npm install')
+            raise ValueError('未找到 npm，请安装 Node.js 22.12+，然后运行 install-dev-deps.bat')
         if not (APP / 'node_modules' / 'vite' / 'bin' / 'vite.js').is_file():
-            raise ValueError('前端依赖尚未安装，请在 app 目录执行 npm install')
+            raise ValueError('前端依赖尚未安装，请运行 install-dev-deps.bat')
         env = dict(os.environ, REVIEW_API_URL=api_url)
         command = [npm, 'run', 'dev', '--', '--port', str(port)]
         if os.name == 'nt':

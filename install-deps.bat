@@ -2,8 +2,11 @@
 setlocal
 cd /d "%~dp0"
 set "PYTHONUTF8=1"
+set "START_SCRIPT=start-webui.bat"
+if /i not "%~1"=="--dev" goto python
 
-echo [1/4] Checking Node.js and npm...
+set "START_SCRIPT=start-dev-webui.bat"
+echo Checking Node.js and npm...
 node -e "const [a,b]=process.versions.node.split('.').map(Number); process.exit(a>22 || (a===22 && b>=12) ? 0 : 1)" >nul 2>&1
 if errorlevel 1 (
     echo Node.js 22.12 or newer is required. Install it from https://nodejs.org/
@@ -16,7 +19,8 @@ if errorlevel 1 (
     goto failed
 )
 
-echo [2/4] Preparing project Python 3.10 environment...
+:python
+echo Preparing project Python 3.10 environment...
 uv --version >nul 2>&1
 if errorlevel 1 (
     echo uv is required. Install it in PowerShell with:
@@ -42,22 +46,24 @@ if errorlevel 1 (
     goto failed
 )
 
-echo [3/4] Installing project Python dependencies...
+echo Installing project Python dependencies...
 uv pip install --python ".venv-preprocess\Scripts\python.exe" --default-index https://pypi.tuna.tsinghua.edu.cn/simple -r requirements-preprocess.txt
 if errorlevel 1 goto failed
+if /i not "%~1"=="--dev" goto done
 
-echo [4/4] Installing frontend dependencies...
+echo Installing frontend dependencies...
 call npm.cmd ci --prefix app
 if errorlevel 1 goto failed
 
+:done
 echo.
-echo Project dependencies installed. Run start-webui.bat to open the WebUI.
+echo Project dependencies installed. Run %START_SCRIPT% to open the WebUI.
 echo Forge Neo, plugins and model weights are not installed by this script.
 pause
 exit /b 0
 
 :failed
 echo.
-echo Installation stopped. Fix the error above, then run install-deps.bat again.
+echo Installation stopped. Fix the error above, then rerun this script.
 pause
 exit /b 1

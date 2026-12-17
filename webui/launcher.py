@@ -104,7 +104,7 @@ def ensure_forge(url, directory, timeout):
     raise ValueError(f'等待 Forge API 超时：{url}。请检查 Forge 终端日志及 --api 参数；确认端口没有被其他服务占用')
 
 
-def launch(forge_dir, port, timeout, open_browser=True, frontend_port=5173, settings_path=SETTINGS_PATH):
+def launch(forge_dir, port, timeout, open_browser=True, frontend_port=None, settings_path=SETTINGS_PATH):
     config = load_settings(path=settings_path)
     if forge_dir is not None:
         config['forge_dir'] = str(forge_dir.resolve())
@@ -142,16 +142,22 @@ def launch(forge_dir, port, timeout, open_browser=True, frontend_port=5173, sett
 
 
 def main():
-    parser = argparse.ArgumentParser(description='启动 LoRA 审核页和 Forge API')
+    parser = argparse.ArgumentParser(description='启动 LoRA 数据工作台，默认使用 app/dist 中的前端')
     parser.add_argument('--forge-dir', type=Path, help='可选：覆盖本次启动的 Forge 目录')
-    parser.add_argument('--port', type=int, default=8765)
-    parser.add_argument('--frontend-port', type=int, default=5173)
+    parser.add_argument('--port', type=int, default=8765, help='Python 服务端口，默认 8765')
+    parser.add_argument('--dev', action='store_true', help='使用 Vite 开发服务和热更新')
+    parser.add_argument('--frontend-port', type=int, help='开发模式的 Vite 端口，默认 5173')
     parser.add_argument('--timeout', type=int, default=600, help='等待 Forge API 的秒数')
     parser.add_argument('--no-browser', action='store_true')
     parser.add_argument('--forge-console', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
-        if not 1 <= args.port <= 65535 or not 1 <= args.frontend_port <= 65535 or args.timeout <= 0:
+        if args.frontend_port is not None and not args.dev:
+            raise ValueError('--frontend-port 仅用于开发模式，请运行 start-dev-webui.bat 或使用 --dev')
+        if args.dev and args.frontend_port is None:
+            args.frontend_port = 5173
+        if (not 1 <= args.port <= 65535 or args.timeout <= 0
+                or args.frontend_port is not None and not 1 <= args.frontend_port <= 65535):
             raise ValueError('端口须为 1–65535，等待时间须大于零')
         if args.forge_console:
             return forge_console(args.forge_dir, args.port)
