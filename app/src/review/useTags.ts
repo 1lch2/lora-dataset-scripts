@@ -151,11 +151,7 @@ export function useTags(
     visibleTags,
     targets,
     counts,
-    commonTags:
-      [...common]
-        .filter(([, n]) => n === targets.length)
-        .map(([t]) => t)
-        .join(', ') || '无',
+    commonTags: [...common].filter(([, n]) => n === targets.length).map(([t]) => t),
     vocabulary,
     frequencies,
     vocabularyError: vocabularyMatch.error,

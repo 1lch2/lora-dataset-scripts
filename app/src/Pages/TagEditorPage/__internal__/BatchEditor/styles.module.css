@@ -100,7 +100,7 @@
   color: var(--color-review-muted);
   font-size: var(--review-text-xs);
 }
-.hints span {
+.hints > span {
   flex: 1;
   min-width: 0;
 }

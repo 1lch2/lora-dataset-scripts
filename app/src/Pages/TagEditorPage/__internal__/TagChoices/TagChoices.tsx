@@ -1,10 +1,12 @@
 import formStyles from '../../../../components/FormControls/styles.module.css';
 import { useReviewContext } from '../../../../review/context';
 import { splitTags } from '../../../../review/utils';
+import { useTagCategories } from '../../useTagCategories';
 import type { TagChoicesProps } from './types';
 
 export function TagChoices({ frequency = false }: TagChoicesProps) {
   const v = useReviewContext();
+  const categoryOf = useTagCategories();
   const rows = frequency ? v.tags.frequencies : v.tags.vocabulary;
   const removing = frequency && v.mode === 'remove';
   const negative = splitTags(v.fields.notTag),
@@ -24,6 +26,7 @@ export function TagChoices({ frequency = false }: TagChoicesProps) {
           <div className={`tagChoice ${formStyles.compactItems}`} key={tag}>
             <button
               className={`tagChip${selected ? ' active' : ''}`}
+              data-tag-category={categoryOf(tag)}
               data-tag={frequency ? tag : undefined}
               aria-pressed={selected}
               disabled={v.busy}

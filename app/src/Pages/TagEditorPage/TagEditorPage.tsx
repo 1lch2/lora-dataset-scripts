@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useTagCategories } from './useTagCategories';
 import { RangeInput } from '../../components/RangeInput';
 import { CROP_NAMES, imageKey, imageUrl, handleTabKeys, splitTags } from '../../review/utils';
 import styles from './styles.module.css';
@@ -13,6 +14,7 @@ import { TagCards } from './__internal__/TagCards';
 
 export function TagEditorPage() {
   const v = useReviewContext();
+  const categoryOf = useTagCategories(splitTags(v.fields.hasTag + ',' + v.fields.notTag));
   const [thumbnailSize, setThumbnailSize] = useState(110);
   const [selectionView, setSelectionView] = useState<'checked' | 'outside'>();
   const selectionDialog = useRef<HTMLDialogElement>(null);
@@ -92,6 +94,7 @@ export function TagEditorPage() {
                 return terms.map((term, i) => (
                   <button
                     key={name + term}
+                    data-tag-category={categoryOf(term)}
                     disabled={v.busy}
                     aria-label={`移除${include ? '包含' : '排除'}条件 ${term}`}
                     onClick={() => {

@@ -78,3 +78,42 @@
   white-space: nowrap;
   font-size: var(--review-text-xs);
 }
+
+:global(#tagView) [data-tag-category='1'] {
+  --tag-color: var(--color-review-toast-error);
+}
+:global(#tagView) [data-tag-category='3'] {
+  --tag-color: var(--color-violet-700);
+}
+:global(#tagView) [data-tag-category='4'] {
+  --tag-color: var(--color-review-current-ink);
+}
+:global(#tagView) [data-tag-category='5'] {
+  --tag-color: var(--color-amber-800);
+}
+:global(#tagView) [data-tag-category] {
+  background-color: color-mix(
+    in srgb,
+    var(--tag-color, var(--color-review-control)) 13%,
+    var(--color-review-surface)
+  );
+  color: var(--color-review-ink);
+}
+:global(#tagView) button[data-tag-category]:hover {
+  background-color: color-mix(
+    in srgb,
+    var(--tag-color, var(--color-review-control)) 20%,
+    var(--color-review-surface)
+  );
+}
+:global(#tagView) button[data-tag-category][aria-pressed='true'] {
+  border-color: var(--color-review-accent);
+}
+:global(#tagView) [data-tag-category] :global(.tagCount) {
+  color: var(--color-review-accent-hover);
+}
+:global(#tagView) span[data-tag-category] {
+  padding-inline: var(--review-space-1);
+  border-radius: var(--review-space-1);
+  box-decoration-break: clone;
+}

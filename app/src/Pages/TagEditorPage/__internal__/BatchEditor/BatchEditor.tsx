@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useTagCategories } from '../../useTagCategories';
+import { Fragment, useState } from 'react';
 import styles from './styles.module.css';
 import { DisclosureSummary } from '../../../../components/DisclosureSummary';
 import formStyles from '../../../../components/FormControls/styles.module.css';
@@ -14,6 +15,18 @@ export function BatchEditor() {
   const [expanded, setExpanded] = useState(false);
   const [cleanup, setCleanup] = useState(false);
   const terms = splitTags(v.fields[v.tagInput]);
+  const categoryOf = useTagCategories([
+    ...(v.mode === 'remove' && !expanded && !typing ? terms.slice(0, 4) : []),
+    ...(v.preview?.examples.flatMap((row) => [...row.before, ...row.after]) ?? []),
+  ]);
+  function renderTags(tags: string[]) {
+    return tags.map((tag, index) => (
+      <Fragment key={index}>
+        {index > 0 && ', '}
+        <span data-tag-category={categoryOf(tag)}>{tag}</span>
+      </Fragment>
+    ));
+  }
   function handleOperation(mode: string) {
     setCleanup(false);
     setExpanded(false);
@@ -126,6 +139,7 @@ export function BatchEditor() {
                   <button
                     key={tag}
                     title={tag}
+                    data-tag-category={categoryOf(tag)}
                     aria-label={`移除待删标签 ${tag}`}
                     onClick={() => v.setField('removalTags', terms.filter((t) => t !== tag).join(', '))}
                   >
@@ -259,8 +273,8 @@ export function BatchEditor() {
             {v.preview.examples.map((row, i) => (
               <details key={i}>
                 <DisclosureSummary>{row.name}</DisclosureSummary>
-                <p>修改前：{row.before.join(', ')}</p>
-                <p>修改后：{row.after.join(', ')}</p>
+                <p>修改前：{renderTags(row.before)}</p>
+                <p>修改后：{renderTags(row.after)}</p>
               </details>
             ))}
           </>
@@ -319,8 +333,8 @@ export function BatchEditor() {
           <small>
             {v.mode === 'remove' ? '点击切换待删除项，不影响图片筛选' : '点击标签筛选图片，点击 − 排除'}
           </small>
-          <span id='commonTags' title={v.tags.commonTags}>
-            共同标签：{v.tags.commonTags}
+          <span id='commonTags' title={v.tags.commonTags.join(', ') || '无'}>
+            共同标签：{v.tags.commonTags.length ? renderTags(v.tags.commonTags) : '无'}
           </span>
           <div id='removeSelectionActions' hidden={v.mode !== 'remove'}>
             <button
