@@ -1,5 +1,6 @@
 import type { Box } from '../../api/types';
 export interface CropCanvasProps {
+  toolsHost: HTMLDivElement | null;
   image: string;
   box: Box | null;
   disabled: boolean;

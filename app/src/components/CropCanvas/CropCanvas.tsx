@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useReviewKeys } from '../../review/useReviewKeys';
 import { useImageViewport } from '../useImageViewport';
 import styles from './styles.module.css';
@@ -8,7 +9,15 @@ import type { CropCanvasProps, CropDrag } from './types';
 
 const IMAGE_PADDING_RATIO = 0.04;
 
-export function CropCanvas({ image, box, disabled, visible, onChange, onPreview }: CropCanvasProps) {
+export function CropCanvas({
+  toolsHost,
+  image,
+  box,
+  disabled,
+  visible,
+  onChange,
+  onPreview,
+}: CropCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewport = useImageViewport();
   const { stageRef } = viewport;
@@ -254,20 +263,23 @@ export function CropCanvas({ image, box, disabled, visible, onChange, onPreview 
   }
   return (
     <>
-      <div className={styles.tools}>
-        <span>滚轮缩放 · 空格预览 · 空格拖动平移</span>
-        <button onClick={viewport.reset}>适应窗口</button>
-        <button title='撤销选框（Ctrl + Z）' disabled={disabled || !past.length} onClick={handleUndo}>
-          撤销选框
-        </button>
-        <button
-          title='重做选框（Ctrl + Shift + Z）'
-          disabled={disabled || !future.length}
-          onClick={handleRedo}
-        >
-          重做选框
-        </button>
-      </div>
+      {toolsHost &&
+        createPortal(
+          <div className={styles.tools}>
+            <button onClick={viewport.reset}>适应窗口</button>
+            <button title='撤销选框（Ctrl + Z）' disabled={disabled || !past.length} onClick={handleUndo}>
+              撤销选框
+            </button>
+            <button
+              title='重做选框（Ctrl + Shift + Z）'
+              disabled={disabled || !future.length}
+              onClick={handleRedo}
+            >
+              重做选框
+            </button>
+          </div>,
+          toolsHost,
+        )}
       <div
         id='canvasStage'
         ref={stageRef}

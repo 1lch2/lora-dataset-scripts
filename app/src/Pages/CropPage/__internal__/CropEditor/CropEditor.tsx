@@ -22,6 +22,7 @@ function formatScaleOption(label: string, scale: number, size?: [number, number]
 
 export function CropEditor() {
   const v = useReviewContext();
+  const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null);
   const persons = v.source?.detection?.persons || [];
   const [subjectCropSourceId, setSubjectCropSourceId] = useState<string>();
   const { subjectBox, setSubjectBox } = v;
@@ -113,6 +114,22 @@ export function CropEditor() {
               </span>
             ) : null}
           </div>
+          <span className={formStyles.help}>
+            <button
+              type='button'
+              className={formStyles.helpButton}
+              aria-label='裁切操作说明'
+              aria-describedby='cropHelp'
+            >
+              ？
+            </button>
+            <span id='cropHelp' role='tooltip' className={formStyles.tooltip}>
+              {getCropHint()}
+              <br />
+              滚轮缩放 · 空格预览 · 空格拖动平移
+            </span>
+          </span>
+          <div ref={setToolsHost} />
           <button
             id='focusCrop'
             aria-pressed={v.focusCrop}
@@ -124,8 +141,8 @@ export function CropEditor() {
         </div>
         <div className='images'>
           <figure className='workingFigure'>
-            <figcaption aria-live='polite'>{getCropHint()}</figcaption>
             <CropCanvas
+              toolsHost={toolsHost}
               key={JSON.stringify([v.source?.id, subjectCropping, v.candidate?.id, v.candidate?.box])}
               image={
                 v.source?.working

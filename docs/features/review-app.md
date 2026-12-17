@@ -40,8 +40,9 @@
 - [CropCanvas](../../app/src/components/CropCanvas/CropCanvas.tsx)：图片四周增加长边 4% 的背景留白，让贴边手柄完整显示并可从留白区域起拖；绘制与鼠标坐标扣除留白偏移，选框新建、移动和缩放均限制在图片内，保存坐标仍相对图片。普通裁切与主体裁切共用该逻辑。按空格拖动画布，指针区分移动与角点缩放。按完整拖拽记录临时撤销和重做，切换选框、图片或离开页面后清空。通过 ref 管理 Canvas 与图片加载，卸载时释放 ResizeObserver。
 - [CropEditor](../../app/src/Pages/CropPage/__internal__/CropEditor/CropEditor.tsx)：裁切审核与倍率/主体设置，提供“识别此图主体”的单图后台任务；仅在当前图检测到人物时显示主体下拉框及生成主体裁框按钮。倍率选项根据 `original_size` 在括号内显示输出分辨率，不放大保留原尺寸，1.5/2 倍按后端 Python `round` 的中点取偶规则对齐到 8 的倍数。
 - CropEditor 的完整图按钮右侧提供“裁切主体”：画布切换为当前完整底图，在原图坐标内手动画框后应用；恢复入口在存在 `original_backup` 时显示。取消只放弃草稿，应用及恢复调用 `useReview.replaceSourceImage` 并清理本图的编辑选择。
+- “专注裁切”由 CropEditor 切换，[useReview](../../app/src/review/useReview.ts) 管理 `focusCrop`。[工作台样式](../../app/src/App/styles.module.css) 和[数据集栏样式](../../app/src/App/__internal__/DatasetToolbar/styles.module.css) 隐藏页头、数据集栏、底部状态栏以及原有侧栏和原图区域。编辑器保留“退出专注”，离开裁切页或筛选后无图时自动退出。
 - 工作区文件名后显示灰底分辨率标记，与左侧序号共用基础样式；普通裁切显示 `working_size`，主体裁切模式显示 `original_size`，对应当前画布的图片尺寸，不包含画布留白。
-- CropEditor 根据裁框状态提示拖框、扩大范围、保存或接受。选择“保存并接受”后，`advanceReview` 继续审核。全部活跃图片无待审裁框且无处理错误时，App 弹窗询问是否前往打标页，确认仅切换页面。
+- CropEditor 标题行的圆圈问号在悬停或键盘聚焦时显示裁框状态对应的操作说明和画布快捷键，与数据集栏共用[提示样式](../../app/src/components/FormControls/styles.module.css)。CropCanvas 将适应窗口、撤销选框和重做选框放在同一行。选择“保存并接受”后，`advanceReview` 继续审核。全部活跃图片无待审裁框且无处理错误时，App 弹窗询问是否前往打标页，确认仅切换页面。
 - “保存为待审”仅对修改后的普通裁框可用。“删除裁切”对未保存画框丢弃草稿，对已保存候选调用 `delete_crop`；`Run.delete_crop` 保留删除历史并从活动候选数组移除对应项，完整图禁止删除。`advanceReview` 从删除项原位置继续定位待审候选。`/api/state` 隐藏旧版 `rejected` 记录，前端只展示待审/已接受状态；文件同步保留已删除后的候选清单。
 - [styles.module.css](../../app/src/App/styles.module.css)：统一使用桌面审核布局，全局选择器用于保持已有 DOM 样式契约，局部 `.page` 不生成布局盒。[主页样式](../../app/src/Pages/HomePage/styles.module.css) 将操作栏、当前数据集和已有数据集列表按内容高度排列在居中的单栏内，溢出时由主页内容区滚动。
 - [app/src/theme.css](../../app/src/theme.css)：黑白灰语义色板与共享间距；页头、主页及普通工具页使用 `--review-page-gutter`，裁切和标签主体不增加外层留白，其数据集栏沿用 `--review-editor-gutter`。

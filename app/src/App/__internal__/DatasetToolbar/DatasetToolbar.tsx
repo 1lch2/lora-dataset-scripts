@@ -1,3 +1,4 @@
+import formStyles from '../../../components/FormControls/styles.module.css';
 import { useReviewContext } from '../../../review/context';
 import styles from './styles.module.css';
 
@@ -49,16 +50,16 @@ export function DatasetToolbar() {
             >
               按尺寸超分
             </button>
-            <span className={styles.help}>
+            <span className={formStyles.help}>
               <button
                 type='button'
-                className={styles.helpButton}
+                className={formStyles.helpButton}
                 aria-label='按尺寸超分说明'
                 aria-describedby='upscaleHelp'
               >
                 ？
               </button>
-              <span id='upscaleHelp' role='tooltip' className={styles.tooltip}>
+              <span id='upscaleHelp' role='tooltip' className={formStyles.tooltip}>
                 作用于当前数据集全部图片，不受筛选影响。总像素不足 1024² × 80% 时放大 1.5
                 倍；此步骤独立执行，不自动识别主体或生成裁切候选。
               </span>
@@ -73,16 +74,16 @@ export function DatasetToolbar() {
             >
               识别主体并生成裁切候选
             </button>
-            <span className={styles.help}>
+            <span className={formStyles.help}>
               <button
                 type='button'
-                className={styles.helpButton}
+                className={formStyles.helpButton}
                 aria-label='识别主体说明'
                 aria-describedby='detectHelp'
               >
                 ？
               </button>
-              <span id='detectHelp' role='tooltip' className={styles.tooltip}>
+              <span id='detectHelp' role='tooltip' className={formStyles.tooltip}>
                 对当前数据集全部图片识别主体并生成裁切候选，不受筛选影响。此步骤独立执行，不自动超分或打标。
               </span>
             </span>

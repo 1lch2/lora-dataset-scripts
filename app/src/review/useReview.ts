@@ -76,6 +76,10 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   const sources = useMemo(() => Object.values(state?.sources || {}).filter((s) => s.active), [state]);
   const tags = useTags(sources, fields, setField);
   const source = tags.filteredSources.find((s) => s.id === sourceId) || tags.filteredSources[0];
+  // 筛选结果为空时，编辑器和退出专注按钮会一起隐藏。
+  useEffect(() => {
+    if (!source) setFocusCrop(false);
+  }, [source]);
   const candidate =
     candidateId === null
       ? undefined

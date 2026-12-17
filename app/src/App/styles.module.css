@@ -453,6 +453,7 @@ h3 {
   text-overflow: ellipsis;
 }
 :global(.sourceHeadingInfo) {
+  min-width: 0;
   display: flex;
   flex: 1;
   align-items: center;
@@ -586,6 +587,8 @@ details label {
 body:global(.focusCrop) :global(.appShell) {
   grid-template-columns: minmax(0, 1fr);
 }
+body:global(.focusCrop) :global(.appHeader),
+body:global(.focusCrop) :global(.appStatus),
 body:global(.focusCrop) :global(.libraryPanel),
 body:global(.focusCrop) :global(.originalFigure),
 body:global(.focusCrop) :global(.imageSettings) {
