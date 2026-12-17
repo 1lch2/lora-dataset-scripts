@@ -213,7 +213,10 @@ export function TaggingPage() {
         client.invalidateQueries({ queryKey: ['job'] }),
       ]);
     },
-    onError: (error: Error) => v.showToast(error.message, 'error'),
+    onError: (error: Error, data) => {
+      if (data.action === 'start_tag') v.showFailure({ title: '打标启动失败', errors: [error.message] });
+      else v.showToast(error.message, 'error');
+    },
     onSettled: () => v.setDatasetSwitching(false),
   });
   const disabled = v.processing || mutation.isPending || awaitingResults;

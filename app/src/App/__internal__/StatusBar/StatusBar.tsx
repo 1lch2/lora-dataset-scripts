@@ -1,9 +1,10 @@
 import { useReviewContext } from '../../../review/context';
+import styles from './styles.module.css';
 
 export function StatusBar() {
   const v = useReviewContext();
   return (
-    <footer className='appStatus'>
+    <footer className={`appStatus ${styles.statusBar}`}>
       <progress
         id='jobProgress'
         hidden={
@@ -17,6 +18,11 @@ export function StatusBar() {
       <p id='jobStatus' role='status' aria-live='polite' className={v.job.status === 'failed' ? 'error' : ''}>
         {v.jobStatus}
       </p>
+      {v.failure && (
+        <button type='button' onClick={() => v.setFailureOpen(true)}>
+          查看错误（{v.failure.errors.length}）
+        </button>
+      )}
     </footer>
   );
 }

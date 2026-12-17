@@ -6,7 +6,7 @@ import type { ToastMessage, ToastVariant } from '../components/Toast';
 import { CROP_NAMES, imageKey, splitTags } from './utils';
 import { cropStatus, useTags } from './useTags';
 import { INITIAL_FIELDS } from './constants';
-import type { FieldName, PendingChange, ReviewStage } from './types';
+import type { FieldName, PendingChange, ReviewStage, TaskFailure } from './types';
 
 const DATASET_STAGES: ReviewStage[] = ['crop', 'tagging', 'tag', 'audit'];
 
@@ -25,6 +25,9 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   const [pendingChange, setPendingChange] = useState<PendingChange>();
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [jobStatus, setJobStatus] = useState('');
+  const [cropComplete, setCropComplete] = useState(false);
+  const [failure, setFailure] = useState<TaskFailure>();
+  const [failureOpen, setFailureOpen] = useState(false);
   const [preview, setPreview] = useState<PreviewInfo>();
   const [previewImages, setPreviewImages] = useState<string[]>([]);
   const [previewImage, setPreviewUrl] = useState('');
@@ -112,11 +115,28 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     if (!tags.singleKey || tags.focused) return;
     tags.handleFocus();
   }, [tags.singleKey, !!tags.focused]);
+  /**
+   * 保留最近一次任务的错误，关闭弹窗后仍可从状态栏查看。
+   */
+  function showFailure(details: TaskFailure) {
+    setFailure(details);
+    setFailureOpen(true);
+    setToast(null);
+  }
   useEffect(() => {
+    if (job.status === 'running') setFailure(undefined);
     if (job.action === 'denoise' || job.action === 'denoise_models' || job.action === 'scunet') return;
     if (!job.id || job.id === handledJob.current || !['complete', 'failed'].includes(job.status) || busy)
       return;
     handledJob.current = job.id;
+    if (job.status === 'failed') {
+      const taggingFailed = job.action === 'start_tag';
+      showFailure({
+        title: taggingFailed ? '打标未完成' : '任务未完成',
+        errors: job.errors,
+        hint: taggingFailed ? '成功项已保存，可在打标页查看结果或重试。' : undefined,
+      });
+    } else setFailure(undefined);
     if (['start_tag', 'sync_sources', 'start_upscale', 'start_detect'].includes(job.action ?? ''))
       void client.invalidateQueries({ queryKey: ['datasets'] });
     client
@@ -124,7 +144,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
       .then((data) => {
         setJobStatus(
           job.status === 'failed'
-            ? `处理未完成，已保存成功项，可重试。\n${job.errors.join('\n')}`
+            ? ''
             : job.action === 'start_audit'
               ? `标签检查完成，共 ${job.total} 份样本。请在标签检查中查看结果。工作 TXT 未修改。`
               : job.action === 'start_tag'
@@ -252,6 +272,8 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   }
   async function handleDatasetChange() {
     handledJob.current = undefined;
+    setFailure(undefined);
+    setCropComplete(false);
     setFields(INITIAL_FIELDS);
     setSourceId(undefined);
     setCandidateId(undefined);
@@ -320,10 +342,12 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     const remaining = Object.values(data.sources).some(
       (s) => s.active && (s.error || s.candidates.some((c) => c.status === 'pending')),
     );
-    showToast(
-      `「${s.relative}」裁切审核完成。${remaining ? '当前筛选范围内没有可继续审核的裁框，请检查其他图片或处理失败项。' : '全部图片裁切审核完成，可以开始打标。'}`,
-      'success',
-    );
+    if (remaining) {
+      showToast('当前筛选范围已审完，请检查其他图片或处理失败项。', 'info');
+      return;
+    }
+    setToast(null);
+    setCropComplete(true);
   }
   async function edit(data: EditRequest, advance = false) {
     if (processing) return;
@@ -479,7 +503,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     newCrop: () => {
       setCandidateId(null);
       setBox(null);
-      showToast('新建裁框：在工作图上拖出矩形，尺寸达到下限后即可接受。', 'info');
+      setToast(null);
     },
     saveCrop: () =>
       edit({ action: 'crop', source: source?.id, candidate: candidate?.id ?? null, box, status: 'pending' }),
@@ -643,6 +667,12 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   const visiblePreview = previewValidSignature.current === previewSignature ? preview : undefined;
   return {
     session,
+    cropComplete,
+    setCropComplete,
+    failure,
+    failureOpen,
+    setFailureOpen,
+    showFailure,
     state,
     job,
     busy,
@@ -718,7 +748,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
       ? `${jobQuery.error.message}，正在重连；可用“同步”核对已保存结果。`
       : job.status === 'running'
         ? job.action === 'start_tag'
-          ? `已处理 ${job.done} / ${job.total} 份。`
+          ? `正在打标 ${job.done} / ${job.total} 份…`
           : job.action === 'sync_sources'
             ? '正在导入图片和已有 TXT 标签，不执行超分、识别或打标…'
             : job.action === 'start_upscale'
@@ -728,6 +758,6 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
                 : job.action === 'start_audit'
                   ? `正在检查标签 ${job.done} / ${job.total} 份样本…`
                   : '正在导出训练集…'
-        : jobStatus,
+        : (failure?.title ?? jobStatus),
   };
 }

@@ -23,6 +23,14 @@ function Workspace({ session }: WorkspaceProps) {
   const startInAnalysis = session.analysisOnly || new URLSearchParams(location.search).has('analysis');
   const review = useReview(session, startInAnalysis);
   const draftDialog = useRef<HTMLDialogElement>(null);
+  const cropDialog = useRef<HTMLDialogElement>(null);
+  const failureDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (review.cropComplete) cropDialog.current?.showModal();
+  }, [review.cropComplete]);
+  useEffect(() => {
+    if (review.failureOpen && review.failure) failureDialog.current?.showModal();
+  }, [review.failureOpen, review.failure]);
   useEffect(() => {
     if (review.pendingChange) draftDialog.current?.showModal();
   }, [review.pendingChange]);
@@ -67,6 +75,53 @@ function Workspace({ session }: WorkspaceProps) {
           onClose={() => review.setPreviewImage('')}
         />
         {review.exportOpen && review.state?.datasetLoaded && <ExportDialog state={review.state} />}
+        {review.cropComplete && (
+          <dialog
+            ref={cropDialog}
+            className={styles.draftDialog}
+            aria-labelledby='cropCompleteTitle'
+            aria-describedby='cropCompleteDescription'
+            onCancel={() => review.setCropComplete(false)}
+          >
+            <h2 id='cropCompleteTitle'>裁切审核完成</h2>
+            <p id='cropCompleteDescription'>共 {review.samples.length} 份样本。现在前往打标页选择模型吗？</p>
+            <div className='toolbar'>
+              <button onClick={() => review.setCropComplete(false)}>留在裁切页</button>
+              <button
+                className='primary'
+                onClick={() => {
+                  review.setCropComplete(false);
+                  review.handleStage('tagging');
+                }}
+              >
+                前往打标
+              </button>
+            </div>
+          </dialog>
+        )}
+        {review.failureOpen && review.failure && (
+          <dialog
+            ref={failureDialog}
+            className={`${styles.draftDialog} ${styles.failureDialog}`}
+            aria-labelledby='failureTitle'
+            onCancel={() => review.setFailureOpen(false)}
+          >
+            <h2 id='failureTitle'>{review.failure.title}</h2>
+            <p>
+              共 {review.failure.errors.length} 条错误。{review.failure.hint}
+            </p>
+            <ol tabIndex={0} aria-label='错误详情'>
+              {review.failure.errors.map((message, index) => (
+                <li key={index}>{message}</li>
+              ))}
+            </ol>
+            <div className='toolbar'>
+              <button autoFocus className='primary' onClick={() => review.setFailureOpen(false)}>
+                关闭
+              </button>
+            </div>
+          </dialog>
+        )}
         {review.pendingChange && (
           <dialog
             ref={draftDialog}

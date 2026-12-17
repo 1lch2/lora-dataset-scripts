@@ -130,6 +130,9 @@
 .thresholds {
   max-width: 720px;
 }
+.setup .thresholds {
+  padding-inline: 0;
+}
 .thresholds h3 {
   margin-bottom: var(--review-space-2);
 }

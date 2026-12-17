@@ -1,3 +1,9 @@
+export interface TaskFailure {
+  title: string;
+  errors: string[];
+  hint?: string;
+}
+
 export interface ReviewFields {
   search: string;
   cropStatus: string;

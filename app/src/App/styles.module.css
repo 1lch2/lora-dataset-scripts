@@ -1075,3 +1075,22 @@ dialog img {
 .draftDialog > div {
   justify-content: flex-end;
 }
+.failureDialog {
+  width: 760px;
+}
+.failureDialog ol {
+  max-height: 50dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-bottom: var(--review-space-4);
+  border-block: 1px solid var(--color-review-line);
+  list-style: decimal inside;
+}
+.failureDialog li {
+  padding: var(--review-space-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.failureDialog li + li {
+  border-top: 1px solid var(--color-review-line);
+}

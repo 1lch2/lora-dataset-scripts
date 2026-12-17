@@ -1,0 +1,24 @@
+.statusBar:has(progress:not([hidden])) {
+  font-size: var(--review-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .statusBar:has(progress:not([hidden]))::before {
+    content: '';
+    flex: none;
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--color-review-line);
+    border-top-color: var(--color-review-accent);
+    border-right-color: var(--color-review-accent);
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}

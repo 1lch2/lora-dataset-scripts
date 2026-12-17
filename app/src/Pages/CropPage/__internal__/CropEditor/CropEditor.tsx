@@ -59,6 +59,20 @@ export function CropEditor() {
       );
   }
   const canAccept = !v.processing && !subjectCropping && v.enough && !v.full;
+  /**
+   * 在画布上方说明当前可执行的下一步，区分暂存与完成审核。
+   */
+  function getCropHint() {
+    if (subjectCropping) return '裁切主体 · 在完整图上拖出主体范围';
+    if (v.full) return '完整图固定保留。需要额外裁片时，点击右侧「新建裁框」。';
+    if (!v.box) return '新建裁框 · 在工作图上拖出矩形，再用右下角的按钮保存。';
+    if (!v.enough)
+      return v.dirty ? '裁框过小。请扩大范围，或按 Ctrl + S 保存为待审。' : '裁框过小，请扩大范围后再接受。';
+    if (v.dirty) return '点击右下角「保存并接受」继续审核，或选「保存为待审」（Ctrl + S）稍后再审。';
+    if (v.candidate?.status === 'pending')
+      return '待审 · 可拖动调整裁框，确认范围后按 Ctrl + Enter 接受并继续。';
+    return '已接受 · 可调整范围后重新保存，或点击右侧「新建裁框」添加裁片。';
+  }
   function handleAccept() {
     if (canAccept) v.handleAction('acceptCrop');
   }
@@ -110,7 +124,7 @@ export function CropEditor() {
         </div>
         <div className='images'>
           <figure className='workingFigure'>
-            {subjectCropping ? <figcaption>裁切主体 · 在完整图上拖出主体范围</figcaption> : null}
+            <figcaption aria-live='polite'>{getCropHint()}</figcaption>
             <CropCanvas
               key={JSON.stringify([v.source?.id, subjectCropping, v.candidate?.id, v.candidate?.box])}
               image={
@@ -334,12 +348,12 @@ export function CropEditor() {
                 </button>
                 <button
                   id='acceptCrop'
-                  title='接受并继续（Enter 或 Ctrl + Enter）'
+                  title='保存并接受当前裁框，继续审核（Enter 或 Ctrl + Enter）'
                   className='primary'
                   disabled={!canAccept}
                   onClick={handleAccept}
                 >
-                  接受并继续
+                  {v.dirty ? '保存并接受' : '接受并继续'}
                 </button>
               </>
             )}

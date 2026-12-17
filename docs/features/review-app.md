@@ -2,7 +2,7 @@
 
 [返回功能导航](../feature-map.yaml)
 
-数据集设置、词表查询与标签自动补全核对日期为 2026-12-17，其余入口核对日期为 2026-12-12。覆盖 React 入口、启动主页、数据集接入、切换、同步、裁切审核和标签编辑。工作图、检测模型及裁框算法见[检测与裁框专题](crop-processing.md)。
+裁切引导、状态栏、数据集设置、词表查询与标签自动补全核对日期为 2026-12-17，其余入口核对日期为 2026-12-12。覆盖 React 入口、启动主页、数据集接入、切换、同步、裁切审核和标签编辑。工作图、检测模型及裁框算法见[检测与裁框专题](crop-processing.md)。
 
 ## 入口与职责
 
@@ -12,7 +12,8 @@
 - 页头“设置”由 [Settings](../../app/src/App/__internal__/Settings/Settings.tsx) 管理 Forge 目录、外部 LLM 本机代理和处理参数，首次未配置时自动打开；持久化、固定插件来源和内置 CSV 见[启动链的网页配置](launcher.md)。
 - [useReview](../../app/src/review/useReview.ts) 管理审核状态、裁框草稿、阶段切换、编辑 mutation 和任务轮询，并通过 `showToast` 发布短提示。服务端数据由 TanStack Query 管理，客户端状态使用 Hooks。
 - 切换图片、阶段或筛掉正在编辑的图片时，`useReview.guardDraft` 与 `handleDraftDecision` 配合 [App](../../app/src/App/App.tsx) 的未保存确认框，保护普通裁框、主体裁切和[单图标签](../../app/src/Pages/TagEditorPage/__internal__/SingleEditor/SingleEditor.tsx)。保存失败不继续切换，普通裁框保存为待审，主体裁切仅能在原界面应用。关闭或重载网页使用 `beforeunload`。
-- [Toast](../../app/src/components/Toast/Toast.tsx) 由工作台挂载，在视口右上角显示蓝色信息、红色错误和绿色成功通知。普通通知在 6 秒后关闭，悬停或聚焦时暂停。错误与处理中的通知保留到关闭或被后续消息替换。页面底部继续显示任务进度与处理结果。
+- [Toast](../../app/src/components/Toast/Toast.tsx) 由工作台挂载，在视口右上角显示蓝色信息、红色错误和绿色成功通知。普通通知在 6 秒后关闭，悬停或聚焦时暂停。错误与处理中的通知保留到关闭或被后续消息替换。
+- [StatusBar](../../app/src/App/__internal__/StatusBar/StatusBar.tsx) 在底部显示任务进度和结果，进度条可见时显示转环，遵循减少动态效果偏好。审核任务失败由 `useReview.showFailure` 交给 App 弹窗显示可滚动的错误明细，关闭后可从状态栏重新查看。
 - 打标与标签检查使用各自带数据集标识的 React key。打标、标签编辑与检查页通过 `Activity` 保留筛选和选择，隐藏时以较低优先级更新。
 - [HomePage](../../app/src/Pages/HomePage/HomePage.tsx) 提供已有数据集的名称和路径搜索、打开、刷新，以及完整打标和待处理数据集的导入表单。当前数据集卡片读取 review 状态中的工作记录，继续按钮恢复原工作阶段。当前卡片和已有数据集列表共用 [DatasetThumbnail](../../app/src/Pages/HomePage/__internal__/DatasetThumbnail/DatasetThumbnail.tsx)，保留固定尺寸，缺少有效头部裁片时显示[白底剪影](../../app/src/Pages/HomePage/__internal__/DatasetThumbnail/placeholder.svg)。
 - [datasets.py](../../core/dataset_pipeline/datasets.py) 的 `_head_crops` 按固定顺序选出活跃源图中已接受且打标有效的头部裁片，含 `head` 别名。[server.py](../../webui/server.py) 通过 `/api/datasets` 登记候选并返回缩略图标识。`/api/datasets/thumbnail` 只读取已登记的工作裁片，遇到缺失或损坏文件时顺延，复用 `thumbnail_bytes` 缓存。无需切换或同步数据集。
@@ -38,6 +39,7 @@
 - [CropEditor](../../app/src/Pages/CropPage/__internal__/CropEditor/CropEditor.tsx)：裁切审核与倍率/主体设置，提供“识别此图主体”的单图后台任务；仅在当前图检测到人物时显示主体下拉框及生成主体裁框按钮。倍率选项根据 `original_size` 在括号内显示输出分辨率，不放大保留原尺寸，1.5/2 倍按后端 Python `round` 的中点取偶规则对齐到 8 的倍数。
 - CropEditor 的完整图按钮右侧提供“裁切主体”：画布切换为当前完整底图，在原图坐标内手动画框后应用；恢复入口在存在 `original_backup` 时显示。取消只放弃草稿，应用及恢复调用 `useReview.replaceSourceImage` 并清理本图的编辑选择。
 - 工作区文件名后显示灰底分辨率标记，与左侧序号共用基础样式；普通裁切显示 `working_size`，主体裁切模式显示 `original_size`，对应当前画布的图片尺寸，不包含画布留白。
+- CropEditor 根据裁框状态提示拖框、扩大范围、保存或接受。选择“保存并接受”后，`advanceReview` 继续审核。全部活跃图片无待审裁框且无处理错误时，App 弹窗询问是否前往打标页，确认仅切换页面。
 - “保存为待审”仅对修改后的普通裁框可用。“删除裁切”对未保存画框丢弃草稿，对已保存候选调用 `delete_crop`；`Run.delete_crop` 保留删除历史并从活动候选数组移除对应项，完整图禁止删除。`advanceReview` 从删除项原位置继续定位待审候选。`/api/state` 隐藏旧版 `rejected` 记录，前端只展示待审/已接受状态；文件同步保留已删除后的候选清单。
 - [styles.module.css](../../app/src/App/styles.module.css)：统一使用桌面审核布局，全局选择器用于保持已有 DOM 样式契约，局部 `.page` 不生成布局盒。[主页样式](../../app/src/Pages/HomePage/styles.module.css) 将操作栏、当前数据集和已有数据集列表按内容高度排列在居中的单栏内，溢出时由主页内容区滚动。
 - [app/src/theme.css](../../app/src/theme.css)：黑白灰语义色板与共享间距；页头、主页及普通工具页使用 `--review-page-gutter`，裁切和标签主体不增加外层留白，其数据集栏沿用 `--review-editor-gutter`。
