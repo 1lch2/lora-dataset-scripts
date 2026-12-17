@@ -8,7 +8,8 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from .core import DEFAULTS, EXTENSIONS, Run, asset, digest, file_digest, inside, parse_caption_tags, run_lock, validate_config
+from .core import (DANBOORU_DATES, DEFAULTS, EXTENSIONS, Run, asset, digest, file_digest, inside,
+                   parse_caption_tags, run_lock, validate_config)
 from .geometry import area, iou, validate_box
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -59,9 +60,10 @@ def list_datasets(current=None, *, thumbnails=None):
                          'name': run.config['identity'] or Path(run.config['input_dir']).name,
                          'cropMode': run.config.get('crop_mode', 'auto'),
                          'copyright': run.config['copyright'],
+                         'danbooru_date': run.config['danbooru_date'],
                          'outputDir': run.config['output_dir'],
                          'deletable': deletion_paths(run) is not None})
-    return {'datasets': datasets, 'currentRunDir': str(current) if current else None}
+    return {'datasets': datasets, 'currentRunDir': str(current) if current else None, 'danbooru_dates': DANBOORU_DATES}
 
 
 def deletion_paths(run):
@@ -125,8 +127,10 @@ def validate_copyright(value):
     return value.strip()
 
 
-def update_dataset_copyright(requested, value, current=None):
+def update_dataset_copyright(requested, value, current=None, *, danbooru_date=None):
     copyright_name = validate_copyright(value)
+    if danbooru_date is not None and danbooru_date not in DANBOORU_DATES:
+        raise ValueError('请选择支持的 Danbooru 词表版本')
     known = {item['runDir'] for item in list_datasets(current)['datasets']}
     if not isinstance(requested, str) or requested not in known:
         raise ValueError('数据集不存在，请刷新列表')
@@ -134,6 +138,8 @@ def update_dataset_copyright(requested, value, current=None):
     with run_lock(directory):
         run = _read_dataset(directory / 'manifest.json')
         run.config['copyright'] = copyright_name
+        if danbooru_date is not None:
+            run.config['danbooru_date'] = danbooru_date
         run.save()
 
 
@@ -168,7 +174,7 @@ def import_config(values, template):
     key = digest([str(folder), identity, mode])[:12]
     config = {**DEFAULTS, **template, 'input_dir': str(folder), 'identity': identity,
               'copyright': copyright_name, 'crop_mode': mode, 'import_captions': mode == 'prepared',
-              'recursive': recursive,
+              'recursive': recursive, 'danbooru_date': DEFAULTS['danbooru_date'],
               'run_dir': str(ROOT / 'runs' / f'{name}-{key}'),
               'output_dir': str(ROOT / 'dataset-ready' / f'{name}-{key}')}
     validate_config(config)

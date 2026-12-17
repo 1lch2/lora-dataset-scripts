@@ -1,6 +1,7 @@
 """Dataset import and synchronization checks use synthetic images only."""
 import base64
 import copy
+import json
 import tempfile
 import threading
 import time
@@ -118,6 +119,36 @@ class DatasetTests(unittest.TestCase):
             self.assertIn('manual edit', next(iter(reloaded.data['sources'].values()))['candidates'][0]['tag']['tags'])
         listing = list_datasets(self.run.directory)
         self.assertEqual(len(listing['datasets']), 2)
+
+    def test_changing_danbooru_date_preserves_working_tags_and_other_datasets(self):
+        self.run.config.pop('danbooru_date')
+        self.run.save()
+        folder = self.root / 'captions'
+        folder.mkdir()
+        Image.new('RGB', (100, 120)).save(folder / 'sample.png')
+        (folder / 'sample.txt').write_text('custom_trigger, china_dress', encoding='utf-8')
+        run, errors = import_sources(import_config({'directory': str(folder)}, self.config))
+        self.assertEqual(errors, [])
+        self.server()
+        listing = requests.get(self.url + '/api/datasets', timeout=5).json()
+        first, latest = listing['danbooru_dates'][0], listing['danbooru_dates'][-1]
+        settings = {'runDir': str(run.directory), 'copyright': 'work', 'danbooru_date': latest}
+        source = next(iter(run.data['sources'].values()))
+        caption = run.tag_file(source['candidates'][0]['tag'])
+        caption.write_bytes(b'custom_trigger, sole_female\r\n')
+        manifest = run.directory / 'manifest.json'
+        before = json.loads(manifest.read_text(encoding='utf-8'))
+        response = self.post('/api/datasets/copyright', settings)
+        self.assertEqual(response.status_code, 200, response.text)
+        after = json.loads(manifest.read_text(encoding='utf-8'))
+        self.assertEqual(after['config']['danbooru_date'], latest)
+        self.assertEqual(after['sources'], before['sources'])
+        self.assertEqual(caption.read_bytes(), b'custom_trigger, sole_female\r\n')
+        current = requests.get(self.url + '/api/state', timeout=5).json()
+        self.assertEqual(current['config']['danbooru_date'], first)
+        invalid = {**settings, 'copyright': 'other', 'danbooru_date': 'unavailable'}
+        self.assertEqual(self.post('/api/datasets/copyright', invalid).status_code, 400)
+        self.assertEqual(json.loads(manifest.read_text(encoding='utf-8')), after)
 
     def test_nested_filenames_and_edited_tags_survive_reimport_and_export(self):
         folder = self.root / 'nested-finished'

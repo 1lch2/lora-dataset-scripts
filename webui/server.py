@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 from PIL import Image, ImageOps
 
-from core.dataset_pipeline.core import DEFAULTS, Run, asset, caption_tags, is_rating_tag, run_lock
+from core.dataset_pipeline.core import DANBOORU_DATES, DEFAULTS, Run, asset, caption_tags, is_rating_tag, run_lock
 from core.dataset_pipeline.costume_audit import prepare_costume_reference, validate_costume_description
 from core.dataset_pipeline.datasets import (
     delete_dataset, detect_source, import_config, import_sources, list_datasets,
@@ -43,7 +43,11 @@ from tools.scunet import (DEFAULT_MODEL as DEFAULT_SCUNET_MODEL, batch_directori
                           save_batch_image, scunet_image)
 
 from .frontend import DIST, start_frontend, stop_frontend
-from .settings import PROXY_DEFAULTS, RUNTIME_KEYS, save_settings, settings_info
+from .settings import PROXY_DEFAULTS, ROOT, RUNTIME_KEYS, save_settings, settings_info
+
+
+DANBOORU_FILES = {f'/api/danbooru/{date}.csv': ROOT / 'data' / 'tags' / 'danbooru' / f'danbooru-{date}.csv'
+                  for date in DANBOORU_DATES}
 
 
 def select_dataset_directory():
@@ -514,6 +518,12 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                                    if path.is_file() and path.suffix.lower() == '.safetensors')
                     self.reply(200, {'directory': str(folder), 'files': files,
                                      'changes': changes, 'prompts': generate_lora_tags(folder)})
+                elif route.path.startswith('/api/danbooru/'):
+                    path = DANBOORU_FILES.get(route.path)
+                    if not path or not path.is_file():
+                        self.reply(404, {'error': '找不到指定版本的 Danbooru 词表'})
+                        return
+                    self.reply(200, path.read_bytes(), 'text/csv; charset=utf-8')
                 elif route.path == '/api/datasets':
                     with mutex:
                         thumbnails = {}
@@ -700,8 +710,9 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         raise ValueError('请在审核模式管理数据集')
                     with mutex:
                         if job['status'] == 'running':
-                            raise ValueError('任务正在运行，完成后可修改作品名')
-                        update_dataset_copyright(data.get('runDir'), data.get('copyright'), directory)
+                            raise ValueError('任务正在运行，完成后可修改数据集设置')
+                        update_dataset_copyright(data.get('runDir'), data.get('copyright'), directory,
+                                                 danbooru_date=data.get('danbooru_date'))
                     self.reply(200, {'ok': True})
                     return
                 if self.path == '/api/datasets/delete':

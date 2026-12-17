@@ -20,11 +20,13 @@ from .forge import ForgeClient
 from .geometry import MIN_AREA, TARGET_AREA, area, default_scale, full_body_conflict, iou, propose, tag_suggestions, validate_box
 
 
+DANBOORU_DATES = ('2026-01-05', '2026-04-30', '2026-08-23', '2026-12-16')
+
 DEFAULTS = {
     "forge_url": "http://127.0.0.1:7860", "upscaler_1": "4x-UltraSharpV2", "upscaler_2": "ScuNET",
     "blend": 0.3, "tagger_model": "wd-eva02-large-tagger-v3", "tag_threshold": 0.3,
     "target_area": TARGET_AREA, "min_area": MIN_AREA, "duplicate_iou": 0.95,
-    "copyright": "arknights", "drop_tags": [],
+    "copyright": "arknights", "danbooru_date": DANBOORU_DATES[0], "drop_tags": [],
     "tags_csv": str(Path(__file__).resolve().parents[2] / 'data/tags/wd-eva02-large-tagger-v3/selected_tags.csv'),
     "identity": "",
     "crop_mode": "auto",
@@ -152,6 +154,7 @@ class Run:
         self.config = data["config"]
         if not self.config.get("copyright"):
             self.config["copyright"] = DEFAULTS["copyright"]
+        self.config.setdefault('danbooru_date', DEFAULTS['danbooru_date'])
         validate_config(self.config)
         if Path(self.config["run_dir"]).resolve() != self.directory:
             raise ValueError("运行目录与记录不一致")

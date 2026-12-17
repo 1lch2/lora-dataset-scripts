@@ -64,6 +64,7 @@ export interface RunInfo {
   config: {
     input_dir: string;
     copyright: string;
+    danbooru_date: string;
     run_dir: string;
     output_dir: string;
     min_area: number;
@@ -73,6 +74,7 @@ export interface RunInfo {
 }
 export type CropMode = 'auto' | 'prepared' | 'manual';
 export interface DatasetInfo {
+  danbooru_date: string;
   thumbnail?: string | null;
   copyright: string;
   outputDir: string;
@@ -83,6 +85,7 @@ export interface DatasetInfo {
   cropMode: CropMode;
 }
 export interface DatasetListInfo {
+  danbooru_dates: string[];
   datasets: DatasetInfo[];
   currentRunDir: string | null;
 }

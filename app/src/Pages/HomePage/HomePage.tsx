@@ -431,12 +431,12 @@ export function HomePage() {
                         </span>
                         <button
                           type='button'
-                          aria-label={`修改作品名 ${dataset.name}`}
+                          aria-label={`数据集设置 ${dataset.name}`}
                           aria-haspopup='dialog'
                           disabled={disabled}
                           onClick={() => setEditing(dataset)}
                         >
-                          修改作品名
+                          数据集设置
                         </button>
                         <button
                           type='button'
@@ -467,7 +467,13 @@ export function HomePage() {
           ) : null}
         </section>
       </div>
-      {editing && <CopyrightDialog dataset={editing} onClose={() => setEditing(undefined)} />}
+      {editing && list.data && (
+        <CopyrightDialog
+          dataset={editing}
+          dates={list.data.danbooru_dates}
+          onClose={() => setEditing(undefined)}
+        />
+      )}
     </main>
   );
 }
