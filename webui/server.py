@@ -712,7 +712,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         if job['status'] == 'running':
                             raise ValueError('任务正在运行，完成后可修改数据集设置')
                         update_dataset_copyright(data.get('runDir'), data.get('copyright'), directory,
-                                                 danbooru_date=data.get('danbooru_date'))
+                                                 danbooru_date=data.get('danbooru_date'),
+                                                 input_dir=data.get('input_dir'))
                     self.reply(200, {'ok': True})
                     return
                 if self.path == '/api/datasets/delete':

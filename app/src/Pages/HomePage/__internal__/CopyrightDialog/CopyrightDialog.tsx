@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { updateDatasetSettings } from '../../../../api/client';
+import { selectDatasetDirectory, updateDatasetSettings } from '../../../../api/client';
 import formStyles from '../../../../components/FormControls/styles.module.css';
 import { Select } from '../../../../components/Select';
 import { getDanbooruInfo } from '../../../../danbooru/client';
@@ -14,6 +14,7 @@ export function CopyrightDialog({ dataset, dates, onClose }: CopyrightDialogProp
   const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState(dataset.copyright);
   const [date, setDate] = useState(dataset.danbooru_date);
+  const [directory, setDirectory] = useState(dataset.inputDir);
   const dictionary = useQuery({
     queryKey: ['danbooru', date],
     queryFn: () => getDanbooruInfo(date),
@@ -21,23 +22,45 @@ export function CopyrightDialog({ dataset, dates, onClose }: CopyrightDialogProp
     staleTime: 0,
   });
   const copyright = draft.trim();
+  const inputDir = directory.trim();
+  const sourceChanged = inputDir !== dataset.inputDir;
+  const directoryPicker = useMutation({
+    mutationFn: () => selectDatasetDirectory(v.session.token),
+    onSuccess: (result) => {
+      if (result.directory !== null) setDirectory(result.directory);
+    },
+  });
   const mutation = useMutation({
-    mutationFn: () => updateDatasetSettings(dataset.runDir, copyright, date, v.session.token),
+    mutationFn: () =>
+      updateDatasetSettings(
+        dataset.runDir,
+        copyright,
+        date,
+        v.session.token,
+        sourceChanged ? inputDir : undefined,
+      ),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ['datasets'] });
       if (v.state?.config.run_dir === dataset.runDir) {
         await client.invalidateQueries({ queryKey: ['run'] });
       }
       dialog.current?.close();
-      v.showToast('数据集设置已保存。', 'success');
+      v.showToast(
+        sourceChanged ? '来源目录已更新，下次打开或同步时读取新目录。' : '数据集设置已保存。',
+        'success',
+      );
     },
   });
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
-  const disabled = mutation.isPending || v.processing;
+  const pending = mutation.isPending || directoryPicker.isPending;
+  const disabled = pending || v.processing;
   const canSave =
-    !disabled && copyright !== '' && (copyright !== dataset.copyright || date !== dataset.danbooru_date);
+    !disabled &&
+    inputDir !== '' &&
+    copyright !== '' &&
+    (sourceChanged || copyright !== dataset.copyright || date !== dataset.danbooru_date);
 
   return (
     <dialog
@@ -46,7 +69,7 @@ export function CopyrightDialog({ dataset, dates, onClose }: CopyrightDialogProp
       aria-labelledby='copyrightTitle'
       onClose={onClose}
       onCancel={(event) => {
-        if (mutation.isPending) event.preventDefault();
+        if (pending) event.preventDefault();
       }}
     >
       <form
@@ -60,6 +83,30 @@ export function CopyrightDialog({ dataset, dates, onClose }: CopyrightDialogProp
         <p>
           {dataset.name} · {dataset.cropMode === 'prepared' ? '图片 + TXT' : '原始素材'}
         </p>
+        <label htmlFor='datasetSourceDirectory'>原始导入来源</label>
+        <div className={styles.directoryRow}>
+          <input
+            id='datasetSourceDirectory'
+            required
+            value={directory}
+            disabled={disabled}
+            onChange={(event) => setDirectory(event.target.value)}
+            autoComplete='off'
+            aria-describedby='datasetSourceHint'
+            title={directory}
+          />
+          <button type='button' disabled={disabled} onClick={() => directoryPicker.mutate()}>
+            {directoryPicker.isPending ? '选择中…' : '选择目录'}
+          </button>
+        </div>
+        <p id='datasetSourceHint'>
+          目录移动后选择新的来源目录，保留原有子目录结构与文件名。保存不立即同步；下次打开或同步时读取新目录，内容未变化的图片保留已有裁框与标签。
+        </p>
+        {directoryPicker.error && (
+          <p className='bad' role='alert'>
+            {directoryPicker.error.message}
+          </p>
+        )}
         <label>
           作品名（版权名）
           <input
@@ -104,7 +151,7 @@ export function CopyrightDialog({ dataset, dates, onClose }: CopyrightDialogProp
           </p>
         )}
         <footer>
-          <button type='button' disabled={mutation.isPending} onClick={() => dialog.current?.close()}>
+          <button type='button' disabled={pending} onClick={() => dialog.current?.close()}>
             取消
           </button>
           <button type='submit' className='primary' disabled={!canSave}>

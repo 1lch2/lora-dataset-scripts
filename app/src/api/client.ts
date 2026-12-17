@@ -42,10 +42,11 @@ export const updateDatasetSettings = (
   copyright: string,
   danbooruDate: string,
   token: string,
+  inputDir?: string,
 ) =>
   request<{ ok: boolean }>(
     '/api/datasets/copyright',
-    { runDir, copyright, danbooru_date: danbooruDate },
+    { runDir, copyright, danbooru_date: danbooruDate, input_dir: inputDir },
     token,
   );
 export const deleteDataset = (runDir: string, token: string) =>

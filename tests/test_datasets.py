@@ -56,6 +56,48 @@ class DatasetTests(unittest.TestCase):
             time.sleep(.02)
         self.fail('Dataset job did not finish')
 
+    def test_relocating_source_preserves_records_and_sync_uses_new_directory(self):
+        source = next(iter(self.run.data['sources'].values()))
+        self.run.change_crop(source['id'], None, [0, 0, 800, 900], 'accepted')
+        before = copy.deepcopy(Run.load(self.run.directory).data)
+        moved = self.root / 'moved'
+        self.folder.rename(moved)
+        self.server()
+        settings = {'runDir': str(self.run.directory), 'copyright': self.run.config['copyright'],
+                    'input_dir': str(moved)}
+        response = self.post('/api/datasets/copyright', settings)
+        self.assertEqual(response.status_code, 200, response.text)
+        saved = Run.load(self.run.directory)
+        self.assertEqual(saved.config['input_dir'], str(moved))
+        self.assertEqual(saved.config['output_dir'], before['config']['output_dir'])
+        for key, original in before['sources'].items():
+            expected = {**original, 'source_path': str(moved / original['relative'])}
+            self.assertEqual(saved.data['sources'][key], expected)
+        self.assertEqual(self.post('/api/edit', {'action': 'sync_sources'}).status_code, 202)
+        self.finished()
+        synced = Run.load(self.run.directory)
+        self.assertEqual(synced.data['sources'][source['id']]['candidates'], source['candidates'])
+        self.assertTrue(Path(synced.data['sources'][source['id']]['source_path']).is_file())
+
+    def test_invalid_source_change_leaves_manifest_untouched(self):
+        self.server()
+        manifest = self.run.directory / 'manifest.json'
+        before = manifest.read_bytes()
+        empty = self.root / 'empty'
+        empty.mkdir()
+        for folder in ('', str(self.root / 'missing'), str(empty), str(self.run.directory)):
+            response = self.post('/api/datasets/copyright', {
+                'runDir': str(self.run.directory), 'copyright': 'changed', 'input_dir': folder,
+            })
+            self.assertEqual(response.status_code, 400, response.text)
+            self.assertEqual(manifest.read_bytes(), before)
+        self.folder.rename(self.root / 'moved')
+        response = self.post('/api/datasets/copyright', {
+            'runDir': str(self.run.directory), 'copyright': 'changed', 'input_dir': str(self.folder),
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(Run.load(self.run.directory).config['copyright'], 'changed')
+
     def test_sync_adds_roles_preserves_manual_crops_and_handles_deleted_sources(self):
         source = next(iter(self.run.data['sources'].values()))
         self.run.change_crop(source['id'], None, [0, 0, 800, 900], 'accepted')

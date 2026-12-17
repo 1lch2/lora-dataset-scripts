@@ -127,7 +127,7 @@ def validate_copyright(value):
     return value.strip()
 
 
-def update_dataset_copyright(requested, value, current=None, *, danbooru_date=None):
+def update_dataset_copyright(requested, value, current=None, *, danbooru_date=None, input_dir=None):
     copyright_name = validate_copyright(value)
     if danbooru_date is not None and danbooru_date not in DANBOORU_DATES:
         raise ValueError('请选择支持的 Danbooru 词表版本')
@@ -137,6 +137,20 @@ def update_dataset_copyright(requested, value, current=None, *, danbooru_date=No
     directory = Path(requested)
     with run_lock(directory):
         run = _read_dataset(directory / 'manifest.json')
+        if input_dir is not None:
+            if not isinstance(input_dir, str) or not input_dir.strip():
+                raise ValueError('请输入原始导入来源目录')
+            folder = Path(input_dir.strip()).expanduser().resolve()
+            if folder != Path(run.config['input_dir']).resolve():
+                if not folder.is_dir():
+                    raise ValueError(f'数据集目录不存在：{folder}')
+                validate_config({**run.config, 'input_dir': str(folder)})
+                entries = folder.rglob('*') if run.config.get('recursive', True) else folder.iterdir()
+                if not any(p.is_file() and p.suffix.lower() in EXTENSIONS for p in entries):
+                    raise ValueError('目录内没有支持的图片，请检查目录及子目录范围')
+                run.config['input_dir'] = str(folder)
+                for source in run.data['sources'].values():
+                    source['source_path'] = str(folder / source['relative'])
         run.config['copyright'] = copyright_name
         if danbooru_date is not None:
             run.config['danbooru_date'] = danbooru_date
@@ -204,7 +218,8 @@ def import_sources(config):
         source = run.data['sources'].setdefault(source_id, {
             'id': source_id, 'relative': relative.as_posix(), 'source_path': str(path), 'candidates': [],
         })
-        source.update(active=True, group=config['identity'] or (relative.parts[0] if len(relative.parts) > 1 else folder.name))
+        source.update(active=True, source_path=str(path),
+                      group=config['identity'] or (relative.parts[0] if len(relative.parts) > 1 else folder.name))
         try:
             fingerprint = file_digest(path)
             if path.parent not in captions_by_directory:

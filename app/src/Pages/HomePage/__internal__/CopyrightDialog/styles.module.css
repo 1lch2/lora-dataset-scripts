@@ -31,3 +31,18 @@
   gap: var(--review-space-2);
   margin-top: var(--review-space-6);
 }
+
+.directoryRow {
+  display: flex;
+  gap: var(--review-space-2);
+  margin-top: var(--review-space-2);
+}
+
+.directoryRow input {
+  flex: 1;
+  min-width: 0;
+}
+
+.directoryRow button {
+  flex: none;
+}
