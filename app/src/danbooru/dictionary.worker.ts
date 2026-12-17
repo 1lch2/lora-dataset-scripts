@@ -21,7 +21,7 @@ async function run({ date, query, id }: TagRequest): Promise<TagResponse> {
       case 'check':
         return { id, result: query.tags.map(dictionary.check) };
       case 'search':
-        return { id, result: dictionary.search(query.query) };
+        return { id, result: dictionary.search(query.query, query.category) };
     }
   } catch (error) {
     if (current === entry) current = undefined;

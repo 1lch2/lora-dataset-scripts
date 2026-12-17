@@ -127,7 +127,7 @@ class DatasetTests(unittest.TestCase):
         folder.mkdir()
         Image.new('RGB', (100, 120)).save(folder / 'sample.png')
         (folder / 'sample.txt').write_text('custom_trigger, china_dress', encoding='utf-8')
-        run, errors = import_sources(import_config({'directory': str(folder)}, self.config))
+        run, errors = import_sources(import_config({'directory': str(folder), 'identity': 'character'}, self.config))
         self.assertEqual(errors, [])
         self.server()
         listing = requests.get(self.url + '/api/datasets', timeout=5).json()
@@ -157,10 +157,14 @@ class DatasetTests(unittest.TestCase):
             nested.mkdir(parents=True)
             Image.new('RGB', (100, 120), color).save(nested / 'Same Name.JPG')
             (nested / 'Same Name.TXT').write_text('blue_hair', encoding='utf-8')
-        config = import_config({'directory': str(folder), 'identity': ''}, self.config)
+        for fields in ({}, {'identity': ''}, {'identity': '   '}):
+            with self.assertRaises(ValueError):
+                import_config({'directory': str(folder), **fields}, self.config)
+        config = import_config({'directory': str(folder), 'identity': ' character '}, self.config)
         run, errors = import_sources(config)
         self.assertEqual(errors, [])
-        first = next(s for s in run.data['sources'].values() if s['group'] == 'first')
+        self.assertEqual({s['group'] for s in run.data['sources'].values()}, {'character'})
+        first = next(s for s in run.data['sources'].values() if s['relative'].startswith('first/'))
         run.edit_tags([[first['id'], 'full']], {'mode': 'add', 'tags': ['manual edit']})
         run, errors = import_sources(config)
         self.assertEqual(errors, [])
@@ -217,7 +221,7 @@ class DatasetTests(unittest.TestCase):
         ):
             with self.subTest(mode=mode, options=options):
                 response = self.post('/api/datasets/import', {
-                    'directory': str(self.folder), 'cropMode': mode, **options,
+                    'directory': str(self.folder), 'identity': 'character', 'cropMode': mode, **options,
                 })
                 self.assertEqual(response.status_code, 202, response.text)
                 directories[mode] = response.json()['runDir']
@@ -229,7 +233,7 @@ class DatasetTests(unittest.TestCase):
                 self.assertEqual({s['relative'] for s in sources}, expected)
                 self.assertTrue(all(bool(s['candidates'][0].get('tag')) == (mode == 'prepared') for s in sources))
         self.assertNotEqual(directories['prepared'], directories['manual'])
-        values = {'directory': str(self.folder), 'cropMode': 'manual'}
+        values = {'directory': str(self.folder), 'identity': 'character', 'cropMode': 'manual'}
         empty = self.root / 'empty'
         empty.mkdir()
         with self.assertRaises(ValueError):

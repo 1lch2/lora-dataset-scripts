@@ -51,6 +51,8 @@ export function TagAutocomplete({
   as: Field = 'textarea',
   date,
   enabled = true,
+  category,
+  onAccept,
   value,
   onValueChange,
   onFocus,
@@ -105,7 +107,7 @@ export function TagAutocomplete({
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       try {
-        const results = await searchDanbooruTags(search.date, search.query);
+        const results = await searchDanbooruTags(search.date, search.query, category);
         if (!cancelled) setSuggestions(results);
       } catch {
         if (!cancelled) setFailed(true);
@@ -115,7 +117,7 @@ export function TagAutocomplete({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [active, search]);
+  }, [active, search, category]);
 
   useLayoutEffect(() => {
     const caret = pendingCaret.current;
@@ -156,9 +158,9 @@ export function TagAutocomplete({
       input.selectionEnd !== search.caret
     )
       return;
-    // 仅替换当前标签，保留两侧分隔符、空白及其他标签。
-    const next = value.slice(0, search.start) + text + value.slice(search.end);
-    const caret = search.start + text.length;
+    // 单个角色名可在选词时拆出作品名，普通标签编辑保留两侧分隔符和其他标签。
+    const next = onAccept ? onAccept(text) : value.slice(0, search.start) + text + value.slice(search.end);
+    const caret = onAccept ? next.length : search.start + text.length;
     dismissed.current = { value: next, caret };
     if (next === value) input.setSelectionRange(caret, caret);
     else {

@@ -301,8 +301,24 @@
   line-height: 1.8;
 }
 
-.form > button {
-  justify-self: start;
+.required,
+.importActions span {
+  color: var(--color-review-toast-error);
+  font-weight: 600;
+}
+
+.form .names input[aria-invalid='true'] {
+  border-color: var(--color-review-toast-error);
+  background: var(--color-review-toast-error-bg);
+}
+
+.importActions {
+  display: flex;
+  align-items: center;
+  gap: var(--review-space-3);
+}
+
+.importActions button {
   padding: var(--review-space-3) var(--review-space-4);
 }
 

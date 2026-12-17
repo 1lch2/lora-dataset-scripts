@@ -44,16 +44,12 @@ export function useTags(
       s.candidates.filter((c) => c.status === 'accepted' && c.tag).map((c) => [s, c] as TagImage),
     );
     const allTargets = allImages.filter(([, c]) => c.tag_current).map(([s, c]) => [s.id, c.id]);
-    const grouped = sources.filter((s) => !fields.group || s.group === fields.group);
-    const searched = grouped.filter((s) => s.relative.toLowerCase().includes(fields.search.toLowerCase()));
+    const searched = sources.filter((s) => s.relative.toLowerCase().includes(fields.search.toLowerCase()));
     const filteredSources = searched.filter(
       (s) => fields.cropStatus === 'all' || cropStatus(s) === fields.cropStatus,
     );
-    const baseImages = allImages.filter(
-      ([s, c]) =>
-        (!fields.group || s.group === fields.group) &&
-        (imageFilter === null || imageFilter.has(imageKey(s, c))),
-    );
+    const baseImages =
+      imageFilter === null ? allImages : allImages.filter(([s, c]) => imageFilter.has(imageKey(s, c)));
     const positive = splitTags(fields.hasTag),
       negative = splitTags(fields.notTag);
     const visibleTags = baseImages.filter(([, c]) => {

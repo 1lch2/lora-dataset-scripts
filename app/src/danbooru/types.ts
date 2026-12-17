@@ -21,7 +21,7 @@ export interface TagCheck {
 }
 
 export type TagQuery =
-  { type: 'info' } | { type: 'search'; query: string } | { type: 'check'; tags: string[] };
+  { type: 'info' } | { type: 'search'; query: string; category?: number } | { type: 'check'; tags: string[] };
 export interface TagRequest {
   id: number;
   date: string;

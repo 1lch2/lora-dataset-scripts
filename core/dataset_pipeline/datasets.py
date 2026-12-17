@@ -148,8 +148,8 @@ def import_config(values, template):
     identity = values.get('identity', '')
     if not isinstance(requested, str) or not requested.strip():
         raise ValueError('请输入数据集目录')
-    if not isinstance(identity, str):
-        raise ValueError('角色名称无效')
+    if not isinstance(identity, str) or not identity.strip():
+        raise ValueError('请输入角色名称')
     copyright_name = validate_copyright(values.get('copyright', DEFAULTS['copyright']))
     mode = values.get('cropMode', 'auto')
     if mode not in ('prepared', 'manual', 'auto'):
@@ -168,8 +168,6 @@ def import_config(values, template):
     if mode == 'auto':
         mode = 'prepared' if any(p.suffix.lower() == '.txt' for p in files) else 'manual'
     identity = identity.strip()
-    if not identity and any(p.parent == folder for p in images):
-        identity = folder.name
     name = re.sub(r'[^\w-]+', '-', folder.name).strip('-')[:40] or 'dataset'
     key = digest([str(folder), identity, mode])[:12]
     config = {**DEFAULTS, **template, 'input_dir': str(folder), 'identity': identity,

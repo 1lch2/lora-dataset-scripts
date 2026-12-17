@@ -9,6 +9,7 @@ import {
   selectDatasetDirectory,
 } from '../../api/client';
 import type { DatasetImportRequest, DatasetInfo } from '../../api/types';
+import { TagAutocomplete } from '../../components/TagAutocomplete';
 import { useReviewContext } from '../../review/context';
 import { imageUrl } from '../../review/utils';
 import { CopyrightDialog } from './__internal__/CopyrightDialog';
@@ -25,6 +26,7 @@ export function HomePage() {
   const [directory, setDirectory] = useState('');
   const [identity, setIdentity] = useState('');
   const [copyright, setCopyright] = useState('');
+  const [copyrightEdited, setCopyrightEdited] = useState(false);
   const [search, setSearch] = useState('');
   const importButtonRef = useRef<HTMLButtonElement>(null);
   const workspaceTitleRef = useRef<HTMLHeadingElement>(null);
@@ -43,7 +45,9 @@ export function HomePage() {
     onSuccess: async () => {
       await v.handleDatasetChange();
       await list.refetch();
+      setIdentity('');
       setCopyright('');
+      setCopyrightEdited(false);
       setImporting(false);
       v.showToast('已选择数据集，正在同步文件。', 'info');
     },
@@ -73,6 +77,16 @@ export function HomePage() {
   });
   const disabled =
     v.processing || v.busy || mutation.isPending || deletion.isPending || directoryPicker.isPending;
+  const missingDirectory = !directory.trim();
+  const missingIdentity = !identity.trim();
+  const missingFields = [missingDirectory && '数据集目录', missingIdentity && '角色名称'].filter(Boolean);
+  function handleAcceptCharacter(text: string) {
+    // 导出会拼接作品名，只拆分角色标签末尾的作品名，保留角色变体。
+    const match = text.match(/^(.+) \(([^()]+)\)$/);
+    const title = match?.[2] ?? '';
+    if (!copyrightEdited) setCopyright(title);
+    return match?.[1] ?? text;
+  }
   function handleStartImport() {
     setManaging(false);
     setImporting(true);
@@ -256,7 +270,7 @@ export function HomePage() {
               className={`${styles.form} ${formStyles.controls}`}
               onSubmit={(event) => {
                 event.preventDefault();
-                if (disabled || !cropMode || !directory.trim()) return;
+                if (disabled || !cropMode || missingFields.length) return;
                 mutation.mutate({
                   directory: directory.trim(),
                   identity: identity.trim(),
@@ -307,7 +321,12 @@ export function HomePage() {
                 <>
                   <div className={`${formStyles.directoryRow} ${styles.directoryRow}`}>
                     <label>
-                      数据集目录
+                      <span>
+                        数据集目录{' '}
+                        <strong className={styles.required} aria-hidden='true'>
+                          *
+                        </strong>
+                      </span>
                       <input
                         id='datasetDirectory'
                         required
@@ -333,12 +352,27 @@ export function HomePage() {
                   </div>
                   <div className={styles.names}>
                     <label>
-                      角色名称（可选）
-                      <input
+                      <span>
+                        角色名称{' '}
+                        <strong className={styles.required} aria-hidden='true'>
+                          *
+                        </strong>
+                      </span>
+                      <TagAutocomplete
+                        as='input'
                         id='datasetIdentity'
+                        required
+                        aria-invalid={!missingDirectory && missingIdentity}
+                        aria-describedby={
+                          !missingDirectory && missingIdentity ? 'importRequirements' : undefined
+                        }
+                        autoComplete='off'
+                        date={list.data?.danbooru_dates[0]}
+                        category={4}
                         value={identity}
-                        placeholder='留空时按目录识别角色'
-                        onChange={(event) => setIdentity(event.target.value)}
+                        placeholder='输入角色名称或选择角色标签'
+                        onValueChange={setIdentity}
+                        onAccept={handleAcceptCharacter}
                         disabled={disabled}
                       />
                     </label>
@@ -350,7 +384,10 @@ export function HomePage() {
                         placeholder='默认 arknights，重复导入沿用原值'
                         pattern='[^,，]*'
                         title='作品名不能包含逗号'
-                        onChange={(event) => setCopyright(event.target.value)}
+                        onChange={(event) => {
+                          setCopyright(event.target.value);
+                          setCopyrightEdited(!!event.target.value.trim());
+                        }}
                         disabled={disabled}
                       />
                     </label>
@@ -361,9 +398,19 @@ export function HomePage() {
                       : '仅导入图片，不读取源 TXT 标签。超分、识别和打标由你在工作区手动启动。'}
                     {recursive ? '包含所有子目录中的图片。' : '仅导入所选目录直接包含的图片。'}
                   </p>
-                  <button type='submit' className='primary' disabled={disabled || !directory.trim()}>
-                    {mutation.isPending ? '正在加载…' : '导入并打开'}
-                  </button>
+                  <div className={styles.importActions}>
+                    <button
+                      type='submit'
+                      className='primary'
+                      disabled={disabled || missingFields.length > 0}
+                      aria-describedby='importRequirements'
+                    >
+                      {mutation.isPending ? '正在加载…' : '导入并打开'}
+                    </button>
+                    <span id='importRequirements' role='status'>
+                      {missingFields.length > 0 && `请填写${missingFields.join('和')}`}
+                    </span>
+                  </div>
                 </>
               ) : (
                 <p className={styles.formHint}>先选择类型，再指定要导入的本地目录。</p>

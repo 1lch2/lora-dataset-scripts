@@ -1,7 +1,6 @@
 import type { ReviewFields } from './types';
 
 export const INITIAL_FIELDS: ReviewFields = {
-  group: '',
   search: '',
   cropStatus: 'all',
   hasTag: '',

@@ -6,6 +6,9 @@ export interface TagAutocompleteProps extends HTMLAttributes<TagField> {
   as?: 'input' | 'textarea';
   date?: string;
   enabled?: boolean;
+  required?: boolean;
+  category?: number;
+  onAccept?: (text: string) => string;
   value: string;
   onValueChange: (value: string) => void;
   disabled?: boolean;

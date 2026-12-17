@@ -37,7 +37,6 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   const [reviewAdvance, setReviewAdvance] = useState(0);
   const [datasetSwitching, setDatasetSwitching] = useState(false);
   const handledJob = useRef<string | undefined>(undefined);
-  const initialized = useRef(false);
   const lastReviewStage = useRef<ReviewStage | undefined>(undefined);
   const mutation = useMutation({
     mutationFn: (data: EditRequest) => updateReview(data, session.token),
@@ -101,24 +100,10 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   }, [sourceSignature, state?.updated_at]);
   useEffect(() => {
     if (!state) return;
-    const firstLoad = !initialized.current;
-    const groups = [
-      ...new Set(
-        Object.values(state.sources)
-          .filter((s) => s.active)
-          .map((s) => s.group),
-      ),
-    ].sort();
     setFields((previous) => ({
       ...previous,
-      group: firstLoad
-        ? groups[0] || ''
-        : previous.group && !groups.includes(previous.group)
-          ? ''
-          : previous.group,
       dropTags: (state.drop_tags_override || state.config.drop_tags).join(', '),
     }));
-    initialized.current = groups.length > 0;
   }, [state]);
   useEffect(() => {
     if (runQuery.error) showToast(runQuery.error.message, 'error');
@@ -266,7 +251,6 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     return result.data!;
   }
   async function handleDatasetChange() {
-    initialized.current = false;
     handledJob.current = undefined;
     setFields(INITIAL_FIELDS);
     setSourceId(undefined);
@@ -321,10 +305,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
       return;
     }
     const list = Object.values(data.sources).filter(
-      (s) =>
-        s.active &&
-        (!fields.group || s.group === fields.group) &&
-        s.relative.toLowerCase().includes(fields.search.toLowerCase()),
+      (s) => s.active && s.relative.toLowerCase().includes(fields.search.toLowerCase()),
     );
     const si = list.findIndex((s) => s.id === previousSource);
     const nextSource = [...list.slice(si + 1), ...list.slice(0, si)].find(
@@ -551,7 +532,6 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
       tags.setClickedTags(new Set());
       setFields((p) => ({
         ...p,
-        group: '',
         frequencySearch: '',
         frequencySearchMode: INITIAL_FIELDS.frequencySearchMode,
         tagSearchMode: INITIAL_FIELDS.tagSearchMode,
@@ -653,8 +633,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     if (
       dirty &&
       editingSource &&
-      ((name === 'group' && value && editingSource.group !== value) ||
-        (name === 'cropStatus' && value !== 'all' && cropStatus(editingSource) !== value) ||
+      ((name === 'cropStatus' && value !== 'all' && cropStatus(editingSource) !== value) ||
         (name === 'search' && !editingSource.relative.toLowerCase().includes(value.toLowerCase())))
     )
       return guardDraft(() => setField(name, value));

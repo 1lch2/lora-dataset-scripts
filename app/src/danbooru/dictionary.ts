@@ -98,10 +98,10 @@ export function createDictionary(csv: string) {
     if (!matches) return { input, kind: 'unknown', matches: [] };
     return { input, kind: 'alias', matches: matches.map((record) => suggestion(record, input)) };
   }
-  function search(query: string) {
+  function search(query: string, category?: number) {
     // Tab 默认接受首项，完整的 cat 应优先于更常见的 cat ears。
-    const exact = check(query).matches;
-    return findTagSuggestions(records, query, exact);
+    const exact = check(query).matches.filter((item) => category === undefined || item.category === category);
+    return findTagSuggestions(records, query, exact, category);
   }
   return { count: records.length, check, search };
 }
@@ -110,6 +110,7 @@ function findTagSuggestions(
   records: TagRecord[],
   query: string,
   exact: TagSuggestion[],
+  category?: number,
   limit = 7,
 ): TagSuggestion[] {
   const normalized = normalizeTag(query);
@@ -119,6 +120,7 @@ function findTagSuggestions(
   const pattern = new RegExp(`(^|[^a-zA-Z])${escaped}`);
   const suggestions = [...exact];
   for (const record of records) {
+    if (category !== undefined && record.category !== category) continue;
     const matchesTag = pattern.test(record.search);
     const alias = matchesTag ? undefined : record.aliases.find((alias) => pattern.test(alias.search));
     if (!matchesTag && !alias) continue;

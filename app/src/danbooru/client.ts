@@ -24,7 +24,10 @@ function getWorker() {
 }
 
 function request(date: string, query: { type: 'info' }): Promise<{ count: number }>;
-function request(date: string, query: { type: 'search'; query: string }): Promise<TagSuggestion[]>;
+function request(
+  date: string,
+  query: { type: 'search'; query: string; category?: number },
+): Promise<TagSuggestion[]>;
 function request(date: string, query: { type: 'check'; tags: string[] }): Promise<TagCheck[]>;
 function request(date: string, query: TagQuery) {
   return new Promise<{ count: number } | TagSuggestion[] | TagCheck[]>((resolve, reject) => {
@@ -38,7 +41,8 @@ function request(date: string, query: TagQuery) {
 }
 
 export const getDanbooruInfo = (date: string) => request(date, { type: 'info' });
-export const searchDanbooruTags = (date: string, query: string) => request(date, { type: 'search', query });
+export const searchDanbooruTags = (date: string, query: string, category?: number) =>
+  request(date, { type: 'search', query, category });
 export const checkDanbooruTags = (date: string, tags: string[]) => request(date, { type: 'check', tags });
 
 if (import.meta.hot) import.meta.hot.dispose(stopWorker);
