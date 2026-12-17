@@ -13,14 +13,14 @@ from urllib.parse import parse_qs, urlparse
 
 from PIL import Image, ImageOps
 
-from core.dataset_pipeline.core import DANBOORU_DATES, DEFAULTS, Run, asset, caption_tags, is_rating_tag, run_lock
+from core.dataset_pipeline.core import DANBOORU_DATES, DEFAULTS, Run, asset, caption_tags, digest, is_rating_tag, run_lock
 from core.dataset_pipeline.costume_audit import prepare_costume_reference, validate_costume_description
 from core.dataset_pipeline.datasets import (
-    delete_dataset, detect_source, import_config, import_sources, list_datasets,
+    dataset_thumbnail_options, delete_dataset, detect_source, import_config, import_sources, list_datasets,
     replace_source_image, update_dataset_copyright, upscale_source,
 )
 from core.dataset_pipeline.forge import ForgeClient
-from core.dataset_pipeline.geometry import default_scale
+from core.dataset_pipeline.geometry import default_scale, validate_box
 from core.dataset_pipeline.feature_audit import edit_feature
 from core.dataset_pipeline.tag_audit import (AuditRetry, audit_run, audit_view, check_costume_conflict, clear_audit_results,
                                              clear_previous_audit_failures, confirmed_external_model,
@@ -239,12 +239,17 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
     # 列表只需要小图。限制同时解码的大图数量，缓存压缩结果，不保留原始像素。
     thumbnail_slots = threading.BoundedSemaphore(2)
     dataset_thumbnails = {}
+    crop_previews = {}
 
     @lru_cache(maxsize=256)
-    def thumbnail_bytes(path, modified_ns, size):
+    def thumbnail_bytes(path, modified_ns, size, box=None):
         with Image.open(path) as image:
-            image.thumbnail((128, 128), Image.Resampling.LANCZOS)
+            if box is None:
+                image.thumbnail((128, 128), Image.Resampling.LANCZOS)
             with ImageOps.exif_transpose(image) as oriented:
+                if box is not None:
+                    oriented = oriented.crop(validate_box(box, oriented.size))
+                    oriented.thumbnail((128, 128), Image.Resampling.LANCZOS)
                 data = io.BytesIO()
                 oriented.convert('RGBA').save(data, format='PNG')
                 return data.getvalue()
@@ -531,24 +536,45 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         dataset_thumbnails.clear()
                         dataset_thumbnails.update(thumbnails)
                     self.reply(200, listing)
-                elif route.path == '/api/datasets/thumbnail':
-                    # 只允许读取列表已登记的头部裁片，不接受客户端提供的文件路径。
-                    key = parse_qs(route.query).get('id', [''])[0]
+                elif route.path == '/api/datasets/thumbnail-options':
+                    requested = parse_qs(route.query).get('runDir', [''])[0]
+                    group = digest(requested)
+                    names = {'head': '头部', 'upper': '腰上', 'knees': '膝盖以上',
+                             'eyes_calf': '眼睛到小腿', 'lower': '下半身', 'manual': '手动'}
                     with mutex:
-                        entry = dataset_thumbnails.get(key)
+                        crops, automatic = dataset_thumbnail_options(requested, directory)
+                        crop_previews[group] = {
+                            key: (Path(requested), [(working, box)])
+                            for key, (_, _, working, box) in crops.items()
+                        }
+                        if automatic:
+                            crop_previews[group]['auto'] = (Path(requested), automatic)
+                    auto_url = f'/api/datasets/thumbnail?group={group}&id=auto' if automatic else None
+                    self.reply(200, {'autoUrl': auto_url, 'options': [
+                        {'id': key, 'name': f'{name} · {names.get(kind, kind)}',
+                         'url': f'/api/datasets/thumbnail?group={group}&id={key}'}
+                        for key, (name, kind, _, _) in crops.items()
+                    ]})
+                elif route.path == '/api/datasets/thumbnail':
+                    # 设置弹窗与主页列表独立登记，刷新列表不会中断裁片预览。
+                    query = parse_qs(route.query)
+                    key = query.get('id', [''])[0]
+                    group = query.get('group', [''])[0]
+                    with mutex:
+                        entry = (crop_previews.get(group, {}) if group else dataset_thumbnails).get(key)
                     if entry:
                         folder, images = entry
                         with thumbnail_slots:
-                            for relative in images:
+                            for relative, box in images:
                                 try:
                                     path = asset(folder, relative)
                                     stat = path.stat()
-                                    thumbnail = thumbnail_bytes(path, stat.st_mtime_ns, stat.st_size)
+                                    thumbnail = thumbnail_bytes(path, stat.st_mtime_ns, stat.st_size, box)
                                 except (OSError, ValueError, Image.DecompressionBombError):
                                     continue
                                 self.reply(200, thumbnail, 'image/png')
                                 return
-                    self.reply(404, {'error': '没有可用的头部裁片'})
+                    self.reply(404, {'error': '没有可用的裁片'})
                 elif directory is None and route.path == '/api/state' and not analysis_only:
                     self.reply(200, {'version': 1, 'config': {**DEFAULTS, **template}, 'sources': {},
                                      'updated_at': 0, 'datasetLoaded': False})
@@ -713,7 +739,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             raise ValueError('任务正在运行，完成后可修改数据集设置')
                         update_dataset_copyright(data.get('runDir'), data.get('copyright'), directory,
                                                  danbooru_date=data.get('danbooru_date'),
-                                                 input_dir=data.get('input_dir'))
+                                                 input_dir=data.get('input_dir'),
+                                                 thumbnail_choice=data.get('thumbnailChoice'))
                     self.reply(200, {'ok': True})
                     return
                 if self.path == '/api/datasets/delete':

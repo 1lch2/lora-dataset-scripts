@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { selectDatasetDirectory, updateDatasetSettings } from '../../../../api/client';
+import {
+  getDatasetThumbnailList,
+  selectDatasetDirectory,
+  updateDatasetSettings,
+} from '../../../../api/client';
+import type { DatasetThumbnailOption } from '../../../../api/types';
+import { DatasetThumbnail } from '../DatasetThumbnail';
 import formStyles from '../../../../components/FormControls/styles.module.css';
 import { Select } from '../../../../components/Select';
 import { getDanbooruInfo } from '../../../../danbooru/client';
@@ -15,6 +21,20 @@ export function CopyrightDialog({ dataset, dates, onClose }: CopyrightDialogProp
   const [draft, setDraft] = useState(dataset.copyright);
   const [date, setDate] = useState(dataset.danbooru_date);
   const [directory, setDirectory] = useState(dataset.inputDir);
+  const [picking, setPicking] = useState(false);
+  const [choice, setChoice] = useState<DatasetThumbnailOption | null>();
+  const thumbnailId = choice === undefined ? dataset.thumbnailChoice : choice?.id;
+  const thumbnailChanged = (thumbnailId ?? '') !== (dataset.thumbnailChoice ?? '');
+  const crops = useQuery({
+    queryKey: ['datasetThumbnailOptions', dataset.runDir],
+    queryFn: () => getDatasetThumbnailList(dataset.runDir),
+    enabled: picking || choice === null,
+    retry: false,
+  });
+  const savedUrl = dataset.thumbnail ? `/api/datasets/thumbnail?id=${dataset.thumbnail}` : undefined;
+  const thumbnailUrl = choice === undefined ? savedUrl : (choice?.url ?? crops.data?.autoUrl ?? undefined);
+  const unavailable =
+    thumbnailId && crops.data && !crops.data.options.some((crop) => crop.id === thumbnailId);
   const dictionary = useQuery({
     queryKey: ['danbooru', date],
     queryFn: () => getDanbooruInfo(date),
@@ -38,6 +58,7 @@ export function CopyrightDialog({ dataset, dates, onClose }: CopyrightDialogProp
         date,
         v.session.token,
         sourceChanged ? inputDir : undefined,
+        thumbnailChanged ? (thumbnailId ?? '') : undefined,
       ),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ['datasets'] });
@@ -60,7 +81,7 @@ export function CopyrightDialog({ dataset, dates, onClose }: CopyrightDialogProp
     !disabled &&
     inputDir !== '' &&
     copyright !== '' &&
-    (sourceChanged || copyright !== dataset.copyright || date !== dataset.danbooru_date);
+    (thumbnailChanged || sourceChanged || copyright !== dataset.copyright || date !== dataset.danbooru_date);
 
   return (
     <dialog
@@ -83,6 +104,68 @@ export function CopyrightDialog({ dataset, dates, onClose }: CopyrightDialogProp
         <p>
           {dataset.name} · {dataset.cropMode === 'prepared' ? '图片 + TXT' : '原始素材'}
         </p>
+        <div className={styles.thumbnailRow}>
+          <DatasetThumbnail url={thumbnailUrl} refreshedAt={crops.dataUpdatedAt} />
+          <div>
+            <strong>数据集缩略图</strong>
+            <p>{unavailable ? '原裁片已失效' : thumbnailId ? '手动选择' : '自动选择'}</p>
+          </div>
+          <button
+            type='button'
+            disabled={disabled}
+            aria-expanded={picking}
+            onClick={() => setPicking(!picking)}
+          >
+            {picking ? '收起裁切图' : '选择裁切图'}
+          </button>
+          {thumbnailId && (
+            <button
+              type='button'
+              disabled={disabled}
+              onClick={() => {
+                setChoice(null);
+                setPicking(false);
+              }}
+            >
+              恢复自动
+            </button>
+          )}
+        </div>
+        {picking && (
+          <section aria-label='已接受的裁切图'>
+            {crops.isPending && <p role='status'>正在读取裁切图…</p>}
+            {crops.error && (
+              <p role='alert'>
+                {crops.error.message}{' '}
+                <button type='button' onClick={() => void crops.refetch()}>
+                  重试
+                </button>
+              </p>
+            )}
+            {crops.data?.options.length === 0 && <p>暂无可选裁切图，请先在裁切页保存并接受裁框。</p>}
+            {!!crops.data?.options.length && (
+              <div className={styles.crops}>
+                {crops.data.options.map((crop) => (
+                  <button
+                    key={crop.id}
+                    type='button'
+                    className={formStyles.customButton}
+                    disabled={disabled}
+                    aria-pressed={thumbnailId === crop.id}
+                    title={crop.name}
+                    aria-label={crop.name}
+                    onClick={() => {
+                      setChoice(crop);
+                      setPicking(false);
+                    }}
+                  >
+                    <img src={crop.url} loading='lazy' alt={crop.name} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
         <label htmlFor='datasetSourceDirectory'>原始导入来源</label>
         <div className={styles.directoryRow}>
           <input

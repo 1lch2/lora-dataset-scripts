@@ -37,8 +37,29 @@ def _head_crops(run):
                 continue
             tag = candidate.get('tag')
             if tag and tag.get('image') and tag.get('key') and run.current_tag(source, candidate):
-                images.append(tag['image'])
+                images.append((tag['image'], None))
     return images
+
+
+def _thumbnail_crops(run):
+    # 手动裁框删除后编号可复用，连同工作图和坐标一起标识用户选中的裁片。
+    for source in run.data['sources'].values():
+        if not source.get('active', True) or not source.get('working'):
+            continue
+        for crop in source['candidates']:
+            if crop['kind'] == 'full' or crop['status'] != 'accepted' or not crop.get('box'):
+                continue
+            key = digest([source['id'], source['working'], crop['id'], crop['box']])
+            yield key, source, crop
+
+
+def dataset_thumbnail_options(requested, current=None):
+    if requested not in {item['runDir'] for item in list_datasets(current)['datasets']}:
+        raise ValueError('数据集不存在，请刷新列表')
+    run = _read_dataset(Path(requested) / 'manifest.json')
+    crops = {key: (source['relative'], crop['kind'], source['working'], tuple(crop['box']))
+             for key, source, crop in _thumbnail_crops(run)}
+    return crops, _head_crops(run)
 
 
 def list_datasets(current=None, *, thumbnails=None):
@@ -52,11 +73,19 @@ def list_datasets(current=None, *, thumbnails=None):
         except (OSError, ValueError, KeyError):
             continue
         thumbnail = None
-        if thumbnails is not None and (images := _head_crops(run)):
-            thumbnail = digest([str(run.directory), images])
-            thumbnails[thumbnail] = (run.directory, images)
+        choice = run.data.get('thumbnail_choice')
+        if thumbnails is not None:
+            images = _head_crops(run)
+            if choice:
+                for key, source, crop in _thumbnail_crops(run):
+                    if key == choice:
+                        images.insert(0, (source['working'], tuple(crop['box'])))
+                        break
+            if images:
+                thumbnail = digest([str(run.directory), images])
+                thumbnails[thumbnail] = (run.directory, images)
         datasets.append({'runDir': str(run.directory), 'inputDir': run.config['input_dir'],
-                         'thumbnail': thumbnail,
+                         'thumbnail': thumbnail, 'thumbnailChoice': choice,
                          'name': run.config['identity'] or Path(run.config['input_dir']).name,
                          'cropMode': run.config.get('crop_mode', 'auto'),
                          'copyright': run.config['copyright'],
@@ -127,7 +156,8 @@ def validate_copyright(value):
     return value.strip()
 
 
-def update_dataset_copyright(requested, value, current=None, *, danbooru_date=None, input_dir=None):
+def update_dataset_copyright(requested, value, current=None, *, danbooru_date=None, input_dir=None,
+                             thumbnail_choice=None):
     copyright_name = validate_copyright(value)
     if danbooru_date is not None and danbooru_date not in DANBOORU_DATES:
         raise ValueError('请选择支持的 Danbooru 词表版本')
@@ -137,6 +167,12 @@ def update_dataset_copyright(requested, value, current=None, *, danbooru_date=No
     directory = Path(requested)
     with run_lock(directory):
         run = _read_dataset(directory / 'manifest.json')
+        if thumbnail_choice == '':
+            run.data.pop('thumbnail_choice', None)
+        elif thumbnail_choice is not None:
+            if not any(key == thumbnail_choice for key, _, _ in _thumbnail_crops(run)):
+                raise ValueError('所选裁片已失效，请重新选择缩略图')
+            run.data['thumbnail_choice'] = thumbnail_choice
         if input_dir is not None:
             if not isinstance(input_dir, str) or not input_dir.strip():
                 raise ValueError('请输入原始导入来源目录')

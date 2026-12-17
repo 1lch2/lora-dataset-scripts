@@ -46,3 +46,43 @@
 .directoryRow button {
   flex: none;
 }
+
+.thumbnailRow {
+  display: flex;
+  align-items: center;
+  gap: var(--review-space-2);
+  margin-top: var(--review-space-4);
+}
+
+.thumbnailRow > div {
+  margin-right: auto;
+}
+
+.crops {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--review-space-2);
+  margin-top: var(--review-space-3);
+  max-height: 230px;
+  overflow: auto;
+  padding: var(--review-space-1);
+}
+
+.crops button {
+  aspect-ratio: 1;
+  min-width: 0;
+  padding: var(--review-space-1);
+  border-radius: var(--review-radius);
+}
+
+.crops button[aria-pressed='true'] {
+  border-color: var(--color-review-accent);
+  box-shadow: var(--review-control-focus-ring);
+}
+
+.crops img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}

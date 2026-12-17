@@ -76,6 +76,7 @@ export type CropMode = 'auto' | 'prepared' | 'manual';
 export interface DatasetInfo {
   danbooru_date: string;
   thumbnail?: string | null;
+  thumbnailChoice: string | null;
   copyright: string;
   outputDir: string;
   deletable: boolean;
@@ -83,6 +84,11 @@ export interface DatasetInfo {
   inputDir: string;
   name: string;
   cropMode: CropMode;
+}
+export interface DatasetThumbnailOption {
+  id: string;
+  name: string;
+  url: string;
 }
 export interface DatasetListInfo {
   danbooru_dates: string[];

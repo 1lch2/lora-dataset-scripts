@@ -2,6 +2,7 @@ import type {
   DatasetImportRequest,
   DatasetDirectorySelection,
   DatasetListInfo,
+  DatasetThumbnailOption,
   DatasetOpenResult,
   EditRequest,
   EditResult,
@@ -37,16 +38,21 @@ export const getSessionInfo = () => request<SessionInfo>('/api/session');
 export const getRunInfo = () => request<RunInfo>('/api/state');
 export const getJobInfo = () => request<JobInfo>('/api/job');
 export const getAllDatasetList = () => request<DatasetListInfo>('/api/datasets');
+export const getDatasetThumbnailList = (runDir: string) =>
+  request<{ options: DatasetThumbnailOption[]; autoUrl: string | null }>(
+    `/api/datasets/thumbnail-options?runDir=${encodeURIComponent(runDir)}`,
+  );
 export const updateDatasetSettings = (
   runDir: string,
   copyright: string,
   danbooruDate: string,
   token: string,
   inputDir?: string,
+  thumbnailChoice?: string,
 ) =>
   request<{ ok: boolean }>(
     '/api/datasets/copyright',
-    { runDir, copyright, danbooru_date: danbooruDate, input_dir: inputDir },
+    { runDir, copyright, danbooru_date: danbooruDate, input_dir: inputDir, thumbnailChoice },
     token,
   );
 export const deleteDataset = (runDir: string, token: string) =>

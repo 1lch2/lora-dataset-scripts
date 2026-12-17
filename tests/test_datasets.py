@@ -1,6 +1,7 @@
 """Dataset import and synchronization checks use synthetic images only."""
 import base64
 import copy
+import io
 import json
 import tempfile
 import threading
@@ -55,6 +56,37 @@ class DatasetTests(unittest.TestCase):
                 return state
             time.sleep(.02)
         self.fail('Dataset job did not finish')
+
+    def test_manual_thumbnail_uses_accepted_crop_without_tagging_or_switching(self):
+        source = next(iter(self.run.data['sources'].values()))
+        crop = self.run.change_crop(source['id'], None, [0, 0, 400, 800], 'accepted')
+        self.run.change_crop(source['id'], None, [300, 0, 1000, 800])
+        self.server()
+        endpoint = self.url + '/api/datasets/thumbnail-options'
+        params = {'runDir': str(self.run.directory)}
+        options = requests.get(endpoint, params=params, timeout=5).json()['options']
+        self.assertEqual(len(options), 1)
+        choice = options[0]['id']
+        settings = {**params, 'copyright': self.run.config['copyright'], 'thumbnailChoice': choice}
+        self.assertEqual(self.post('/api/datasets/copyright', settings).status_code, 200)
+
+        def listing():
+            return requests.get(self.url + '/api/datasets', timeout=5).json()['datasets'][0]
+
+        selected = listing()
+        self.assertEqual(selected['thumbnailChoice'], choice)
+        preview = requests.get(self.url + options[0]['url'], timeout=5)
+        shown = requests.get(self.url + '/api/datasets/thumbnail', params={'id': selected['thumbnail']}, timeout=5)
+        self.assertEqual(preview.content, shown.content)
+        with Image.open(io.BytesIO(shown.content)) as image:
+            self.assertEqual(image.size, (64, 128))
+        self.assertEqual(self.post('/api/datasets/copyright', {**settings, 'thumbnailChoice': ''}).status_code, 200)
+        self.assertIsNone(listing()['thumbnail'])
+        self.assertEqual(self.post('/api/datasets/copyright', settings).status_code, 200)
+        Run.load(self.run.directory).delete_crop(source['id'], crop['id'])
+        self.assertIsNone(listing()['thumbnail'])
+        self.assertEqual(self.post('/api/datasets/copyright', settings).status_code, 400)
+        self.assertEqual(requests.get(endpoint, params={'runDir': str(self.folder)}, timeout=5).status_code, 400)
 
     def test_relocating_source_preserves_records_and_sync_uses_new_directory(self):
         source = next(iter(self.run.data['sources'].values()))
