@@ -3,6 +3,7 @@ import styles from './styles.module.css';
 import { DisclosureSummary } from '../../../../components/DisclosureSummary';
 import formStyles from '../../../../components/FormControls/styles.module.css';
 import { Select } from '../../../../components/Select';
+import { TagAutocomplete } from '../../../../components/TagAutocomplete';
 import { useReviewContext } from '../../../../review/context';
 import { handleTabKeys, splitTags } from '../../../../review/utils';
 import { TagChoices } from '../TagChoices';
@@ -134,9 +135,11 @@ export function BatchEditor() {
                 {terms.length > 4 && <small>另 {terms.length - 4} 个</small>}
               </div>
             ) : (
-              <textarea
+              <TagAutocomplete
                 key={v.tagInput}
                 id='editTags'
+                date={v.state?.config.danbooru_date}
+                enabled={v.mode === 'add'}
                 aria-labelledby='tagInputLabel'
                 onFocus={() => setTyping(true)}
                 onBlur={() => setTyping(false)}
@@ -146,8 +149,8 @@ export function BatchEditor() {
                 autoComplete='off'
                 spellCheck='false'
                 value={v.fields[v.tagInput]}
-                onChange={(event) => v.handleField(v.tagInput, event.target.value)}
-              ></textarea>
+                onValueChange={(value) => v.handleField(v.tagInput, value)}
+              />
             )}
             <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
               {expanded ? '收起' : '展开输入'}
@@ -205,13 +208,16 @@ export function BatchEditor() {
           </label>
           <label>
             编辑标签／替换为
-            <input
+            <TagAutocomplete
+              as='input'
               id='matchReplacement'
+              date={v.state?.config.danbooru_date}
+              enabled={v.fields.matchMode === 'exact'}
               placeholder='留空则删除命中的整个标签'
               autoComplete='off'
               spellCheck='false'
               value={v.fields.matchReplacement}
-              onChange={(event) => v.handleField('matchReplacement', event.target.value)}
+              onValueChange={(value) => v.handleField('matchReplacement', value)}
             />
           </label>
           <div className='fieldRow'>

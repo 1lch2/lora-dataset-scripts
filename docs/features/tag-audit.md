@@ -13,7 +13,7 @@
 - [tag_audit.py](../../core/dataset_pipeline/tag_audit.py) 复用本地服务请求与图像预处理。`audit_run` 并发观察，后台任务线程逐样本合并和保存。漏标按特征 ID 保存最近一轮，错标和换装各自保存最近一轮，共用建议与批次处理。
 - [feature_audit.py](../../core/dataset_pipeline/feature_audit.py) 管理特征定义、参考图版本、禁用标签冲突及特征观察协议。
 - [costume_audit.py](../../core/dataset_pipeline/costume_audit.py) 管理基准服装版本、包括头部配饰的双图比较协议，以及原设外套的专项提示词和状态校验。
-- [AuditSampleActions](../../app/src/Pages/TagAuditPage/__internal__/AuditSampleActions/AuditSampleActions.tsx) 提供错标检查中失败和不确定条目的单张标签编辑与重试。手工保存走现有单图标签写入协议。
+- [AuditSampleActions](../../app/src/Pages/TagAuditPage/__internal__/AuditSampleActions/AuditSampleActions.tsx) 提供错标检查中失败和不确定条目的单张标签编辑与重试。工作标签使用与[单图编辑](review-app.md)共用的 [TagAutocomplete](../../app/src/components/TagAutocomplete/TagAutocomplete.tsx)，按数据集版本补全正式标签。手工保存走现有单图标签写入协议。
 - [server.py](../../webui/server.py) 通过 `start_audit` 启动错标或顺序运行所选特征，通过 `start_costume_audit` 启动换装检查。`retry_audit_samples` 支持错标的失败及不确定样本，以及指定漏标或换装轮次的失败样本。兼容旧 `retry_audit_failed` 请求。`apply_audit`、`ignore_audit`、`undo_audit` 和特征编辑与后台任务互斥。`/api/tag-audit/feature` 保存定义及所选样本，`/image` 提供训练图预览，`/api/state` 检查参考图及结果是否有效。
 
 ## 外部检查范围

@@ -2,7 +2,7 @@
 
 [返回功能导航](../feature-map.yaml)
 
-数据集设置与词表查询核对日期为 2026-12-17，其余入口核对日期为 2026-12-12。覆盖 React 入口、启动主页、数据集接入、切换、同步、裁切审核和标签编辑。工作图、检测模型及裁框算法见[检测与裁框专题](crop-processing.md)。
+数据集设置、词表查询与标签自动补全核对日期为 2026-12-17，其余入口核对日期为 2026-12-12。覆盖 React 入口、启动主页、数据集接入、切换、同步、裁切审核和标签编辑。工作图、检测模型及裁框算法见[检测与裁框专题](crop-processing.md)。
 
 ## 入口与职责
 
@@ -20,7 +20,8 @@
 - [DatasetToolbar](../../app/src/App/__internal__/DatasetToolbar/DatasetToolbar.tsx) 在裁切、打标、标签编辑和标签检查页显示单行数据集栏，含目录名、导入类型、样本和标签进度、打开工作目录及同步。悬停目录名查看输入路径。主页与数据集栏统一使用「原始素材」和「图片 + TXT」。待处理模式的裁切页提供超分和主体识别按钮，作用于数据集全部图片。
 - 作品名（版权名）由 `HomePage` 通过 `DatasetImportRequest.copyright` 传入。[datasets.py](../../core/dataset_pipeline/datasets.py) 的 `import_config` 为新数据集设置默认值 `arknights`。重复导入仅在显式传值时更新。主页“管理数据集”中的 [CopyrightDialog](../../app/src/Pages/HomePage/__internal__/CopyrightDialog/CopyrightDialog.tsx) 从列表预填作品名和 Danbooru 词表版本，通过 `/api/datasets/copyright` 提交选中条目的运行目录和新值。[server.py](../../webui/server.py) 检查任务互斥，`update_dataset_copyright` 核对数据集列表并在运行锁内更新 `manifest.json` 的 `config.copyright`，供[导出](dataset-utilities.md)使用。保存不会切换数据集或同步素材。
 - 数据集设置通过 [updateDatasetSettings](../../app/src/api/client.ts) 同时提交 `config.danbooru_date` 对应的日期。[core.py](../../core/dataset_pipeline/core.py) 定义 `DANBOORU_DATES` 和默认版本。列表返回可选日期和每条记录的当前版本，`/api/state` 返回当前数据集配置。`/api/danbooru/<日期>.csv` 只提供登记的[内置词表](../../data/tags/danbooru/README.md)。
-- 弹窗通过 [getDanbooruInfo](../../app/src/danbooru/client.ts) 显示标准标签数量。[Worker](../../app/src/danbooru/dictionary.worker.ts) 按日期加载并保留当前版本，[词表解析和查询](../../app/src/danbooru/dictionary.ts) 优先精确匹配正式名，别名可对应多个正式名。`checkDanbooruTags` 和 `searchDanbooruTags` 提供批量检查与候选查询，尚未接入标签编辑或打标流程。
+- 弹窗通过 [getDanbooruInfo](../../app/src/danbooru/client.ts) 显示标准标签数量。[Worker](../../app/src/danbooru/dictionary.worker.ts) 按日期加载并保留当前版本，[词表解析和查询](../../app/src/danbooru/dictionary.ts) 优先精确匹配正式名，别名可对应多个正式名。`checkDanbooruTags` 提供批量查询，`searchDanbooruTags` 按完整命中优先、再按帖子数返回最多七个候选。
+- [TagAutocomplete](../../app/src/components/TagAutocomplete/TagAutocomplete.tsx) 在单图编辑、批量添加、完整标签模式的替换目标和[错标检查](tag-audit.md)的手动编辑框中读取当前数据集的词表版本。逗号和换行界定替换范围。选中别名候选只写入正式名，保留原来的草稿与保存流程。[候选样式](../../app/src/components/TagAutocomplete/styles.module.css) 按分类着色。`useReviewKeys` 保留候选打开时的单图保存快捷键。
 - 进入导入表单时，表单替换已有数据集列表，顶部导入按钮改为“返回已有数据集”，焦点移到表单标题。两个返回按钮均恢复列表并将焦点还给导入入口；返回保留未提交的表单内容。
 - 2026-12-17 核对了两种导入类型的“选择目录”。[client.ts](../../app/src/api/client.ts) 的 `selectDatasetDirectory` 通过 `POST /api/datasets/select-directory` 提交会话令牌。[server.py](../../webui/server.py) 校验后启动独立的 [select_directory.py](../../webui/select_directory.py) 进程，打开 Windows 系统目录选择器。选中后仅回填路径，取消或失败保留原值，点击“导入并打开”才提交导入。
 - 导入表单提供“包含子目录”：选择完整打标类型时默认开启，选择待处理类型时默认关闭，可手动调整；`DatasetImportRequest.recursive` 经 `/api/datasets/import` 保存到运行配置。`import_config` 的图片校验、旧请求的自动类型判断与 `import_sources` 的实际同步使用相同扫描范围，关闭时仅扫描所选目录的直接文件。重新导入会更新该范围，打开与数据集栏同步沿用已保存的值，主页“刷新列表”只更新运行列表；历史记录缺少此字段时继续递归扫描。

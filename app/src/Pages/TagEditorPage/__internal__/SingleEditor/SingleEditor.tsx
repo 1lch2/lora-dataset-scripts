@@ -1,4 +1,5 @@
 import { DisclosureSummary } from '../../../../components/DisclosureSummary';
+import { TagAutocomplete } from '../../../../components/TagAutocomplete';
 import { useReviewContext } from '../../../../review/context';
 import { CROP_NAMES, imageUrl } from '../../../../review/utils';
 
@@ -45,15 +46,16 @@ export function SingleEditor() {
       </p>
       <label>
         标签
-        <textarea
+        <TagAutocomplete
           id='singleCaption'
+          date={v.state?.config.danbooru_date}
           disabled={v.processing || !v.tags.focused?.[1].tag_current}
           rows={8}
           placeholder='逗号分隔…'
           spellCheck='false'
           value={v.fields.singleCaption}
-          onChange={(event) => v.handleField('singleCaption', event.target.value)}
-        ></textarea>
+          onValueChange={(value) => v.handleField('singleCaption', value)}
+        />
       </label>
       <div className='compactActions'>
         <button

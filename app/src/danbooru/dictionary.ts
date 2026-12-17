@@ -98,19 +98,31 @@ export function createDictionary(csv: string) {
     if (!matches) return { input, kind: 'unknown', matches: [] };
     return { input, kind: 'alias', matches: matches.map((record) => suggestion(record, input)) };
   }
-  return { count: records.length, check, search: (query: string) => findTagSuggestions(records, query) };
+  function search(query: string) {
+    // Tab 默认接受首项，完整的 cat 应优先于更常见的 cat ears。
+    const exact = check(query).matches;
+    return findTagSuggestions(records, query, exact);
+  }
+  return { count: records.length, check, search };
 }
 
-function findTagSuggestions(records: TagRecord[], query: string, limit = 7): TagSuggestion[] {
+function findTagSuggestions(
+  records: TagRecord[],
+  query: string,
+  exact: TagSuggestion[],
+  limit = 7,
+): TagSuggestion[] {
   const normalized = normalizeTag(query);
-  if (!normalized || limit <= 0) return [];
+  if (!normalized) return [];
+  if (exact.length >= limit) return exact.slice(0, limit);
   const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const pattern = new RegExp(`(^|[^a-zA-Z])${escaped}`);
-  const suggestions: TagSuggestion[] = [];
+  const suggestions = [...exact];
   for (const record of records) {
     const matchesTag = pattern.test(record.search);
     const alias = matchesTag ? undefined : record.aliases.find((alias) => pattern.test(alias.search));
     if (!matchesTag && !alias) continue;
+    if (exact.some((item) => item.tag === record.tag)) continue;
     suggestions.push(suggestion(record, alias?.text));
     if (suggestions.length >= limit) break;
   }

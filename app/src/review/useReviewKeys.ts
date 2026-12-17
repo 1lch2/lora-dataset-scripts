@@ -21,7 +21,7 @@ export function useReviewKeys(enabled: boolean, keys: ReviewKeys) {
         event.isComposing ||
         event.altKey ||
         event.metaKey ||
-        document.querySelector('dialog[open], [role="listbox"]')
+        document.querySelector('dialog[open], [role="listbox"]:not([data-tag-suggestions])')
       )
         return;
       const target = event.target;

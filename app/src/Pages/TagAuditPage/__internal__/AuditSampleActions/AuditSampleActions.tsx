@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
+import { TagAutocomplete } from '../../../../components/TagAutocomplete';
+import { useReviewContext } from '../../../../review/context';
 import { splitTags } from '../../../../review/utils';
 import styles from '../../styles.module.css';
 import type { AuditSampleActionsProps } from './types';
 
 export function AuditSampleActions({ name, tags, disabled, onRetry, onSave }: AuditSampleActionsProps) {
+  const v = useReviewContext();
   const [draft, setDraft] = useState<string>();
   const current = tags.join(', ');
 
@@ -19,12 +22,13 @@ export function AuditSampleActions({ name, tags, disabled, onRetry, onSave }: Au
       <form className={styles.detail} onSubmit={(event) => void handleSubmit(event)}>
         <label>
           工作标签
-          <textarea
+          <TagAutocomplete
             autoFocus
+            date={v.state?.config.danbooru_date}
             rows={3}
             value={draft}
             disabled={disabled}
-            onChange={(event) => setDraft(event.target.value)}
+            onValueChange={setDraft}
           />
         </label>
         <div className={styles.toolbar}>
