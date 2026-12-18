@@ -7,6 +7,10 @@ import type {
   TagAuditReference,
 } from '../../api/types';
 
+export interface TagAuditPageProps {
+  modelSlot: HTMLSpanElement | null;
+}
+
 export type AuditMode = 'anomaly' | 'feature' | 'costume';
 export type AuditSection = AuditMode | 'specialty' | 'settings';
 export type AuditCategory = 'all' | Exclude<TagAuditFinding['category'], 'feature' | 'costume'>;

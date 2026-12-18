@@ -1,8 +1,9 @@
 import formStyles from '../../../components/FormControls/styles.module.css';
 import { useReviewContext } from '../../../review/context';
 import styles from './styles.module.css';
+import type { DatasetToolbarProps } from './types';
 
-export function DatasetToolbar() {
+export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
   const v = useReviewContext();
   if (v.session.analysisOnly || !['crop', 'tagging', 'tag', 'audit'].includes(v.stage)) return null;
 
@@ -37,6 +38,7 @@ export function DatasetToolbar() {
           {v.pending > 0 && <strong> · 待审 {v.pending} 框</strong>}
           {errors > 0 && <strong> · 异常 {errors} 张</strong>}
         </span>
+        {v.stage === 'audit' && <span ref={modelSlotRef} className={styles.models} />}
       </div>
       {v.stage === 'crop' && v.state?.datasetLoaded && v.state.config.crop_mode !== 'prepared' ? (
         <div className={styles.processing}>

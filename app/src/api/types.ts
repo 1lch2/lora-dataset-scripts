@@ -129,6 +129,11 @@ export interface LoraRenameResult {
   ok: boolean;
   renamed: number;
 }
+export interface AuditModelUsage {
+  provider: 'local' | 'external';
+  model: string;
+  count: number;
+}
 export interface JobInfo {
   id?: string;
   status: string;
@@ -140,6 +145,7 @@ export interface JobInfo {
   auditFeature?: Pick<TagAuditFeature, 'id' | 'name'> | null;
   auditCostume?: boolean;
   auditSpecialty?: string | null;
+  auditModels?: AuditModelUsage[];
   failedCount?: number;
 }
 export interface PreviewInfo {
@@ -168,7 +174,7 @@ export interface TagAuditModelOptions {
   top_p?: number | null;
   min_p?: number | null;
 }
-export type TagAuditCostumeEndpointType = 'openai' | 'deepseek';
+export type TagAuditCostumeEndpointType = 'openai' | 'openai-official' | 'deepseek';
 
 export interface TagAuditCostumeDescriptionModelOptions extends TagAuditModelOptions {
   endpointType?: TagAuditCostumeEndpointType;
@@ -272,11 +278,13 @@ export interface TagAuditSpecialtyRun {
   referenceError?: string;
   samples: TagAuditSpecialtySample[];
 }
-export interface TagAuditExternalFilter {
+interface TagAuditImageFilter {
+  all?: never;
   ratings: RatingTag[];
   include: string[];
   exclude: string[];
 }
+export type TagAuditExternalFilter = TagAuditImageFilter | { all: true };
 
 export interface TagAuditExternalPreview {
   images: (TagAuditReference & { name: string; reference?: boolean })[];

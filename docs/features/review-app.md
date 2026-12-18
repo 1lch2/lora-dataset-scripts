@@ -12,7 +12,7 @@
 - 页头“设置”由 [Settings](../../app/src/App/__internal__/Settings/Settings.tsx) 管理 Forge 目录、外部 LLM 本机代理和处理参数，首次未配置时自动打开；持久化、固定插件来源和内置 CSV 见[启动链的网页配置](launcher.md)。
 - [useReview](../../app/src/review/useReview.ts) 管理审核状态、裁框草稿、阶段切换、编辑 mutation 和任务轮询，并通过 `showToast` 发布短提示。服务端数据由 TanStack Query 管理，客户端状态使用 Hooks。
 - 切换图片、阶段或筛掉正在编辑的图片时，`useReview.guardDraft` 与 `handleDraftDecision` 配合 [App](../../app/src/App/App.tsx) 的未保存确认框，保护普通裁框、主体裁切和[单图标签](../../app/src/Pages/TagEditorPage/__internal__/SingleEditor/SingleEditor.tsx)。保存失败不继续切换，普通裁框保存为待审，主体裁切仅能在原界面应用。关闭或重载网页使用 `beforeunload`。
-- [Toast](../../app/src/components/Toast/Toast.tsx) 由工作台挂载，在视口右上角显示蓝色信息、红色错误和绿色成功通知。普通通知在 6 秒后关闭，悬停或聚焦时暂停。错误与处理中的通知保留到关闭或被后续消息替换。
+- [Toast](../../app/src/components/Toast/Toast.tsx) 由工作台挂载，在视口右上角显示蓝色信息、红色错误和绿色成功通知。普通通知在 6 秒后关闭，悬停或聚焦时暂停。错误通知默认常驻，调用 `showToast` 时可用第三个参数覆盖。处理中的通知显式设为常驻。
 - [StatusBar](../../app/src/App/__internal__/StatusBar/StatusBar.tsx) 在底部显示任务进度和结果，进度条可见时显示转环，遵循减少动态效果偏好。审核任务失败由 `useReview.showFailure` 交给 App 弹窗显示可滚动的错误明细，关闭后可从状态栏重新查看。
 - 打标与标签检查使用各自带数据集标识的 React key。打标、标签编辑与检查页通过 `Activity` 保留筛选和选择，隐藏时以较低优先级更新。
 - [HomePage](../../app/src/Pages/HomePage/HomePage.tsx) 提供已有数据集的名称和路径搜索、打开、刷新，以及完整打标和待处理数据集的导入表单。当前数据集卡片读取 review 状态中的工作记录，继续按钮恢复原工作阶段。当前卡片和已有数据集列表共用 [DatasetThumbnail](../../app/src/Pages/HomePage/__internal__/DatasetThumbnail/DatasetThumbnail.tsx)，保留固定尺寸，缺少有效头部裁片时显示[白底剪影](../../app/src/Pages/HomePage/__internal__/DatasetThumbnail/placeholder.svg)。

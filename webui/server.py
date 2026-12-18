@@ -25,7 +25,7 @@ from core.dataset_pipeline.feature_audit import edit_feature
 from core.dataset_pipeline.tag_audit import (AuditRetry, audit_run, audit_view, check_costume_conflict, clear_audit_results,
                                              clear_previous_audit_failures, confirmed_external_model,
                                              check_external_images, prepare_external_batch, save_local_only,
-                                             describe_costume, edit_audit, eligible_samples, image_part,
+                                             describe_costume, edit_audit, eligible_samples, image_part, list_audit_models,
                                              migrate_feature_run, prepare_feature_check, prepare_specialty_check,
                                              retry_result, retry_sample_indices, run_specialty_check,
                                              save_confirmed_costume_reference, save_costume_description_model,
@@ -57,6 +57,18 @@ def select_dataset_directory():
     if result.returncode:
         raise ValueError('无法打开系统目录选择器，请手动输入路径')
     return result.stdout or None
+
+
+def audit_models(options, routing, target_count):
+    """按单轮目标图统计分配数量，任务状态不携带请求配置或凭据。"""
+    external_count = len(routing.versions) if routing else 0
+    local_count = target_count - external_count
+    models = []
+    if local_count:
+        models.append({'provider': 'local', 'model': options['model'], 'count': local_count})
+    if external_count:
+        models.append({'provider': 'external', 'model': routing.options['model'], 'count': external_count})
+    return models
 
 
 def make_server(directory=None, port=8765, config=None, model_setup=None, settings_path=None):
@@ -355,6 +367,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
             with run_lock(directory):
                 run = load_run(directory)
                 audit_features, costume_reference, audit_total = [], None, 0
+                models = []
                 specialty = routing = None
                 if specialty_request is not None:
                     requested = specialty_request.get('runDir')
@@ -364,6 +377,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     if specialty_request.get('previewExternal') is True:
                         return specialty
                     audit_total = len(specialty['pairs'])
+                    models = audit_models(specialty['options'], specialty['routing'], audit_total)
                 elif action == 'start_audit':
                     if feature_ids is not None:
                         if (feature_id is not None or not isinstance(feature_ids, list) or not feature_ids
@@ -395,17 +409,23 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         check_costume_conflict(audit)
                         costume_reference = prepare_costume_reference(run, costume_selection)
                         costume_reference['description'] = validate_costume_description(costume_description)
+                    reference = result['reference'] if audit_retry and audit_retry.category == 'costume' else costume_reference
                     if batch_request:
                         requested = batch_request.get('runDir')
                         if not isinstance(requested, str) or Path(requested).resolve() != directory:
                             raise ValueError('当前数据集已变化，请刷新后重试')
                         if not audit['visual']:
                             raise ValueError('仅执行规则时不能使用外部模型')
-                        reference = result['reference'] if audit_retry and audit_retry.category == 'costume' else costume_reference
                         routing = prepare_external_batch(run, batch_request, samples, reference,
                                                          external_proxy(), audit_features)
                         if batch_request.get('previewExternal') is True:
                             return routing
+                    if audit['visual']:
+                        target_count = len(samples)
+                        if reference:
+                            target_count -= sum(s['id'] == reference['source'] and c['id'] == reference['candidate']
+                                                for s, c in samples)
+                        models = audit_models(audit, routing, target_count)
                     if not audit_retry:
                         category = 'costume' if costume else 'feature' if audit_features else 'anomaly'
                         # 返回任务已开始前清除上一轮失败，避免后台准备图片时页面读到旧记录。
@@ -433,7 +453,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         raise ValueError("请先完成所有接受样本的打标")
             job.update(id=secrets.token_hex(8), status="running", action=action, errors=[], count=None,
                        total=audit_total, done=0, explicitTagging=tagging is not None,
-                       auditFeature=audit_features[0] if audit_features else None,
+                       auditFeature=audit_features[0] if audit_features else None, auditModels=models,
                        auditCostume=costume or bool(audit_retry and audit_retry.category == 'costume'),
                        auditSpecialty=specialty['scope_id'] if specialty else None, failedCount=0)
         threading.Thread(target=process_job,
@@ -605,6 +625,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 elif route.path == "/api/job":
                     with mutex:
                         data = dict(job)
+                    if data.get('action') != 'start_audit' or data['status'] != 'running':
+                        data.pop('auditModels', None)
                     if data.get('action') == 'start_tag' and not data.get('explicitTagging'):
                         run = load_run(directory)
                         samples = [(s, c) for s in run.data["sources"].values() if s.get("active", True)
@@ -648,7 +670,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                                  '/api/datasets/select-directory', '/api/datasets/import', '/api/datasets/open',
                                  '/api/datasets/delete', '/api/datasets/copyright',
                                  '/api/denoise/start', '/api/denoise/models', '/api/tag-audit/feature',
-                                 '/api/scunet/start',
+                                 '/api/scunet/start', '/api/audit/models',
                                  '/api/forge/unload-checkpoint',
                                  '/api/tools/scan', '/api/tools/preview', '/api/tools/execute', '/api/tools/cancel'):
                 self.reply(404, {"error": "接口不存在"})
@@ -661,6 +683,9 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 data = json.loads(self.rfile.read(length))
                 if not isinstance(data,dict):
                     raise ValueError('请求必须为对象')
+                if self.path == '/api/audit/models':
+                    self.reply(200, {'models': list_audit_models(data, external_proxy())})
+                    return
                 if self.path in ('/api/denoise/start', '/api/denoise/models'):
                     action = 'denoise' if self.path.endswith('/start') else 'denoise_models'
                     self.reply(202, start_denoise(action, data))

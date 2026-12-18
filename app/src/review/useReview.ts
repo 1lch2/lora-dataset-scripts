@@ -63,7 +63,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   const job: JobInfo = jobQuery.data || { status: 'idle', total: 0, done: 0, errors: [] };
   const busy = mutation.isPending || datasetSwitching;
   const processing = busy || job.status === 'running';
-  const showToast = useCallback((text: string, variant: ToastVariant, persistent = false) => {
+  const showToast = useCallback((text: string, variant: ToastVariant, persistent = variant === 'error') => {
     setToast({ text, variant, persistent });
   }, []);
   const dismissToast = useCallback((message: ToastMessage) => {

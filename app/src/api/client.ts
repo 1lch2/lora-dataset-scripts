@@ -13,6 +13,7 @@ import type {
   RunInfo,
   SessionInfo,
   TagAuditCredential,
+  TagAuditCostumeEndpointType,
   TagAuditExternalConsent,
   TagAuditFeatureFields,
   TagAuditOptions,
@@ -67,6 +68,18 @@ export const updateReview = (data: EditRequest, token: string) =>
   request<EditResult>('/api/edit', data, token);
 export const unloadForgeCheckpoint = (token: string) =>
   request<{ ok: boolean }>('/api/forge/unload-checkpoint', {}, token);
+
+export const getAllAuditModelList = (
+  endpoint: string,
+  endpointType: TagAuditCostumeEndpointType,
+  apiKey: string,
+  token: string,
+) =>
+  request<{ models: string[] }>(
+    '/api/audit/models',
+    { endpoint, endpointType, apiKey: apiKey.trim() || undefined },
+    token,
+  );
 
 export const describeAuditCostume = (
   runDir: string,

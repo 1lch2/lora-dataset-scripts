@@ -76,6 +76,7 @@ GENERATION_DEFAULTS = {
 }
 REASONING_EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 DEEPSEEK_DESCRIPTION_ENDPOINT = 'https://api.deepseek.com'
+OPENAI_DESCRIPTION_ENDPOINT = 'https://api.openai.com/v1'
 
 
 def validate_options(value):
@@ -97,6 +98,28 @@ def validate_options(value):
             **validate_model_options(value, visual)}
 
 
+def validate_endpoint(endpoint, *, allow_remote, endpoint_type='openai'):
+    if not isinstance(endpoint, str):
+        raise ValueError('模型接口地址格式无效')
+    endpoint = endpoint.strip().rstrip('/')
+    address = urlparse(endpoint)
+    invalid = (address.scheme not in ('http', 'https') or not address.hostname
+               or address.username is not None or address.password is not None
+               or address.query or address.fragment)
+    if allow_remote:
+        if invalid:
+            raise ValueError('请填写 HTTP 或 HTTPS 兼容接口的基础地址，地址中请勿包含凭据、查询参数或片段')
+        if endpoint_type not in ('openai', 'deepseek', 'openai-official'):
+            raise ValueError('外部模型的 API 端点类型无效')
+        if endpoint_type == 'deepseek' and endpoint != DEEPSEEK_DESCRIPTION_ENDPOINT:
+            raise ValueError(f'DeepSeek 官方 API 的基础地址为 {DEEPSEEK_DESCRIPTION_ENDPOINT}')
+        if endpoint_type == 'openai-official' and endpoint != OPENAI_DESCRIPTION_ENDPOINT:
+            raise ValueError(f'OpenAI 官方 API 的基础地址为 {OPENAI_DESCRIPTION_ENDPOINT}')
+    elif invalid or address.scheme != 'http' or address.hostname not in ('127.0.0.1', 'localhost', '::1'):
+        raise ValueError('通用视觉模型仅支持本机 HTTP 兼容接口，例如 http://127.0.0.1:1234/v1')
+    return endpoint
+
+
 def validate_model_options(value, visual=True, *, use_generation_defaults=True, allow_remote=False):
     if not isinstance(value, dict):
         raise ValueError('模型配置无效')
@@ -104,15 +127,7 @@ def validate_model_options(value, visual=True, *, use_generation_defaults=True, 
     if not isinstance(endpoint, str) or not isinstance(model, str):
         raise ValueError('模型配置格式无效')
     if visual:
-        address = urlparse(endpoint)
-        invalid_endpoint = (address.scheme not in ('http', 'https') or not address.hostname
-                            or address.username is not None or address.password is not None
-                            or address.query or address.fragment)
-        if allow_remote:
-            if invalid_endpoint:
-                raise ValueError('请填写 HTTP 或 HTTPS 兼容接口的基础地址，地址中请勿包含凭据、查询参数或片段')
-        elif invalid_endpoint or address.scheme != 'http' or address.hostname not in ('127.0.0.1', 'localhost', '::1'):
-            raise ValueError('通用视觉模型仅支持本机 HTTP 兼容接口，例如 http://127.0.0.1:1234/v1')
+        validate_endpoint(endpoint, allow_remote=allow_remote, endpoint_type=value.get('endpointType', 'openai'))
         if not model.strip():
             raise ValueError('请填写本地视觉模型 ID')
     generation = {key: value.get(key, default if use_generation_defaults else None)
@@ -142,13 +157,8 @@ def validate_model_options(value, visual=True, *, use_generation_defaults=True, 
 
 def validate_costume_description_model(value):
     options = validate_model_options(value, use_generation_defaults=False, allow_remote=True)
-    endpoint_type = value.get('endpointType', 'openai')
-    if endpoint_type not in ('openai', 'deepseek'):
-        raise ValueError('外部模型的 API 端点类型无效')
-    if endpoint_type == 'deepseek' and options['endpoint'] != DEEPSEEK_DESCRIPTION_ENDPOINT:
-        raise ValueError(f'DeepSeek 官方 API 的基础地址为 {DEEPSEEK_DESCRIPTION_ENDPOINT}')
     if 'endpointType' in value:
-        options['endpointType'] = endpoint_type
+        options['endpointType'] = value['endpointType']
     effort = value.get('reasoning_effort')
     if effort is not None:
         if effort not in REASONING_EFFORTS:
@@ -160,6 +170,10 @@ def validate_costume_description_model(value):
 def validate_external_filter(value):
     if not isinstance(value, dict):
         raise ValueError('外部检查筛选设置无效')
+    if 'all' in value:
+        if value['all'] is not True or len(value) != 1:
+            raise ValueError('全部启用外部检查不能与其他筛选条件同时使用')
+        return {'all': True}
     ratings = value.get('ratings')
     if not isinstance(ratings, list) or not ratings or any(
             not isinstance(tag, str) or tag not in RATING_TAGS for tag in ratings):
@@ -175,6 +189,8 @@ def validate_external_filter(value):
 
 
 def matches_external_filter(candidate, rules):
+    if rules.get('all') is True:
+        return len(rules) == 1
     tags = {normalize(tag).lower() for tag in candidate['tag']['tags']}
     ratings = {tag for tag in tags if tag.startswith('rating:')}
     return (len(ratings) == 1 and ratings.issubset(rules['ratings'])
@@ -419,16 +435,52 @@ def observe_specialty(path, options, reference_image, scope, *, external=False, 
                                use_generation_defaults=not external, api_key=api_key, proxy=proxy)
 
 
+def configure_model_session(session, endpoint, proxy):
+    session.trust_env = False
+    if proxy and urlparse(endpoint).hostname not in ('localhost', '127.0.0.1', '::1'):
+        session.proxies.update(http=proxy, https=proxy)
+
+
+def list_audit_models(data, proxy=None):
+    endpoint = validate_endpoint(data.get('endpoint'), allow_remote=True,
+                                 endpoint_type=data.get('endpointType', 'openai'))
+    api_key = data.get('apiKey')
+    if api_key is not None and (not isinstance(api_key, str) or not re.fullmatch(r'[!-~]+', api_key)):
+        raise ValueError('API Key 格式无效')
+    headers = {'Authorization': f'Bearer {api_key}'} if api_key else None
+    try:
+        with requests.Session() as session:
+            configure_model_session(session, endpoint, proxy)
+            response = session.get(endpoint + '/models', timeout=(10, 30), allow_redirects=False, headers=headers)
+    except requests.RequestException as error:
+        raise ValueError('无法获取模型列表，请检查接口地址和网络连接') from error
+    if response.status_code != 200:
+        raise ValueError(f'获取模型列表失败，接口返回 HTTP {response.status_code}')
+    try:
+        entries = response.json()['data']
+        if not isinstance(entries, list):
+            raise ValueError
+        models = [entry['id'] for entry in entries]
+        if any(not isinstance(model, str) or not model.strip() for model in models):
+            raise ValueError
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError('接口未返回有效的模型列表') from error
+    return list(dict.fromkeys(models))
+
+
 def request_observation(options, content, validate, *, use_generation_defaults=True, api_key=None, proxy=None):
     generation = dict(GENERATION_DEFAULTS) if use_generation_defaults else {}
     generation.update({key: options[key] for key in (*GENERATION_DEFAULTS, 'reasoning_effort') if key in options})
     payload = {'model': options['model'], 'messages': [{'role': 'user', 'content': content}],
                **{key: value for key, value in generation.items() if value is not None}}
+    if options.get('endpointType') == 'openai-official':
+        if 'max_tokens' in payload:
+            payload['max_completion_tokens'] = payload.pop('max_tokens')
+        for key in ('top_k', 'min_p', 'repeat_penalty'):
+            payload.pop(key, None)
     # 禁止跟随重定向，图片仅发送到用户配置的服务地址。
     with requests.Session() as session:
-        session.trust_env = False
-        if proxy and urlparse(options['endpoint']).hostname not in ('localhost', '127.0.0.1', '::1'):
-            session.proxies.update(http=proxy, https=proxy)
+        configure_model_session(session, options['endpoint'], proxy)
         headers = {'Authorization': f'Bearer {api_key}'} if api_key else None
         response = session.post(options['endpoint'] + '/chat/completions', timeout=(10, 180), allow_redirects=False,
                                 json=payload, headers=headers)

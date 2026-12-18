@@ -411,7 +411,7 @@ export function SpecialtyAudit({ options, disabled, onBatch, onOpenCostumeRefere
                   disabled={busy || !ready || !targets.length || draft.trim() !== scope.description}
                   onClick={() => onBatch(scope.id)}
                 >
-                  按筛选条件检查
+                  {audit.externalFilter.all ? '全部外部检查' : '按筛选条件检查'}
                 </button>
               )}
               {model ? <p>外部模型 · {model.model}。在结果列表选择一张训练图，逐次确认发送范围。</p> : null}

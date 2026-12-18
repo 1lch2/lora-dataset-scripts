@@ -74,11 +74,20 @@ body:global(.focusCrop) .manager {
 .stats {
   flex: none;
 }
-.stats {
+.stats,
+.models {
   white-space: nowrap;
   padding-left: var(--review-space-4);
   border-left: 1px solid var(--color-review-control);
   color: var(--color-review-muted);
+}
+.models {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.models:empty {
+  display: none;
 }
 .stats strong {
   color: var(--color-review-ink);

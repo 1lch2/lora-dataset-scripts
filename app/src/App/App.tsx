@@ -1,5 +1,5 @@
 import { ExportDialog } from './__internal__/ExportDialog';
-import { Activity, useEffect, useRef } from 'react';
+import { Activity, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getSessionInfo } from '../api/client';
 import { PreviewDialog } from '../components/PreviewDialog';
@@ -22,6 +22,7 @@ import styles from './styles.module.css';
 function Workspace({ session }: WorkspaceProps) {
   const startInAnalysis = session.analysisOnly || new URLSearchParams(location.search).has('analysis');
   const review = useReview(session, startInAnalysis);
+  const [auditModelSlot, setAuditModelSlot] = useState<HTMLSpanElement | null>(null);
   const draftDialog = useRef<HTMLDialogElement>(null);
   const cropDialog = useRef<HTMLDialogElement>(null);
   const failureDialog = useRef<HTMLDialogElement>(null);
@@ -39,7 +40,7 @@ function Workspace({ session }: WorkspaceProps) {
     <ReviewContext value={review}>
       <div className={styles.page}>
         <Header />
-        <DatasetToolbar />
+        <DatasetToolbar modelSlotRef={setAuditModelSlot} />
         <HomePage />
         <div className='appShell' hidden={review.stage === 'home'}>
           <DatasetToolsPage initialSection={startInAnalysis ? 'analysis' : 'processing'} />
@@ -63,7 +64,7 @@ function Workspace({ session }: WorkspaceProps) {
           </Activity>
           {runDirectory ? (
             <Activity key={`audit:${runDirectory}`} mode={review.stage === 'audit' ? 'visible' : 'hidden'}>
-              <TagAuditPage />
+              <TagAuditPage modelSlot={auditModelSlot} />
             </Activity>
           ) : null}
         </div>

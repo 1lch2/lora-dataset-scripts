@@ -1,4 +1,7 @@
-import { useId, useMemo, useRef, useState, type PropsWithChildren } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type PropsWithChildren } from 'react';
+import { useMutation } from '@tanstack/react-query';
+import { getAllAuditModelList } from '../../../../api/client';
+import { useReviewContext } from '../../../../review/context';
 import { DisclosureSummary } from '../../../../components/DisclosureSummary';
 import formStyles from '../../../../components/FormControls/styles.module.css';
 import { splitTags } from '../../../../review/utils';
@@ -10,6 +13,7 @@ import type {
   TagAuditCostumeDescriptionModelOptions,
   TagAuditCostumeEndpointType,
   TagAuditModelOptions,
+  TagAuditExternalFilter,
 } from '../../../../api/types';
 import { costumeDescriptionEndpoint, getCostumeDescriptionApiKey } from '../../costumeDescriptionKey';
 import { matchesExternalFilter } from '../../externalFilter';
@@ -27,9 +31,115 @@ const GENERATION_FIELDS = [
   { key: 'min_p', label: '最小 P（Min P）', min: 0, max: 1, step: 'any' },
 ] as const;
 const REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
-const DEEPSEEK_DESCRIPTION_MODEL = { endpoint: 'https://api.deepseek.com', model: 'deepseek-flash' };
+const ENDPOINT_PRESETS = {
+  deepseek: { endpoint: 'https://api.deepseek.com', model: 'deepseek-flash' },
+  'openai-official': { endpoint: 'https://api.openai.com/v1', model: '' },
+};
+const CHECK_SCOPES = [
+  { value: 'manual', label: '仅手动' },
+  { value: 'filtered', label: '按图片筛选' },
+  { value: 'all', label: '全部启用' },
+] as const;
 const MIN_CONCURRENCY = 1;
 const MAX_CONCURRENCY = 16;
+
+interface ExternalModelFieldProps {
+  model: string;
+  models?: string[];
+  loading: boolean;
+  error?: string;
+  onChange: (model: string) => void;
+  onLoad: () => void;
+}
+
+function ExternalModelField({ model, models, loading, error, onChange, onLoad }: ExternalModelFieldProps) {
+  const inputId = useId();
+  const listId = useId();
+  const [search, setSearch] = useState<string>();
+  const [active, setActive] = useState(-1);
+  const list = useRef<HTMLDivElement>(null);
+  const choices = search ? models?.filter((id) => id.toLowerCase().includes(search)) : models;
+  const open = search !== undefined && !!choices?.length;
+  useEffect(() => {
+    if (open && active >= 0) list.current?.children[active]?.scrollIntoView({ block: 'nearest' });
+  }, [active, open]);
+
+  function handleSearch(value?: string) {
+    setActive(-1);
+    setSearch(value);
+  }
+  function handleSelect(id: string) {
+    onChange(id);
+    handleSearch();
+  }
+  return (
+    <div className='grid gap-1'>
+      <label htmlFor={inputId}>模型 ID</label>
+      <div className={styles.modelRow}>
+        <div className={styles.modelInput} data-choices={!!models?.length}>
+          <input
+            id={inputId}
+            role='combobox'
+            aria-expanded={open}
+            aria-controls={open ? listId : undefined}
+            aria-autocomplete='list'
+            aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
+            autoComplete='off'
+            spellCheck={false}
+            placeholder='获取后选择或直接输入模型 ID'
+            value={model}
+            onFocus={() => handleSearch('')}
+            onClick={() => handleSearch('')}
+            onBlur={() => handleSearch()}
+            onChange={(event) => {
+              onChange(event.target.value);
+              handleSearch(event.target.value.toLowerCase());
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || !choices?.length) return;
+              if (event.key === 'Escape') handleSearch();
+              else if (event.key === 'Enter' && open && active >= 0) handleSelect(choices[active]);
+              else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                if (!open) setSearch('');
+                const step = event.key === 'ArrowDown' ? 1 : -1;
+                setActive(Math.max(0, Math.min(choices.length - 1, active + step)));
+              } else return;
+              event.preventDefault();
+            }}
+          />
+          {open && (
+            <div ref={list} className={styles.modelMenu} id={listId} role='listbox' aria-label='可用模型'>
+              {choices.map((id, index) => (
+                <div
+                  key={id}
+                  id={`${listId}-${index}`}
+                  role='option'
+                  aria-selected={id === model}
+                  data-active={index === active}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => handleSelect(id)}
+                >
+                  {id}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <button type='button' disabled={loading} onClick={onLoad}>
+          {loading ? '正在获取…' : models ? '刷新模型' : '获取模型'}
+        </button>
+      </div>
+      {error && <p role='alert'>{error}，可直接输入模型 ID。</p>}
+      {models && (
+        <p role='status'>
+          {models.length
+            ? `已获取 ${models.length} 个模型，请在上方选择支持图片输入的模型。`
+            : '未找到模型，可直接输入模型 ID。'}
+        </p>
+      )}
+    </div>
+  );
+}
 
 interface ModelFieldsProps {
   options: TagAuditModelOptions;
@@ -38,13 +148,15 @@ interface ModelFieldsProps {
 
 interface GenerationFieldsProps extends ModelFieldsProps {
   useProjectDefaults?: boolean;
+  official?: boolean;
 }
 
 interface ModelConnectionFieldsProps extends ModelFieldsProps {
   fixedEndpoint?: boolean;
+  modelField?: React.ReactNode;
 }
 
-function ModelConnectionFields({ options, onChange, fixedEndpoint }: ModelConnectionFieldsProps) {
+function ModelConnectionFields({ options, onChange, fixedEndpoint, modelField }: ModelConnectionFieldsProps) {
   return (
     <>
       <label>
@@ -55,18 +167,22 @@ function ModelConnectionFields({ options, onChange, fixedEndpoint }: ModelConnec
           onChange={(event) => onChange({ endpoint: event.target.value })}
         />
       </label>
-      <label>
-        模型 ID
-        <input value={options.model} onChange={(event) => onChange({ model: event.target.value })} />
-      </label>
+      {modelField ?? (
+        <label>
+          模型 ID
+          <input value={options.model} onChange={(event) => onChange({ model: event.target.value })} />
+        </label>
+      )}
     </>
   );
 }
 
-function GenerationFields({ options, onChange, useProjectDefaults }: GenerationFieldsProps) {
+function GenerationFields({ options, onChange, useProjectDefaults, official }: GenerationFieldsProps) {
   return (
     <div className='grid grid-cols-2 gap-3'>
-      {GENERATION_FIELDS.map(({ key, label, step, ...limits }) => (
+      {GENERATION_FIELDS.filter(
+        ({ key }) => !official || !['top_k', 'repeat_penalty', 'min_p'].includes(key),
+      ).map(({ key, label, step, ...limits }) => (
         <label key={key}>
           {label}
           <input
@@ -118,31 +234,36 @@ export function AuditSettings({
   const externalModelNotice = useRef<HTMLDialogElement>(null);
   const savedEndpointType = costumeDescriptionModel?.endpointType ?? 'openai';
   const [useCustomModel, setUseCustomModel] = useState(!!costumeDescriptionModel);
-  const [filterEnabled, setFilterEnabled] = useState(!!externalFilter);
-  const [ratings, setRatings] = useState<RatingTag[]>(externalFilter?.ratings ?? ['rating:g']);
-  const [include, setInclude] = useState(externalFilter?.include.join(', ') ?? '');
-  const [exclude, setExclude] = useState(externalFilter?.exclude.join(', ') ?? '');
-  const rules = useMemo(
-    () => ({
+  const savedRules = externalFilter?.all ? undefined : externalFilter;
+  const [scope, setScope] = useState<(typeof CHECK_SCOPES)[number]['value']>(
+    externalFilter?.all ? 'all' : savedRules ? 'filtered' : 'manual',
+  );
+  const [ratings, setRatings] = useState<RatingTag[]>(savedRules?.ratings ?? ['rating:g']);
+  const [include, setInclude] = useState(savedRules?.include.join(', ') ?? '');
+  const [exclude, setExclude] = useState(savedRules?.exclude.join(', ') ?? '');
+  const rules = useMemo<TagAuditExternalFilter | undefined>(() => {
+    if (scope === 'manual') return undefined;
+    if (scope === 'all') return { all: true };
+    return {
       ratings,
       include: splitTags(include.replaceAll('，', ',').toLowerCase()),
       exclude: splitTags(exclude.replaceAll('，', ',').toLowerCase()),
-    }),
-    [ratings, include, exclude],
-  );
+    };
+  }, [scope, ratings, include, exclude]);
   const matchCount = useMemo(() => {
-    if (!filterEnabled || !useCustomModel) return 0;
+    if (!rules || !useCustomModel) return 0;
     return samples.filter(([, { tag }]) => matchesExternalFilter(tag, rules)).length;
-  }, [samples, rules, filterEnabled, useCustomModel]);
+  }, [samples, rules, useCustomModel]);
   const [endpointType, setEndpointType] = useState(savedEndpointType);
   const [descriptionDrafts, setDescriptionDrafts] = useState<
     Partial<Record<TagAuditCostumeEndpointType, TagAuditCostumeDescriptionModelOptions>>
   >(() => (costumeDescriptionModel ? { [savedEndpointType]: costumeDescriptionModel } : {}));
   const [apiKeyEdit, setApiKeyEdit] = useState<{ endpoint: string; value: string }>();
   const { visual, concurrency, endpoint, model } = options;
-  const deepSeekEndpoint = endpointType === 'deepseek';
+  const official = endpointType === 'openai-official';
   const descriptionOptions: TagAuditCostumeDescriptionModelOptions =
-    descriptionDrafts[endpointType] ?? (deepSeekEndpoint ? DEEPSEEK_DESCRIPTION_MODEL : { endpoint, model });
+    descriptionDrafts[endpointType] ??
+    (endpointType === 'openai' ? { endpoint, model } : ENDPOINT_PRESETS[endpointType]);
   const descriptionEndpoint = costumeDescriptionEndpoint(descriptionOptions.endpoint);
   const storedApiKey = useMemo(
     () => (useCustomModel ? getCostumeDescriptionApiKey(descriptionEndpoint) : ''),
@@ -150,7 +271,22 @@ export function AuditSettings({
   );
   const editedApiKey = apiKeyEdit?.endpoint === descriptionEndpoint ? apiKeyEdit.value : undefined;
 
+  const { session, showToast } = useReviewContext();
+  const apiKey = editedApiKey ?? storedApiKey;
+  const modelList = useMutation({
+    mutationFn: () => getAllAuditModelList(descriptionEndpoint, endpointType, apiKey, session.token),
+  });
+
+  function handleLoadModels() {
+    if (!apiKey.trim()) {
+      showToast('请先填写 API Key。', 'error', false);
+      return;
+    }
+    modelList.mutate();
+  }
+
   function handleDescriptionChange(values: Partial<TagAuditCostumeDescriptionModelOptions>) {
+    if (values.endpoint !== undefined) modelList.reset();
     setDescriptionDrafts((drafts) => ({ ...drafts, [endpointType]: { ...descriptionOptions, ...values } }));
   }
 
@@ -271,10 +407,14 @@ export function AuditSettings({
                   API 端点类型
                   <Select
                     value={endpointType}
-                    onChange={setEndpointType}
+                    onChange={(value) => {
+                      modelList.reset();
+                      setEndpointType(value);
+                    }}
                     disabled={disabled}
                     options={[
                       { value: 'openai', label: 'OpenAI Chat Completions 兼容' },
+                      { value: 'openai-official', label: 'OpenAI 官方' },
                       { value: 'deepseek', label: 'DeepSeek' },
                     ]}
                   />
@@ -282,11 +422,21 @@ export function AuditSettings({
                 <ModelConnectionFields
                   options={descriptionOptions}
                   onChange={handleDescriptionChange}
-                  fixedEndpoint={deepSeekEndpoint}
+                  fixedEndpoint={endpointType !== 'openai'}
+                  modelField={
+                    <ExternalModelField
+                      model={descriptionOptions.model}
+                      models={modelList.data?.models}
+                      loading={modelList.isPending}
+                      error={modelList.error?.message}
+                      onChange={(model) => handleDescriptionChange({ model })}
+                      onLoad={handleLoadModels}
+                    />
+                  }
                 />
                 <label>
                   <span>
-                    API Key（可选）
+                    API Key（获取模型时必填）
                     <span className='text-review-muted' id={apiKeyHintId}>
                       按地址保存在本机浏览器，清空后保存可删除。
                     </span>
@@ -296,14 +446,19 @@ export function AuditSettings({
                     autoComplete='off'
                     spellCheck={false}
                     aria-describedby={apiKeyHintId}
-                    value={editedApiKey ?? storedApiKey}
-                    onChange={(event) =>
-                      setApiKeyEdit({ endpoint: descriptionEndpoint, value: event.currentTarget.value })
-                    }
+                    value={apiKey}
+                    onChange={(event) => {
+                      modelList.reset();
+                      setApiKeyEdit({ endpoint: descriptionEndpoint, value: event.currentTarget.value });
+                    }}
                   />
                 </label>
                 <AdvancedOptions>
-                  <GenerationFields options={descriptionOptions} onChange={handleDescriptionChange} />
+                  <GenerationFields
+                    official={official}
+                    options={descriptionOptions}
+                    onChange={handleDescriptionChange}
+                  />
                   <label>
                     推理强度
                     <Select
@@ -324,11 +479,24 @@ export function AuditSettings({
               <div className={styles.filters}>
                 <div className={styles.cardHeading}>
                   <h3>外部检查范围</h3>
-                  <Switch checked={filterEnabled} onChange={setFilterEnabled}>
-                    按图片筛选
-                  </Switch>
+                  <div
+                    className={`${formStyles.segmented} ${styles.scopes} ml-auto`}
+                    role='group'
+                    aria-label='外部检查范围'
+                  >
+                    {CHECK_SCOPES.map(({ value, label }) => (
+                      <button
+                        type='button'
+                        key={value}
+                        aria-pressed={scope === value}
+                        onClick={() => setScope(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                {filterEnabled ? (
+                {scope === 'filtered' && (
                   <>
                     <div className={styles.ratings} role='group' aria-label='允许的 rating'>
                       {(['rating:g', 'rating:s', 'rating:q', 'rating:e'] as const).map((level) => (
@@ -372,15 +540,19 @@ export function AuditSettings({
                     <p>逗号或换行分隔，完整匹配，排除优先。缺少分级或分级冲突时仅用本地模型。</p>
                     <p>批量检查前需确认发送范围。参考图和单张复核也受筛选限制。</p>
                   </>
-                ) : (
-                  <p>仅可手动发送服装参考图或单张外套复核。开启筛选后，可批量使用外部模型。</p>
+                )}
+                {scope === 'manual' && <p>仅可手动发送服装参考图或单张外套复核。</p>}
+                {scope === 'all' && (
+                  <p>
+                    所有图片均可参与外部检查，包括未分级图片。仅本地处理的图片仍会排除，发送前需确认范围。
+                  </p>
                 )}
               </div>
             ) : (
-              <p>当前检查默认使用本地模型。启用并保存后，可按分级和标签筛选图片，发送前需确认均为 SFW。</p>
+              <p>当前检查默认使用本地模型。启用并保存后，可选择外部检查范围，发送前需确认均为 SFW。</p>
             )}
             <div className={styles.cardHeading}>
-              {useCustomModel && filterEnabled && (
+              {useCustomModel && rules && (
                 <strong role='status'>
                   当前匹配 {matchCount} / {samples.length} 张
                 </strong>
@@ -388,11 +560,14 @@ export function AuditSettings({
               <button
                 type='button'
                 className='ml-auto'
-                disabled={useCustomModel && filterEnabled && !ratings.length}
+                disabled={
+                  useCustomModel &&
+                  (!descriptionOptions.model.trim() || (scope === 'filtered' && !ratings.length))
+                }
                 onClick={() =>
                   onSaveCostumeDescriptionModel(
                     useCustomModel ? { ...descriptionOptions, endpointType } : null,
-                    useCustomModel && filterEnabled ? rules : undefined,
+                    useCustomModel ? rules : undefined,
                     editedApiKey,
                   )
                 }

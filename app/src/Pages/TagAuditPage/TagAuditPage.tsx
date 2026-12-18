@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { DisclosureSummary } from '../../components/DisclosureSummary';
 import formStyles from '../../components/FormControls/styles.module.css';
@@ -31,6 +32,7 @@ import { AuditSettings } from './__internal__/AuditSettings';
 import { AuditUploadDialog } from './__internal__/AuditUploadDialog';
 import { SpecialtyAudit } from './__internal__/SpecialtyAudit';
 import { matchesExternalFilter } from './externalFilter';
+import { getAuditModelSummary } from './auditModels';
 import { confirmedExternalRequest, saveCostumeDescriptionApiKey } from './costumeDescriptionKey';
 import type {
   AuditCategory,
@@ -42,6 +44,7 @@ import type {
   AuditRow,
   AuditSection,
   FeatureEdit,
+  TagAuditPageProps,
 } from './types';
 import styles from './styles.module.css';
 
@@ -507,7 +510,7 @@ function FeatureForm({
   );
 }
 
-export function TagAuditPage() {
+export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
   const v = useReviewContext();
   const client = useQueryClient();
   const audit = v.state?.tag_audit;
@@ -534,6 +537,10 @@ export function TagAuditPage() {
   const featureMode = mode === 'feature';
   const costumeMode = mode === 'costume';
   const [options, setOptions] = useState({ ...DEFAULT_OPTIONS, ...audit?.options });
+  const modelSummary = useMemo(
+    () => getAuditModelSummary(section, feature?.id, audit, options, v.job),
+    [section, feature?.id, audit, options, v.job],
+  );
   const [forbidden, setForbidden] = useState(options.forbidden.join(', '));
   const [category, setCategory] = useState<AuditCategory>('all');
   const [status, setStatus] = useState<AuditFilter>(() => (costumeMode ? 'alternate' : 'pending'));
@@ -1728,6 +1735,7 @@ export function TagAuditPage() {
       selected={section}
       onSelect={handleSectionChange}
     >
+      {modelSlot && modelSummary && createPortal(<span title={modelSummary}>{modelSummary}</span>, modelSlot)}
       {batchDialog}
       {tabs.map(({ section: item, tab, panel }) => (
         <div

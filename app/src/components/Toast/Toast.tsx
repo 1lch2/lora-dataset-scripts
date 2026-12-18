@@ -63,7 +63,7 @@ export function Toast({ message, onDismiss }: ToastProps) {
   }, [visible, announcer]);
 
   useEffect(() => {
-    if (!visible || visible.persistent || visible.variant === 'error' || focused || hovered) return;
+    if (!visible || visible.persistent || focused || hovered) return;
     const timer = setTimeout(() => onDismiss(visible), TOAST_DURATION_MS);
     return () => clearTimeout(timer);
   }, [visible, onDismiss, focused, hovered]);
