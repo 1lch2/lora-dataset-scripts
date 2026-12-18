@@ -8,6 +8,7 @@ import { splitTags } from '../../../../review/utils';
 import { RangeInput } from '../../../../components/RangeInput';
 import { Select } from '../../../../components/Select';
 import { Switch } from '../../../../components/Switch';
+import { TagAutocomplete } from '../../../../components/TagAutocomplete';
 import type {
   RatingTag,
   TagAuditCostumeDescriptionModelOptions,
@@ -15,7 +16,11 @@ import type {
   TagAuditModelOptions,
   TagAuditExternalFilter,
 } from '../../../../api/types';
-import { costumeDescriptionEndpoint, getCostumeDescriptionApiKey } from '../../costumeDescriptionKey';
+import {
+  costumeDescriptionEndpoint,
+  getCostumeDescriptionApiKey,
+  saveCostumeDescriptionApiKey,
+} from '../../costumeDescriptionKey';
 import { matchesExternalFilter } from '../../externalFilter';
 import auditStyles from '../../styles.module.css';
 import type { AuditSettingsProps } from './types';
@@ -265,24 +270,50 @@ export function AuditSettings({
     descriptionDrafts[endpointType] ??
     (endpointType === 'openai' ? { endpoint, model } : ENDPOINT_PRESETS[endpointType]);
   const descriptionEndpoint = costumeDescriptionEndpoint(descriptionOptions.endpoint);
-  const storedApiKey = useMemo(
-    () => (useCustomModel ? getCostumeDescriptionApiKey(descriptionEndpoint) : ''),
-    [descriptionEndpoint, useCustomModel],
-  );
+  const storedApiKey = useCustomModel ? getCostumeDescriptionApiKey(descriptionEndpoint) : '';
   const editedApiKey = apiKeyEdit?.endpoint === descriptionEndpoint ? apiKeyEdit.value : undefined;
 
-  const { session, showToast } = useReviewContext();
+  const { session, showToast, state } = useReviewContext();
+  const tagDate = state?.config.danbooru_date;
   const apiKey = editedApiKey ?? storedApiKey;
   const modelList = useMutation({
     mutationFn: () => getAllAuditModelList(descriptionEndpoint, endpointType, apiKey, session.token),
   });
 
+  function hasApiKey() {
+    if (apiKey.trim()) return true;
+    showToast('请先填写 API Key。', 'error', false);
+    return false;
+  }
+
   function handleLoadModels() {
-    if (!apiKey.trim()) {
-      showToast('请先填写 API Key。', 'error', false);
+    if (hasApiKey()) modelList.mutate();
+  }
+
+  function handleSaveExternalModel() {
+    if (!useCustomModel) {
+      onSaveCostumeDescriptionModel(null);
       return;
     }
-    modelList.mutate();
+    if (!hasApiKey()) return;
+    onSaveCostumeDescriptionModel({ ...descriptionOptions, endpointType }, rules, editedApiKey);
+  }
+
+  function handleDeleteApiKey() {
+    if (
+      !window.confirm(
+        `删除本机浏览器为 ${descriptionEndpoint} 保存的 API Key？使用此地址的其他数据集也会受影响。`,
+      )
+    )
+      return;
+    try {
+      saveCostumeDescriptionApiKey(descriptionEndpoint, '');
+      setApiKeyEdit(undefined);
+      modelList.reset();
+      showToast('已删除当前地址的 API Key。', 'success');
+    } catch {
+      showToast('当前浏览器无法删除 API Key。', 'error');
+    }
   }
 
   function handleDescriptionChange(values: Partial<TagAuditCostumeDescriptionModelOptions>) {
@@ -364,11 +395,12 @@ export function AuditSettings({
             </label>
             <label>
               当前数据集禁用标签
-              <textarea
+              <TagAutocomplete
+                date={tagDate}
                 rows={3}
                 value={forbidden}
                 placeholder='例如 virtual youtuber，逗号或换行分隔'
-                onChange={(event) => onForbiddenChange(event.target.value)}
+                onValueChange={onForbiddenChange}
               />
             </label>
           </fieldset>
@@ -436,9 +468,9 @@ export function AuditSettings({
                 />
                 <label>
                   <span>
-                    API Key（获取模型时必填）
+                    API Key（必填）
                     <span className='text-review-muted' id={apiKeyHintId}>
-                      按地址保存在本机浏览器，清空后保存可删除。
+                      按地址保存在本机浏览器。
                     </span>
                   </span>
                   <input
@@ -453,6 +485,11 @@ export function AuditSettings({
                     }}
                   />
                 </label>
+                {storedApiKey && !apiKey.trim() && (
+                  <button type='button' className='self-start' onClick={handleDeleteApiKey}>
+                    删除已保存的 API Key
+                  </button>
+                )}
                 <AdvancedOptions>
                   <GenerationFields
                     official={official}
@@ -520,20 +557,22 @@ export function AuditSettings({
                     <div className='grid grid-cols-2 gap-3'>
                       <label>
                         包含任一标签
-                        <textarea
+                        <TagAutocomplete
+                          date={tagDate}
                           rows={2}
                           placeholder='留空不限'
                           value={include}
-                          onChange={(event) => setInclude(event.target.value)}
+                          onValueChange={setInclude}
                         />
                       </label>
                       <label>
                         排除任一标签
-                        <textarea
+                        <TagAutocomplete
+                          date={tagDate}
                           rows={2}
                           placeholder='例如 swimsuit'
                           value={exclude}
-                          onChange={(event) => setExclude(event.target.value)}
+                          onValueChange={setExclude}
                         />
                       </label>
                     </div>
@@ -564,13 +603,7 @@ export function AuditSettings({
                   useCustomModel &&
                   (!descriptionOptions.model.trim() || (scope === 'filtered' && !ratings.length))
                 }
-                onClick={() =>
-                  onSaveCostumeDescriptionModel(
-                    useCustomModel ? { ...descriptionOptions, endpointType } : null,
-                    useCustomModel ? rules : undefined,
-                    editedApiKey,
-                  )
-                }
+                onClick={handleSaveExternalModel}
               >
                 保存外部模型设置
               </button>

@@ -2,14 +2,14 @@
 
 [返回功能导航](../feature-map.yaml)
 
-检查模型展示、外部端点与检查范围核对日期为 2026-12-18，其余入口核对日期为 2026-12-15。覆盖顶栏入口、左侧导航、检查设置、外部模型分流与发送确认、带头部配饰的换装对照、外套专项、基准服装参考图、人工应用、忽略和批次撤销。打标或导入 TXT 后都可使用。
+标签自动补全、检查模型展示、外部端点与检查范围核对日期为 2026-12-18，其余入口核对日期为 2026-12-15。覆盖顶栏入口、左侧导航、检查设置、外部模型分流与发送确认、带头部配饰的换装对照、外套专项、基准服装参考图、人工应用、忽略和批次撤销。打标或导入 TXT 后都可使用。
 
 ## 入口和实现
 
 - [Header](../../app/src/App/__internal__/Header/Header.tsx)：顶栏“标签检查”入口，与“标签编辑”并列，打开数据集后可用。
 - [TagAuditPage](../../app/src/Pages/TagAuditPage/TagAuditPage.tsx) 通过与数据集工具共用的 [SideTabLayout](../../app/src/components/SideTabLayout/SideTabLayout.tsx)，提供错标检查、漏标补充、换装检查、外套专项和检查设置。侧栏图标与顶栏共用 [NavigationIcon](../../app/src/components/NavigationIcon/NavigationIcon.tsx)。漏标和换装共用参考图选择弹窗，补标及删除建议共用应用历史与撤销。
 - [DatasetToolbar](../../app/src/App/__internal__/DatasetToolbar/DatasetToolbar.tsx) 在已打标数量后显示当前检查子页的模型。[auditModels.ts](../../app/src/Pages/TagAuditPage/auditModels.ts) 在没有结果时标注配置，运行中读取 [server.py](../../webui/server.py) 的 /api/job 返回的 auditModels 分配量。已有结果按样本 executionId 关联执行记录，漏标按当前特征汇总，换装排除参考图，外套专项分别统计本地和外部观察。多模型按来源和模型 ID 显示张数，包含失败记录，不受列表筛选影响。
-- [AuditSettings](../../app/src/Pages/TagAuditPage/__internal__/AuditSettings/AuditSettings.tsx) 管理本地视觉模型、并发数、禁用标签和错标视觉开关，右栏管理外部视觉模型、模型 ID 列表和互斥的检查范围。[externalFilter.ts](../../app/src/Pages/TagAuditPage/externalFilter.ts) 估算匹配数量和单图可用性。
+- [AuditSettings](../../app/src/Pages/TagAuditPage/__internal__/AuditSettings/AuditSettings.tsx) 管理本地视觉模型、并发数、禁用标签和错标视觉开关，右栏管理外部视觉模型、模型 ID 列表和互斥的检查范围。当前数据集禁用标签、包含任一标签和排除任一标签共用 [TagAutocomplete](../../app/src/components/TagAutocomplete/TagAutocomplete.tsx)，按当前数据集的词表版本补全。[externalFilter.ts](../../app/src/Pages/TagAuditPage/externalFilter.ts) 估算匹配数量和单图可用性。
 - [SpecialtyAudit](../../app/src/Pages/TagAuditPage/__internal__/SpecialtyAudit/SpecialtyAudit.tsx) 管理专项对象、状态筛选、图片预览、单图外部复核和人工结论。[AuditUploadDialog](../../app/src/Pages/TagAuditPage/__internal__/AuditUploadDialog/AuditUploadDialog.tsx) 共用于批量预览、参考描述和专项请求，显示模型及完整发送范围。
 - [tag_audit.py](../../core/dataset_pipeline/tag_audit.py) 复用本地服务请求与图像预处理。`audit_run` 并发观察，后台任务线程逐样本合并和保存。漏标按特征 ID 保存最近一轮，错标和换装各自保存最近一轮，共用建议与批次处理。
 - [feature_audit.py](../../core/dataset_pipeline/feature_audit.py) 管理特征定义、参考图版本、禁用标签冲突及特征观察协议。
@@ -63,7 +63,7 @@ TagAuditPage 通过 `preview_external_audit` 预览错标、漏标、换装及�
 
 “获取模型”和“刷新模型”由 `handleLoadModels` 检查当前端点的 API Key。密钥为空时停止请求，错误通知按默认时长自动关闭。填写后通过 [client.ts](../../app/src/api/client.ts) 的 `getAllAuditModelList` 请求 `POST /api/audit/models`。[tag_audit.py](../../core/dataset_pipeline/tag_audit.py) 的 `list_audit_models` 使用当前端点、密钥及已有代理请求 `GET /models`，读取 `data[].id`。列表不判断图像能力，支持筛选、选择和手填。切换端点或修改密钥后清空候选。
 
-[costumeDescriptionKey.ts](../../app/src/Pages/TagAuditPage/costumeDescriptionKey.ts) 按接口地址将可选 API Key 保存在浏览器本地存储中。保存模型设置时可一并保存密钥，清空输入框后保存可删除该地址的密钥。外部批量检查、生成描述和专项复核共用该密钥和 Bearer 鉴权。发送前校验所确认的模型、接口地址与 SFW 声明。
+[costumeDescriptionKey.ts](../../app/src/Pages/TagAuditPage/costumeDescriptionKey.ts) 按接口地址将 API Key 保存在浏览器本地存储中。启用外部模型时，获取列表和保存设置共用非空校验，允许复用已存密钥。清空后可单独确认删除该地址的密钥。停用外部模型无需填写密钥。外部批量检查、生成描述和专项复核共用该密钥和 Bearer 鉴权。发送前校验所确认的模型、接口地址与 SFW 声明。
 
 模型逐部位给出两图的可见性、可见衣物和差异类型。`headwear` 比较帽子、发带、发饰的形状和结构。头部配饰明显换款可作为主衣物变化的辅助依据，只有头部配饰换款时显示为不确定。颜色、普通小饰物、褶皱、布料摆动和原设外套穿着变化归入局部差异。缺少共同可见部位时归入不可观察。旧换装结果仍可读取，更新后的双图请求记录 `described_regions_v2` 执行协议。
 
