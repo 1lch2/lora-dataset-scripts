@@ -10,10 +10,12 @@ import type { EditRequest, RatingTag, TaggingFilters, TaggingMode } from '../../
 import { useReviewContext } from '../../review/context';
 import { imageKey, imageUrl } from '../../review/utils';
 import { DEFAULT_FILTERS, previewSampleTags } from './taggingUtils';
-import type { ScoredSample, ScoredTag, TagSort, TagSortOrder } from './types';
+import type { TaggingSample, PreviewTag, TagSort, TagSorting } from './types';
 import styles from './styles.module.css';
 
 const SCORE_TICKS = [0, 0.2, 0.4, 0.6, 0.8, 1];
+const ALL_SORTING: TagSorting = { sort: 'count', order: 'desc' };
+const SAMPLE_SORTING: TagSorting = { sort: 'alpha', order: 'asc' };
 type RatingFilter = RatingTag | 'all' | 'unrated';
 const RATING_OPTIONS = [
   { value: 'all', label: '全部分级' },
@@ -92,20 +94,20 @@ export function TaggingPage() {
   );
   const [sampleKey, setSampleKey] = useState<string>();
   const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all');
-  const [tagSort, setTagSort] = useState<TagSort>('confidence');
-  const [tagOrder, setTagOrder] = useState<TagSortOrder>('desc');
-  const scored = useMemo<ScoredSample[]>(
+  const [allSorting, setAllSorting] = useState(ALL_SORTING);
+  const [sampleSorting, setSampleSorting] = useState(SAMPLE_SORTING);
+  const samples = useMemo<TaggingSample[]>(
     () =>
       v.sources.flatMap((source) =>
         source.candidates.flatMap((candidate) => {
-          if (candidate.status !== 'accepted' || !candidate.tag_current || !candidate.tag?.evidence)
-            return [];
+          if (candidate.status !== 'accepted' || !candidate.tag_current || !candidate.tag) return [];
           return [
             {
               key: imageKey(source, candidate),
               source: source.id,
               candidate: candidate.id,
               name: `${source.relative} · ${candidate.id}`,
+              tags: candidate.tag.tags,
               evidence: candidate.tag.evidence,
               ratingTags: candidate.tag.ratingTags ?? [],
               removed: candidate.tag.auto_removed,
@@ -121,16 +123,31 @@ export function TaggingPage() {
   const [adjusting, setAdjusting] = useState(false);
   const [beforeAdjust, setBeforeAdjust] = useState(filters);
   const [lastSample, setLastSample] = useState<string>();
-  const visibleSamples = scored.filter((sample) => matchesRating(sample.ratingTags, ratingFilter));
+  const scored = samples.filter((sample) => sample.evidence);
+  const visibleSamples = samples.filter((sample) => matchesRating(sample.ratingTags, ratingFilter));
   const selectedSample = visibleSamples.find((sample) => sample.key === sampleKey);
   const current = visibleSamples.find((sample) => sample.key === lastSample) ?? visibleSamples[0];
-  const selected = useMemo(() => (selectedSample ? [selectedSample] : scored), [scored, selectedSample]);
-  const ranges = { current: selectedSample ? [selectedSample] : [], filtered: visibleSamples, all: scored };
+  const selected = useMemo(() => (selectedSample ? [selectedSample] : samples), [samples, selectedSample]);
+  const hasScores = selectedSample ? !!selectedSample.evidence : scored.length > 0;
+  const sorting = selectedSample ? sampleSorting : allSorting;
+  const setSorting = selectedSample ? setSampleSorting : setAllSorting;
+  const defaultSorting = selectedSample ? SAMPLE_SORTING : ALL_SORTING;
+  const { sort: tagSort, order: tagOrder } =
+    sorting.sort === 'confidence' && !hasScores ? defaultSorting : sorting;
+  const filteredScored = visibleSamples.filter((sample) => sample.evidence);
+  const ranges = {
+    current: selectedSample?.evidence ? [selectedSample] : [],
+    filtered: filteredScored,
+    all: scored,
+  };
   const targets = ranges[scope];
   const scopeLabel = { current: '当前图片', filtered: '当前筛选', all: '全部有效样本' }[scope];
   function handleSample(key?: string) {
     setSampleKey(key);
-    if (key) setLastSample(key);
+    if (key) {
+      setLastSample(key);
+      if (adjusting && !scored.some((sample) => sample.key === key)) handleCancelAdjust();
+    }
     setScope(key ? 'current' : ratingFilter === 'all' ? 'all' : 'filtered');
   }
   function handleRating(value: RatingFilter) {
@@ -154,33 +171,40 @@ export function TaggingPage() {
     setAdjusting(true);
   }
   const preview = useMemo(() => {
-    if (selectedSample) {
-      const { tags, filtered } = previewSampleTags(selectedSample, filters);
-      return { tags, sampleCounts: { kept: tags.length, filtered } };
-    }
+    if (selectedSample) return previewSampleTags(selectedSample, filters);
 
-    const bestByName = new Map<string, ScoredTag>();
+    const tagsByName = new Map<string, PreviewTag>();
     for (const sample of selected) {
       for (const tag of previewSampleTags(sample, filters).tags) {
-        const best = bestByName.get(tag.name);
-        if (!best || tag.score > best.score) bestByName.set(tag.name, tag);
+        const existing = tagsByName.get(tag.name);
+        if (!existing) {
+          tagsByName.set(tag.name, tag);
+          continue;
+        }
+        existing.count++;
+        if (tag.score !== undefined && (existing.score === undefined || tag.score > existing.score))
+          existing.score = tag.score;
       }
     }
-    return { tags: [...bestByName.values()], sampleCounts: null };
+    return { tags: [...tagsByName.values()], filtered: undefined };
   }, [selected, selectedSample, filters]);
   const sortedTags = useMemo(
     () =>
       [...preview.tags].sort((a, b) => {
         const alphabetical = a.name.localeCompare(b.name, 'en');
-        const difference = tagSort === 'confidence' ? a.score - b.score : alphabetical;
+        let difference = tagSort === 'count' ? a.count - b.count : alphabetical;
+        if (tagSort === 'confidence' && a.score !== b.score) {
+          if (a.score === undefined) return 1;
+          if (b.score === undefined) return -1;
+          difference = a.score - b.score;
+        }
         return (tagOrder === 'desc' ? -difference : difference) || alphabetical;
       }),
     [preview.tags, tagOrder, tagSort],
   );
 
   function handleTagSort(sort: TagSort) {
-    setTagSort(sort);
-    setTagOrder(sort === 'confidence' ? 'desc' : 'asc');
+    setSorting({ sort, order: sort === 'alpha' ? 'asc' : 'desc' });
   }
 
   function handleFilter(key: keyof TaggingFilters, value: number) {
@@ -191,6 +215,11 @@ export function TaggingPage() {
     mutationFn: (data: EditRequest) => updateReview(data, v.session.token),
     onMutate: () => v.setDatasetSwitching(true),
     onSuccess: async (_result, data) => {
+      if (data.action === 'restore_captions') {
+        setSettingsOpen(false);
+        setRatingFilter('all');
+        if (adjusting) handleCancelAdjust();
+      }
       if (data.action === 'filter_tagging') setAdjusting(false);
       if (data.action === 'start_tag') {
         setSettingsOpen(false);
@@ -254,15 +283,18 @@ export function TaggingPage() {
   });
   const canApplyFilters =
     !disabled &&
-    targets.some(
-      ({ evidence: { filters: saved } }) =>
+    targets.some(({ evidence }) => {
+      if (!evidence) return false;
+      const saved = evidence.filters;
+      return (
         filters.wd !== saved.wd ||
         filters.pixai !== saved.pixai ||
         filters.commonWd !== saved.commonWd ||
-        filters.commonPixai !== saved.commonPixai,
-    );
+        filters.commonPixai !== saved.commonPixai
+      );
+    });
   const prepared = v.state?.config.crop_mode === 'prepared';
-  const hasResults = scored.length > 0 && !tagging && !awaitingResults;
+  const hasResults = samples.length > 0 && !tagging && !awaitingResults;
   const hasExistingTags = v.samples.some((candidate) => candidate.tag);
   const canStart = !disabled && v.ready && v.samples.length > 0;
 
@@ -301,9 +333,9 @@ export function TaggingPage() {
       return;
     mutation.mutate({ action: 'restore_captions', replaceConfirmed: true });
   }
-  const mixed = mode === 'mixed' || scored.some((sample) => sample.evidence.mode === 'mixed');
-  const showWd = mixed || mode === 'wd' || scored.some((sample) => sample.evidence.mode === 'wd');
-  const showPixai = mixed || mode === 'pixai' || scored.some((sample) => sample.evidence.mode === 'pixai');
+  const mixed = mode === 'mixed' || scored.some((sample) => sample.evidence?.mode === 'mixed');
+  const showWd = mixed || mode === 'wd' || scored.some((sample) => sample.evidence?.mode === 'wd');
+  const showPixai = mixed || mode === 'pixai' || scored.some((sample) => sample.evidence?.mode === 'pixai');
   const thresholds = (
     <fieldset
       className={`${formStyles.fieldCard} ${styles.thresholds}`}
@@ -445,7 +477,7 @@ export function TaggingPage() {
       <section className={styles.gallery} aria-label='打标样本'>
         <div className={styles.galleryHeading}>
           <strong>
-            {visibleSamples.length} / {scored.length} 份打标样本
+            {visibleSamples.length} / {samples.length} 份打标样本
           </strong>
           <Select<RatingFilter>
             aria-label='打标图片分级'
@@ -505,15 +537,23 @@ export function TaggingPage() {
             </button>
           </div>
           {settingsOpen && settings}
+          {settingsOpen && !scored.length && thresholds}
           <div className={styles.toolbar}>
             <p>
-              {selectedSample ? '当前图片' : `全部 ${scored.length} 份有效结果`} ·{' '}
-              {(selectedSample?.evidence.mode ?? v.state?.tagging_options?.mode) === 'mixed' && '混合模型 · '}
-              {showWd && `WD ${filters.wd.toFixed(2)} `}
-              {showPixai && `PixAI ${filters.pixai.toFixed(2)} `}
-              {mixed && `· 共同支持 ${filters.commonWd.toFixed(2)} / ${filters.commonPixai.toFixed(2)}`}
+              {selectedSample ? '当前图片' : `全部 ${samples.length} 份有效结果`} ·{' '}
+              {hasScores ? (
+                <>
+                  {(selectedSample?.evidence?.mode ?? v.state?.tagging_options?.mode) === 'mixed' &&
+                    '混合模型 · '}
+                  {showWd && `WD ${filters.wd.toFixed(2)} `}
+                  {showPixai && `PixAI ${filters.pixai.toFixed(2)} `}
+                  {mixed && `· 共同支持 ${filters.commonWd.toFixed(2)} / ${filters.commonPixai.toFixed(2)}`}
+                </>
+              ) : (
+                '工作标签'
+              )}
             </p>
-            {!adjusting && (
+            {hasScores && !adjusting && (
               <button onClick={handleAdjust} disabled={disabled}>
                 调整阈值
               </button>
@@ -533,27 +573,30 @@ export function TaggingPage() {
               )}
               <div className={`${styles.toolbar} ${formStyles.controls}`}>
                 <strong className={styles.kept}>
-                  保留标签 {sortedTags.length}
-                  {preview.sampleCounts && ` · 过滤 ${preview.sampleCounts.filtered}`}
+                  {hasScores ? '保留标签' : '工作标签'} {sortedTags.length}
+                  {preview.filtered !== undefined && ` · 过滤 ${preview.filtered}`}
                 </strong>
-                <label htmlFor='taggingTagSort'>
-                  排序
-                  <Select
-                    id='taggingTagSort'
-                    value={tagSort}
-                    onChange={handleTagSort}
-                    options={[
-                      { value: 'confidence', label: '置信度' },
-                      { value: 'alpha', label: '字母顺序' },
-                    ]}
-                  />
-                </label>
+                {(hasScores || !selectedSample) && (
+                  <label htmlFor='taggingTagSort'>
+                    排序
+                    <Select<TagSort>
+                      id='taggingTagSort'
+                      value={tagSort}
+                      onChange={handleTagSort}
+                      options={[
+                        ...(hasScores ? [{ value: 'confidence' as const, label: '置信度' }] : []),
+                        { value: 'alpha', label: '字母顺序' },
+                        ...(!selectedSample ? [{ value: 'count' as const, label: '数量' }] : []),
+                      ]}
+                    />
+                  </label>
+                )}
                 <label htmlFor='taggingTagOrder'>
-                  顺序
+                  {selectedSample && !hasScores ? '字母顺序' : '顺序'}
                   <Select
                     id='taggingTagOrder'
                     value={tagOrder}
-                    onChange={setTagOrder}
+                    onChange={(order) => setSorting({ sort: tagSort, order })}
                     options={[
                       { value: 'desc', label: '降序' },
                       { value: 'asc', label: '升序' },
@@ -572,24 +615,34 @@ export function TaggingPage() {
               >
                 {sortedTags.length ? (
                   <ul className={styles.chips} role='list' aria-label='预览标签'>
-                    {sortedTags.map(({ name, score }) => (
-                      <li className={styles.result} key={name} style={scoreStyle(score)}>
-                        <span>{name}</span>
-                        <span className={styles.chipScore}>
-                          <span className='sr-only'>置信度 </span>
-                          {score.toFixed(2)}
+                    {sortedTags.map(({ name, score, count }) => (
+                      <li
+                        className={styles.result}
+                        key={name}
+                        data-scored={score !== undefined}
+                        style={score !== undefined ? scoreStyle(score) : undefined}
+                      >
+                        <span>
+                          {name}
+                          {!selectedSample && <span className={styles.chipScore}> [{count}]</span>}
                         </span>
+                        {score !== undefined && (
+                          <span className={styles.chipScore}>
+                            <span className='sr-only'>置信度 </span>
+                            {score.toFixed(2)}
+                          </span>
+                        )}
                       </li>
                     ))}
                   </ul>
                 ) : (
-                  <p>当前阈值下没有保留标签。</p>
+                  <p>{hasScores ? '当前阈值下没有保留标签。' : '暂无工作标签。'}</p>
                 )}
               </div>
             </>
           ) : null}
         </section>
-        {adjusting && (
+        {adjusting && hasScores && (
           <section className={`${styles.adjust} ${formStyles.controls}`} aria-label='调整阈值'>
             {thresholds}
             <div className={styles.toolbar}>
@@ -603,8 +656,8 @@ export function TaggingPage() {
                       value={value}
                       disabled={
                         disabled ||
-                        (value === 'current' && !selectedSample) ||
-                        (value === 'filtered' && !visibleSamples.length)
+                        (value === 'current' && !selectedSample?.evidence) ||
+                        (value === 'filtered' && !filteredScored.length)
                       }
                       checked={scope === value}
                       onChange={() => setScope(value)}
@@ -613,7 +666,7 @@ export function TaggingPage() {
                       ? '当前图'
                       : value === 'all'
                         ? `全部 ${scored.length}`
-                        : `筛选 ${visibleSamples.length}`}
+                        : `筛选 ${filteredScored.length}`}
                   </label>
                 ))}
               </div>
@@ -626,17 +679,19 @@ export function TaggingPage() {
             </div>
           </section>
         )}
-        <footer className={styles.legend} hidden={adjusting}>
-          <p>原始置信度 · {selectedSample ? '双模型取较高分' : '同名标签取最高分'}</p>
-          <ul className={styles.legendScale} role='list' aria-label='置信度色阶'>
-            {SCORE_TICKS.map((score) => (
-              <li key={score}>
-                <span className={styles.scoreColor} style={scoreStyle(score)} aria-hidden='true' />
-                {String(score)}
-              </li>
-            ))}
-          </ul>
-        </footer>
+        {hasScores && !adjusting && (
+          <footer className={styles.legend}>
+            <p>原始置信度 · {selectedSample ? '双模型取较高分' : '同名标签取最高分'}</p>
+            <ul className={styles.legendScale} role='list' aria-label='置信度色阶'>
+              {SCORE_TICKS.map((score) => (
+                <li key={score}>
+                  <span className={styles.scoreColor} style={scoreStyle(score)} aria-hidden='true' />
+                  {String(score)}
+                </li>
+              ))}
+            </ul>
+          </footer>
+        )}
       </section>
     </main>
   );

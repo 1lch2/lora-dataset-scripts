@@ -227,7 +227,7 @@
 .legendScale .scoreColor {
   --confidence-color: color-mix(in oklab, var(--color-review-tint), var(--score-blue) var(--score-tint));
 }
-.result::after {
+.result[data-scored='true']::after {
   content: '';
   position: absolute;
   inset: auto 0 0;
