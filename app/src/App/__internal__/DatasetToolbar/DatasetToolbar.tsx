@@ -1,4 +1,5 @@
 import formStyles from '../../../components/FormControls/styles.module.css';
+import { NavigationIcon } from '../../../components/NavigationIcon';
 import { useReviewContext } from '../../../review/context';
 import styles from './styles.module.css';
 import type { DatasetToolbarProps } from './types';
@@ -96,18 +97,22 @@ export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
         {' '}
         <button
           id='openWorkdir'
+          className='withIcon'
           title='在文件资源管理器中打开当前图片工作目录'
           disabled={v.processing || !v.state?.datasetLoaded}
           onClick={() => v.handleAction('openWorkdir')}
         >
+          <NavigationIcon name='folderOpen' />
           打开工作目录
         </button>
         <button
           id='refresh'
+          className='withIcon'
           title='同步目录文件和已保存记录，不执行图片处理'
           disabled={v.processing || !v.state?.datasetLoaded}
           onClick={() => v.handleAction('refresh')}
         >
+          <NavigationIcon name='refresh' />
           同步
         </button>
       </div>

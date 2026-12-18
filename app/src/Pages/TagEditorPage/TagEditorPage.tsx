@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTagCategories } from './useTagCategories';
 import { RangeInput } from '../../components/RangeInput';
+import { NavigationIcon } from '../../components/NavigationIcon';
 import { CROP_NAMES, imageKey, imageUrl, handleTabKeys, splitTags } from '../../review/utils';
 import styles from './styles.module.css';
 import formStyles from '../../components/FormControls/styles.module.css';
@@ -175,6 +176,7 @@ export function TagEditorPage() {
         >
           <button
             id='filterToolTab'
+            className='withIcon'
             role='tab'
             aria-controls='filterToolPanel'
             aria-selected={v.tool === 'filter'}
@@ -182,10 +184,12 @@ export function TagEditorPage() {
             onClick={() => v.setTool('filter')}
             tabIndex={v.tool === 'filter' ? 0 : -1}
           >
+            <NavigationIcon name='filter' />
             标签筛选
           </button>
           <button
             id='selectionToolTab'
+            className='withIcon'
             role='tab'
             aria-controls='selectionToolPanel'
             aria-selected={v.tool === 'selection'}
@@ -193,10 +197,12 @@ export function TagEditorPage() {
             disabled={v.busy}
             onClick={() => v.setTool('selection')}
           >
+            <NavigationIcon name='image' />
             {v.tags.imageFilter === null ? '图片过滤' : `图片过滤 (${v.tags.filterCount})`}
           </button>
           <button
             id='batchToolTab'
+            className='withIcon'
             role='tab'
             aria-controls='batchToolPanel'
             aria-selected={v.tool === 'batch'}
@@ -204,10 +210,12 @@ export function TagEditorPage() {
             disabled={v.busy}
             onClick={() => v.setTool('batch')}
           >
+            <NavigationIcon name='layers' />
             批量编辑
           </button>
           <button
             id='singleToolTab'
+            className='withIcon'
             role='tab'
             aria-controls='singleToolPanel'
             aria-selected={v.tool === 'single'}
@@ -215,6 +223,7 @@ export function TagEditorPage() {
             disabled={v.busy}
             onClick={() => v.setTool('single')}
           >
+            <NavigationIcon name='tag' />
             单图编辑
           </button>
         </div>

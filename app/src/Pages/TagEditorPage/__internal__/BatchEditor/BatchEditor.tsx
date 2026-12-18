@@ -4,6 +4,7 @@ import styles from './styles.module.css';
 import { DisclosureSummary } from '../../../../components/DisclosureSummary';
 import formStyles from '../../../../components/FormControls/styles.module.css';
 import { Select } from '../../../../components/Select';
+import { NavigationIcon } from '../../../../components/NavigationIcon';
 import { TagAutocomplete } from '../../../../components/TagAutocomplete';
 import { useReviewContext } from '../../../../review/context';
 import { handleTabKeys, splitTags } from '../../../../review/utils';
@@ -45,10 +46,12 @@ export function BatchEditor() {
         <div className='batchDedupe'>
           <button
             id='dedupeTags'
+            className='withIcon'
             title='对数据集内全部可编辑图片去重，不受筛选和勾选影响'
             disabled={v.processing || !v.tags.allTargets.length}
             onClick={() => v.handleAction('dedupeTags')}
           >
+            <NavigationIcon name='dedupe' />
             标签去重 · 全部 {v.tags.allTargets.length} 张
           </button>
           {undo && (
@@ -99,31 +102,37 @@ export function BatchEditor() {
             <button
               role='tab'
               data-operation='add'
+              className='withIcon'
               aria-selected={v.mode === 'add'}
               disabled={v.busy}
               onClick={() => handleOperation('add')}
               tabIndex={v.mode === 'add' ? 0 : -1}
             >
+              <NavigationIcon name='plus' />
               添加
             </button>
             <button
               role='tab'
               data-operation='match'
+              className='withIcon'
               aria-selected={v.mode === 'match'}
               tabIndex={v.mode === 'match' ? 0 : -1}
               disabled={v.busy}
               onClick={() => handleOperation('match')}
             >
+              <NavigationIcon name='replace' />
               搜索替换
             </button>
             <button
               role='tab'
               data-operation='remove'
+              className='withIcon'
               aria-selected={v.mode === 'remove'}
               tabIndex={v.mode === 'remove' ? 0 : -1}
               disabled={v.busy}
               onClick={() => handleOperation('remove')}
             >
+              <NavigationIcon name='trash' />
               批量删除
             </button>
           </div>

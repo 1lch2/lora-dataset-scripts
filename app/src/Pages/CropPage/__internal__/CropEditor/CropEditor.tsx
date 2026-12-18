@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { DisclosureSummary } from '../../../../components/DisclosureSummary';
 import formStyles from '../../../../components/FormControls/styles.module.css';
+import { NavigationIcon } from '../../../../components/NavigationIcon';
 import { Select } from '../../../../components/Select';
 import { useReviewContext } from '../../../../review/context';
 import { CROP_NAMES, imageUrl } from '../../../../review/utils';
@@ -132,10 +133,12 @@ export function CropEditor() {
           <div ref={setToolsHost} />
           <button
             id='focusCrop'
+            className='withIcon'
             aria-pressed={v.focusCrop}
             disabled={v.busy}
             onClick={() => v.handleAction('focusCrop')}
           >
+            <NavigationIcon name={v.focusCrop ? 'collapse' : 'expand'} />
             {v.focusCrop ? '退出专注' : '专注裁切'}
           </button>
         </div>
@@ -183,9 +186,11 @@ export function CropEditor() {
                   {c.kind === 'full' ? (
                     <button
                       id='cropSubject'
+                      className='withIcon'
                       disabled={v.processing || subjectCropping || !v.source?.original_size}
                       onClick={() => v.guardDraft(handleStartSubjectCrop)}
                     >
+                      <NavigationIcon name='crop' />
                       裁切主体
                     </button>
                   ) : null}
@@ -210,9 +215,10 @@ export function CropEditor() {
               id='newCrop'
               disabled={v.processing || subjectCropping}
               onClick={() => v.handleAction('newCrop')}
-              className={v.candidateId === null ? 'active' : ''}
+              className={v.candidateId === null ? 'withIcon active' : 'withIcon'}
             >
-              ＋ 新建裁框
+              <NavigationIcon name='plus' />
+              新建裁框
             </button>
             <button
               id='acceptSource'
@@ -333,7 +339,7 @@ export function CropEditor() {
                 </button>
                 <button
                   id='applySubjectCrop'
-                  className='primary'
+                  className='withIcon primary'
                   disabled={
                     v.processing ||
                     !subjectBox ||
@@ -342,6 +348,7 @@ export function CropEditor() {
                   }
                   onClick={() => void handleApplySubjectCrop()}
                 >
+                  <NavigationIcon name='check' />
                   应用主体裁切
                 </button>
               </>
@@ -366,10 +373,11 @@ export function CropEditor() {
                 <button
                   id='acceptCrop'
                   title='保存并接受当前裁框，继续审核（Enter 或 Ctrl + Enter）'
-                  className='primary'
+                  className='withIcon primary'
                   disabled={!canAccept}
                   onClick={handleAccept}
                 >
+                  <NavigationIcon name='check' />
                   {v.dirty ? '保存并接受' : '接受并继续'}
                 </button>
               </>

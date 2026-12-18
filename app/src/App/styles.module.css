@@ -183,6 +183,13 @@ textarea {
 button {
   cursor: pointer;
 }
+button:global(.withIcon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--review-space-1);
+  white-space: nowrap;
+}
 input:not([type='checkbox'], [type='radio']),
 textarea {
   border-color: var(--color-review-field-line);
@@ -516,6 +523,7 @@ canvas {
 }
 :global(#cropSubject) {
   flex: none;
+  padding-inline: var(--review-space-1);
 }
 :global(.cropParts) > button {
   width: 100%;

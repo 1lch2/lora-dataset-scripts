@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import formStyles from '../../components/FormControls/styles.module.css';
+import { NavigationIcon } from '../../components/NavigationIcon';
 import {
   deleteDataset,
   getAllDatasetList,
@@ -164,32 +165,27 @@ export function HomePage() {
             <button
               type='button'
               disabled={disabled}
+              className='withIcon'
               aria-pressed={managing}
               onClick={() => {
                 setImporting(false);
                 setManaging(!managing);
               }}
             >
+              <NavigationIcon name={managing ? 'check' : 'layers'} />
               {managing ? '完成管理' : '管理数据集'}
             </button>
             <button
               type='button'
               ref={importButtonRef}
-              className={importing ? undefined : 'primary'}
+              className={importing ? 'withIcon' : 'withIcon primary'}
               disabled={disabled}
               aria-expanded={importing}
               aria-controls='datasetWorkspace'
               onClick={importing ? handleCloseImport : handleStartImport}
             >
-              {importing ? (
-                <>
-                  <span aria-hidden='true'>←</span> 返回已有数据集
-                </>
-              ) : (
-                <>
-                  <span aria-hidden='true'>+</span> 导入数据集
-                </>
-              )}
+              <NavigationIcon name={importing ? 'back' : 'plus'} />
+              {importing ? '返回已有数据集' : '导入数据集'}
             </button>
           </div>
         </div>
@@ -215,11 +211,12 @@ export function HomePage() {
             </div>
             <button
               type='button'
-              className={styles.resumeButton}
+              className={`${styles.resumeButton} withIcon`}
               disabled={v.busy || mutation.isPending || deletion.isPending}
               onClick={v.handleResumeDataset}
             >
-              继续当前数据集 <span aria-hidden='true'>↗</span>
+              继续当前数据集
+              <NavigationIcon name='arrowUpRight' />
             </button>
           </section>
         ) : null}
@@ -256,9 +253,11 @@ export function HomePage() {
                 />
                 <button
                   type='button'
+                  className='withIcon'
                   disabled={disabled || list.isFetching}
                   onClick={() => void list.refetch()}
                 >
+                  <NavigationIcon name='refresh' />
                   {list.isFetching ? '刷新中…' : '刷新列表'}
                 </button>
               </div>
@@ -337,7 +336,13 @@ export function HomePage() {
                         autoComplete='off'
                       />
                     </label>
-                    <button type='button' disabled={disabled} onClick={() => directoryPicker.mutate()}>
+                    <button
+                      type='button'
+                      className='withIcon'
+                      disabled={disabled}
+                      onClick={() => directoryPicker.mutate()}
+                    >
+                      <NavigationIcon name='folderOpen' />
                       {directoryPicker.isPending ? '选择中…' : '选择目录'}
                     </button>
                     <label>
@@ -401,10 +406,11 @@ export function HomePage() {
                   <div className={styles.importActions}>
                     <button
                       type='submit'
-                      className='primary'
+                      className='withIcon primary'
                       disabled={disabled || missingFields.length > 0}
                       aria-describedby='importRequirements'
                     >
+                      <NavigationIcon name='plus' />
                       {mutation.isPending ? '正在加载…' : '导入并打开'}
                     </button>
                     <span id='importRequirements' role='status'>
@@ -466,7 +472,7 @@ export function HomePage() {
                         {dataset.inputDir}
                       </span>
                       <span className={styles.openArrow} aria-hidden='true'>
-                        ↗
+                        <NavigationIcon name='arrowUpRight' />
                       </span>
                     </button>
                     {managing ? (
