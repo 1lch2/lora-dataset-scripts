@@ -40,13 +40,14 @@
 ### 哪些功能需要额外准备？
 
 - **超分、打标、降噪和去水印**需要 Forge Neo。安装并启用 [WD14 Tagger 插件](https://github.com/1lch2/stable-diffusion-webui-wd14-tagger)，准备所需模型，在顶部“设置”中填写 Forge Neo 根目录。
-- **视觉标签检查**默认使用本机视觉模型。先启动本机服务，再到“标签检查 → 检查设置”配置。使用外部模型时，发送前请核对图片和文字范围。
+- **视觉标签检查**默认使用本机视觉模型。先启动本机服务，再到顶部“设置”中的“本地模型”或“外部模型”配置。标签检查和角色触发词共用模型参数，禁用标签与外部检查范围仍在“标签检查 → 检查设置”中按数据集设置。使用外部模型时，发送前请核对图片和文字范围。
 
 ## 其他工具
 
 无需导入数据集，直接从顶部导航进入。
 
-- **数据集工具**支持[批量缩放、镜像和去重](docs/features/dataset-tools.md)、[图像降噪](docs/features/scunet-denoise.md)和[去除 GPT 水印（实验性）](docs/features/image-denoise.md)。也可以用[数据集分析](ANALYSIS.md)查看图片尺寸、重复图和标签分布。
+- **数据集工具 → [训练估算](docs/features/dataset-tools.md)** 可按目录重复次数和保存间隔估算训练轮数。在「角色触发词」中选择标准参考图，生成并核对描述，再结合标签频次筛选外貌、服装和装饰，复制提示词用于检查点例图。两步可以分别选本地或外部模型，第二步只传文字。使用外部模型前会分别确认图片和文字的发送范围。
+- **数据集工具**还支持[批量缩放、镜像和去重](docs/features/dataset-tools.md)、[图像降噪](docs/features/scunet-denoise.md)和[去除 GPT 水印（实验性）](docs/features/image-denoise.md)。也可以用[数据集分析](ANALYSIS.md)查看图片尺寸、重复图和标签分布。
 - **[LoRA 文件](docs/features/lora-files.md)** 支持批量重命名 `.safetensors` 文件和生成模型对比提示词。重命名会直接修改所选目录中的文件，请先核对预览。
 
 ## 开发与构建

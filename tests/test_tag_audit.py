@@ -18,6 +18,7 @@ from core.dataset_pipeline.costume_audit import prepare_costume_reference
 from core.dataset_pipeline.datasets import import_sources
 from core.dataset_pipeline.feature_audit import edit_feature
 from webui.server import make_server
+from webui.settings import load_settings
 from core.dataset_pipeline.tag_audit import audit_run, audit_view, edit_audit, image_part, suggestions
 
 
@@ -242,6 +243,58 @@ class TagAuditTests(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         return f'http://127.0.0.1:{server.server_port}'
+
+    def test_shared_models_apply_without_forge_and_keep_rules_in_dataset(self):
+        path = self.root / 'webui.json'
+        path.write_text('{"llm_proxy_enabled": true}', encoding='utf-8')
+        config = load_settings(path)
+        self.assertIsNone(config['model_settings'])
+        url = self.serve(make_server(self.run.directory, 0, config=config, settings_path=path))
+        local = {'endpoint': 'http://127.0.0.1:23333/v1', 'model': 'shared-local', 'concurrency': 3}
+        external = {'endpoint': 'https://example.invalid/v1', 'model': 'shared-external'}
+        models = {'local': local, 'external': external}
+        selection = {'source': self.source['id'], 'candidate': self.candidate['id']}
+        describe = {'action': 'describe_costume', 'runDir': str(self.run.directory),
+                    'costumeReference': selection, 'audit': self.options}
+        with requests.Session() as session:
+            session.trust_env = False
+            session.headers['X-Review-Token'] = session.get(url + '/api/session', timeout=5).json()['token']
+            invalid = session.post(url + '/api/settings', json={'model_settings': {**models, 'local': external}}, timeout=5)
+            self.assertEqual(invalid.status_code, 400)
+            payload = {'local': {**local, 'forbidden': ['dataset only']},
+                       'external': {**external, 'apiKey': 'secret'}}
+            saved = session.post(url + '/api/settings', json={'model_settings': payload}, timeout=5)
+            self.assertTrue(saved.ok, saved.text)
+            self.assertEqual(load_settings(path)['model_settings'], models)
+            self.assertNotIn('secret', path.read_text(encoding='utf-8'))
+            self.assertNotIn('model_settings', session.get(url + '/api/session', timeout=5).json()['startupConfig'])
+            audit = session.get(url + '/api/state', timeout=5).json()['tag_audit']
+            self.assertEqual(audit['options'], {**local, 'visual': True, 'forbidden': []})
+            self.assertEqual(audit['costumeDescriptionModel'], external)
+            with patch('webui.server.describe_costume', return_value='白衬衫') as call:
+                response = session.post(url + '/api/edit', json=describe, timeout=5)
+                self.assertTrue(response.ok, response.text)
+                self.assertEqual(call.call_args.args[1]['model'], local['model'])
+                consent = {**external, 'sfwConfirmed': True}
+                remote = {**describe, 'externalConsent': consent}
+                response = session.post(url + '/api/edit', json=remote, timeout=5)
+                self.assertTrue(response.ok, response.text)
+                self.assertEqual(call.call_args.args[1], external)
+                self.assertEqual(call.call_args.kwargs['proxy'], config['llm_proxy_url'])
+                rules = {'ratings': ['rating:g'], 'include': [], 'exclude': []}
+                changed = session.post(url + '/api/edit', json={'action': 'save_external_filter',
+                    'runDir': str(self.run.directory), 'externalFilter': rules}, timeout=5)
+                self.assertTrue(changed.ok, changed.text)
+                self.assertEqual(session.post(url + '/api/edit', json=remote, timeout=5).status_code, 400)
+                self.assertEqual(call.call_count, 2)
+            saved = session.post(url + '/api/settings', json={'model_settings': {**models, 'external': None}}, timeout=5)
+            self.assertTrue(saved.ok, saved.text)
+            audit = session.get(url + '/api/state', timeout=5).json()['tag_audit']
+            self.assertIsNone(audit['costumeDescriptionModel'])
+            self.assertEqual(audit['externalFilter'], rules)
+            stored = Run.load(self.run.directory).data['tag_audit']
+            self.assertEqual(stored['externalFilter'], rules)
+            self.assertNotIn('costumeDescriptionModel', stored)
 
     def test_http_clear_anomaly_results_preserves_captions_and_other_statuses(self):
         findings = self.check()

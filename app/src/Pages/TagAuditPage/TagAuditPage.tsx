@@ -16,11 +16,9 @@ import {
 } from '../../api/client';
 import type {
   TagAuditCostumeDescriptionModelOptions,
-  TagAuditExternalFilter,
   TagAuditExternalPreview,
   TagAuditFeature,
   TagAuditFinding,
-  TagAuditOptions,
   TagAuditReference,
   TagImage,
 } from '../../api/types';
@@ -32,8 +30,9 @@ import { AuditSettings } from './__internal__/AuditSettings';
 import { AuditUploadDialog } from './__internal__/AuditUploadDialog';
 import { SpecialtyAudit } from './__internal__/SpecialtyAudit';
 import { matchesExternalFilter } from './externalFilter';
+import { getDatasetModels } from '../../review/models';
 import { getAuditModelSummary } from './auditModels';
-import { confirmedExternalRequest, saveCostumeDescriptionApiKey } from './costumeDescriptionKey';
+import { confirmedExternalRequest } from './costumeDescriptionKey';
 import type {
   AuditCategory,
   AuditConfirmation,
@@ -121,20 +120,6 @@ const COSTUME_STATUS_LABELS = {
   ignored: '已忽略换装',
   applied: COSTUME_FILTER_LABELS.consistent,
   stale: '检查结果已过期',
-};
-const DEFAULT_OPTIONS: TagAuditOptions = {
-  visual: true,
-  endpoint: 'http://localhost:23333/v1',
-  model: 'qwen3.5-4b-uncensored-hauhaucs-aggressive',
-  concurrency: 1,
-  max_tokens: 8192,
-  temperature: 0,
-  top_k: 20,
-  repeat_penalty: 1,
-  presence_penalty: 1.5,
-  top_p: 0.95,
-  min_p: 0,
-  forbidden: [],
 };
 const PAGE_SIZE = 30;
 
@@ -536,7 +521,16 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
   const anomalyMode = mode === 'anomaly';
   const featureMode = mode === 'feature';
   const costumeMode = mode === 'costume';
-  const [options, setOptions] = useState({ ...DEFAULT_OPTIONS, ...audit?.options });
+  const [visual, setVisual] = useState(audit?.options?.visual ?? true);
+  const sharedModels = v.settings.data?.values.model_settings;
+  const options = useMemo(
+    () => ({
+      ...(sharedModels ?? getDatasetModels(audit)).local,
+      visual,
+      forbidden: audit?.options?.forbidden ?? [],
+    }),
+    [sharedModels, audit, visual],
+  );
   const modelSummary = useMemo(
     () => getAuditModelSummary(section, feature?.id, audit, options, v.job),
     [section, feature?.id, audit, options, v.job],
@@ -724,8 +718,9 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
         await client.invalidateQueries({ queryKey: ['job'] });
         return;
       }
-      if (data.action === 'save_costume_description_model') {
+      if (data.action === 'save_external_filter') {
         await refresh();
+        v.showToast('已保存当前数据集的外部检查范围。', 'success');
         return;
       }
       if (data.action === 'save_costume_reference') {
@@ -776,7 +771,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
           'retry_audit_samples',
           'start_costume_audit',
           'clear_audit_results',
-          'save_costume_description_model',
+          'save_external_filter',
         ].includes(data.action) && error.message === '未知操作';
       v.showToast(outdated ? '请重启 WebUI，使后端加载当前版本。' : error.message, 'error');
     },
@@ -858,37 +853,6 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
     featureMutation.isPending ||
     descriptionMutation.isPending ||
     unloadForgeMutation.isPending;
-
-  async function handleSaveCostumeDescriptionModel(
-    modelOptions: TagAuditCostumeDescriptionModelOptions | null,
-    externalFilter?: TagAuditExternalFilter,
-    apiKey?: string,
-  ) {
-    const key = apiKey?.trim();
-    if (key && !/^[!-~]+$/.test(key)) {
-      v.showToast('API Key 格式无效，请检查是否包含空格或其他字符。', 'error');
-      return;
-    }
-    try {
-      await mutation.mutateAsync({
-        action: 'save_costume_description_model',
-        runDir: v.state!.config.run_dir,
-        modelOptions,
-        externalFilter,
-      });
-    } catch {
-      return;
-    }
-    if (modelOptions && key !== undefined) {
-      try {
-        saveCostumeDescriptionApiKey(modelOptions.endpoint, key);
-      } catch {
-        v.showToast('模型设置已保存，当前浏览器无法更新 API Key。', 'error');
-        return;
-      }
-    }
-    v.showToast('已保存当前数据集的外部模型设置。', 'success');
-  }
 
   function handleFilter(nextStatus: AuditFilter, nextCategory = category) {
     setStatus(nextStatus);
@@ -1678,7 +1642,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
                 ? `检查所选特征（${checkedFeatures.length}）`
                 : '运行检查，不改标签'}
           </button>
-          {audit?.externalFilter && (!anomalyMode || options.visual) && (
+          {audit?.costumeDescriptionModel && audit.externalFilter && (!anomalyMode || options.visual) && (
             <p>启动前将预览符合条件的图片，可确认发送或全部使用本地模型。</p>
           )}
           {activeAudit ? (
@@ -1771,8 +1735,14 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
               forbidden={forbidden}
               disabled={disabled}
               unloadingForge={unloadForgeMutation.isPending}
-              onOptionsChange={setOptions}
-              onSaveCostumeDescriptionModel={handleSaveCostumeDescriptionModel}
+              onOptionsChange={(next) => setVisual(next.visual)}
+              onSaveFilter={(rules) =>
+                mutation.mutate({
+                  action: 'save_external_filter',
+                  runDir: v.state!.config.run_dir,
+                  externalFilter: rules ?? null,
+                })
+              }
               onForbiddenChange={setForbidden}
               onUnloadForge={() => unloadForgeMutation.mutate()}
             />

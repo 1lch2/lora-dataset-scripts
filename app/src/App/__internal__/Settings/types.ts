@@ -1,10 +1,14 @@
 import type { ReactNode } from 'react';
+import type { SharedModels } from '../../../api/types';
+
+export type SettingsSection = 'forge' | 'images' | 'tags' | 'local' | 'external' | 'proxy';
 
 export interface SettingsProps {
   icon: ReactNode;
 }
 
 export interface SettingsValues {
+  model_settings: SharedModels | null;
   forge_dir: string;
   forge_url: string;
   llm_proxy_enabled: boolean;

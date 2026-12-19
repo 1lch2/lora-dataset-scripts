@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { getAllDatasetList, request, selectDatasetDirectory } from '../../../api/client';
 import formStyles from '../../../components/FormControls/styles.module.css';
 import { Select } from '../../../components/Select';
+import { TriggerPanel, type TrainingTags } from './__internal__/TriggerPanel';
 import type { TrainingPageProps, TrainingScan } from './types';
 import styles from './styles.module.css';
 
@@ -22,11 +23,17 @@ function estimate(samples: number, batch: number, target: number, interval: numb
 }
 
 export function TrainingPage({ active, token, analysisOnly }: TrainingPageProps) {
+  const [triggers, setTriggers] = useState(false);
   const [directory, setDirectory] = useState('');
+  const [runDir, setRunDir] = useState<string>();
   const [batch, setBatch] = useState('4');
   const [target, setTarget] = useState('1000');
   const [interval, setInterval] = useState('1');
   const datasets = useQuery({ queryKey: ['datasets'], queryFn: getAllDatasetList, enabled: active });
+  const tags = useMutation({
+    mutationFn: ({ path, runDir }: { path: string; runDir?: string }) =>
+      request<TrainingTags>('/api/tools/training-tags', { input_dir: path, runDir }, token),
+  });
   const scan = useMutation({
     mutationFn: (path: string) =>
       request<TrainingScan>('/api/tools/training-scan', { input_dir: path }, token),
@@ -34,25 +41,38 @@ export function TrainingPage({ active, token, analysisOnly }: TrainingPageProps)
   const picker = useMutation({
     mutationFn: () => selectDatasetDirectory(token),
     onSuccess: ({ directory }) => {
-      if (directory) handleDirectory(directory);
+      if (directory) handleDirectory(directory, true);
     },
   });
 
-  function handleDirectory(value: string) {
+  function handleDirectory(value: string, selected = false, selectedRun?: string) {
     setDirectory(value);
+    setRunDir(selectedRun);
     scan.reset();
+    tags.reset();
     picker.reset();
+    if (selected && triggers && value) tags.mutate({ path: value, runDir: selectedRun });
   }
 
-  const busy = scan.isPending || picker.isPending;
+  const busy = scan.isPending || picker.isPending || tags.isPending;
   const rows = scan.data?.directories ?? [];
   const images = rows.reduce((sum, row) => (row.repeat ? sum + row.count : sum), 0);
   const samples = rows.reduce((sum, row) => sum + row.count * (row.repeat ?? 0), 0);
   const result = estimate(samples, Number(batch), Number(target), Number(interval));
-  const error = scan.error ?? picker.error ?? datasets.error;
+  const error = (triggers ? tags.error : scan.error) ?? picker.error ?? datasets.error;
   const options = (datasets.data?.datasets ?? []).flatMap((item) => [
-    { value: item.inputDir, label: item.name + ' · 来源 · ' + item.inputDir },
-    { value: item.outputDir, label: item.name + ' · 导出 · ' + item.outputDir },
+    {
+      value: item.runDir,
+      path: item.inputDir,
+      runDir: item.runDir,
+      label: item.name + ' · 来源 · ' + item.inputDir,
+    },
+    {
+      value: item.outputDir,
+      path: item.outputDir,
+      runDir: undefined,
+      label: item.name + ' · 导出 · ' + item.outputDir,
+    },
   ]);
   return (
     <section
@@ -63,49 +83,78 @@ export function TrainingPage({ active, token, analysisOnly }: TrainingPageProps)
       className={styles.page}
     >
       <header>
-        <h2>训练估算</h2>
-        <p>按角色 LoRA 的目标步数估算 Max Epoch。Anima 默认按 1000 步计算。</p>
+        <div className={styles.header}>
+          <h2>训练估算</h2>
+          <div className={formStyles.segmented} role='group' aria-label='训练工具'>
+            <button aria-pressed={!triggers} onClick={() => setTriggers(false)}>
+              训练轮数
+            </button>
+            <button
+              aria-pressed={triggers}
+              onClick={() => {
+                setTriggers(true);
+                if (directory.trim() && !tags.data && !busy) tags.mutate({ path: directory.trim(), runDir });
+              }}
+            >
+              角色触发词
+            </button>
+          </div>
+        </div>
+        <p>
+          {triggers
+            ? '结合标准参考图与标签频次，生成检查点例图的角色提示词。'
+            : '按角色 LoRA 的目标步数估算 Max Epoch。Anima 默认按 1000 步计算。'}
+        </p>
       </header>
       <div className={styles.layout}>
-        <div className={formStyles.controls}>
-          <form
-            className={styles.panel}
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!busy && directory.trim()) scan.mutate(directory.trim());
+        <form
+          className={`${styles.panel} ${formStyles.controls}`}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (busy || !directory.trim()) return;
+            if (triggers) tags.mutate({ path: directory.trim(), runDir });
+            else scan.mutate(directory.trim());
+          }}
+        >
+          <h3>训练集</h3>
+          <Select
+            aria-label='已有数据集'
+            disabled={busy}
+            value={runDir ?? options.find((option) => option.path === directory)?.value ?? ''}
+            onChange={(value) => {
+              const option = options.find((item) => item.value === value);
+              handleDirectory(option?.path ?? '', true, option?.runDir);
             }}
-          >
-            <h3>训练集</h3>
-            <Select
-              aria-label='已有数据集'
+            options={[
+              { value: '', label: '选择已有数据集的来源或导出目录' },
+              ...new Map(options.map((option) => [option.value, option])).values(),
+            ]}
+          />
+          <div className={styles.path}>
+            <input
+              aria-label='训练集路径'
+              placeholder='输入训练集根目录'
+              value={directory}
               disabled={busy}
-              value={options.some((option) => option.value === directory) ? directory : ''}
-              onChange={handleDirectory}
-              options={[
-                { value: '', label: '选择已有数据集的来源或导出目录' },
-                ...new Map(options.map((option) => [option.value, option])).values(),
-              ]}
+              onChange={(e) => handleDirectory(e.target.value)}
             />
-            <div className={styles.path}>
-              <input
-                aria-label='训练集路径'
-                placeholder='输入训练集根目录'
-                value={directory}
-                disabled={busy}
-                onChange={(e) => handleDirectory(e.target.value)}
-              />
-              {!analysisOnly && (
-                <button type='button' disabled={busy} onClick={() => picker.mutate()}>
-                  浏览
-                </button>
-              )}
-              <button className='primary' type='submit' disabled={busy || !directory.trim()}>
-                {scan.isPending ? '扫描中…' : '扫描目录'}
+            {!analysisOnly && (
+              <button type='button' disabled={busy} onClick={() => picker.mutate()}>
+                浏览
               </button>
-            </div>
-            <p>只统计一级子目录中的图片。例如 3_character 下的 20 张图每轮计为 60 张。</p>
-            {error && <strong role='alert'>{error.message}</strong>}
-          </form>
+            )}
+            <button className='primary' type='submit' disabled={busy || !directory.trim()}>
+              {triggers ? (tags.isPending ? '读取中…' : '读取标签') : scan.isPending ? '扫描中…' : '扫描目录'}
+            </button>
+          </div>
+          <p>
+            {triggers
+              ? '数据集来源优先读取工作标签。导出或自定义目录读取图片同名 TXT。'
+              : '只统计一级子目录中的图片。例如 3_character 下的 20 张图每轮计为 60 张。'}
+          </p>
+          {error && <strong role='alert'>{error.message}</strong>}
+        </form>
+        <div className={formStyles.controls} hidden={triggers}>
           <section className={styles.panel}>
             <h3>训练参数</h3>
             <div className={styles.fields}>
@@ -154,7 +203,7 @@ export function TrainingPage({ active, token, analysisOnly }: TrainingPageProps)
             </p>
           </section>
         </div>
-        <section className={styles.panel}>
+        <section className={`${styles.panel} ${styles.right}`} hidden={triggers}>
           <h3>子目录明细</h3>
           {!scan.data ? (
             <p>扫描后可核对图片数和重复次数。</p>
@@ -190,6 +239,15 @@ export function TrainingPage({ active, token, analysisOnly }: TrainingPageProps)
             </>
           )}
         </section>
+        {triggers && !tags.data && (
+          <section className={`${styles.panel} ${styles.right}`}>
+            <h3>角色触发词</h3>
+            <p>
+              读取标签后选择标准参考图，生成并核对描述，再按外貌、服装、装饰筛选触发词。只有点击生成或分析按钮才会调用模型。
+            </p>
+          </section>
+        )}
+        {tags.data && <TriggerPanel key={tags.data.id} token={token} scan={tags.data} visible={triggers} />}
       </div>
     </section>
   );

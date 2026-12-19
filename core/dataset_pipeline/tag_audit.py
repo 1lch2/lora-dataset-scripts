@@ -223,24 +223,30 @@ def save_local_only(run, data):
 
 
 def check_external_images(run, *samples):
-    excluded = local_only_pairs(run.data['tag_audit'].get('localOnly', []))
+    audit = run.data.get('tag_audit', {})
+    excluded = local_only_pairs(audit.get('localOnly', []))
     if any((s['id'], c['id']) in excluded for s, c in samples):
         raise ValueError('参考图或目标图已设为始终仅本地处理')
-    rules = run.data['tag_audit'].get('externalFilter')
+    rules = audit.get('externalFilter')
     if rules is not None and not all(matches_external_filter(c, rules) for _, c in samples):
         raise ValueError('图片不符合当前数据集的外部检查筛选条件，请核对目标图和参考图')
+
+
+def save_external_filter(run, external_filter):
+    audit = run.data.setdefault('tag_audit', {'findings': [], 'batches': []})
+    if external_filter is not None:
+        audit['externalFilter'] = validate_external_filter(external_filter)
+    else:
+        audit.pop('externalFilter', None)
+    run.save()
+    return {}
 
 
 def save_costume_description_model(run, value, external_filter=None):
     options = validate_costume_description_model(value) if value is not None else None
     audit = run.data.setdefault('tag_audit', {'findings': [], 'batches': []})
-    if options is not None and external_filter is not None:
-        audit['externalFilter'] = validate_external_filter(external_filter)
-    else:
-        audit.pop('externalFilter', None)
     audit['costumeDescriptionModel'] = options
-    run.save()
-    return {}
+    return save_external_filter(run, external_filter if options else None)
 
 
 def save_confirmed_costume_reference(run, selection, description):
@@ -252,8 +258,7 @@ def save_confirmed_costume_reference(run, selection, description):
     return {}
 
 
-def confirmed_external_model(run, consent, credential):
-    model = run.data.get('tag_audit', {}).get('costumeDescriptionModel')
+def confirmed_external_model(model, consent, credential):
     if model is None:
         raise ValueError('请先保存外部模型设置')
     options = validate_costume_description_model(model)
@@ -287,10 +292,10 @@ class ExternalBatch:
             raise ValueError('待查训练图已变化，请重新确认发送范围')
 
 
-def prepare_external_batch(run, data, samples, reference, proxy, features=()):
+def prepare_external_batch(run, data, samples, reference, proxy, external_model, features=()):
     audit = run.data.get('tag_audit', {})
     rules = audit.get('externalFilter')
-    if rules is None or not audit.get('costumeDescriptionModel'):
+    if rules is None or not external_model:
         raise ValueError('请先保存外部模型和批量筛选设置')
     rules = validate_external_filter(rules)
     reference_pair = (reference['source'], reference['candidate']) if reference else None
@@ -337,7 +342,7 @@ def prepare_external_batch(run, data, samples, reference, proxy, features=()):
         return {'images': images, 'choices': choices, 'scope': scope, 'localCount': local_count,
                 'referenceBlocked': blocked, 'requestCount': len(versions) * feature_count}
     consent = data.get('externalConsent')
-    options, api_key = confirmed_external_model(run, consent, data.get('credential'))
+    options, api_key = confirmed_external_model(external_model, consent, data.get('credential'))
     if not versions or consent.get('scope') != scope:
         raise ValueError('外部检查范围已变化，请刷新并重新确认')
     return ExternalBatch(options, versions, api_key, proxy)
@@ -959,7 +964,7 @@ def add_specialty_sample(scope, source, candidate):
     return sample
 
 
-def prepare_specialty_check(run, data, proxy=None):
+def prepare_specialty_check(run, data, proxy, external_model):
     scope = get_specialty_scope(run, data.get('auditRunId'))
     batch = data.get('previewExternal') is True or data.get('externalBatch') is True
     external = None if batch else data.get('externalConsent')
@@ -968,7 +973,7 @@ def prepare_specialty_check(run, data, proxy=None):
     options, api_key = None, None
     indices = None
     if external is not None:
-        options, api_key = confirmed_external_model(run, external, data.get('credential'))
+        options, api_key = confirmed_external_model(external_model, external, data.get('credential'))
         indices = {target}
     else:
         audit = data.get('audit')
@@ -987,7 +992,7 @@ def prepare_specialty_check(run, data, proxy=None):
         raise ValueError('没有符合条件的待查训练图')
     routing = None
     if batch:
-        routing = prepare_external_batch(run, data, samples, scope['reference'], proxy)
+        routing = prepare_external_batch(run, data, samples, scope['reference'], proxy, external_model)
         if data.get('previewExternal') is True:
             return routing
     elif external is not None:

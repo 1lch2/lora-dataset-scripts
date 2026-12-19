@@ -180,6 +180,10 @@ export interface TagAuditCostumeDescriptionModelOptions extends TagAuditModelOpt
   endpointType?: TagAuditCostumeEndpointType;
   reasoning_effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 }
+export interface SharedModels {
+  local: TagAuditModelOptions & { concurrency: number };
+  external: TagAuditCostumeDescriptionModelOptions | null;
+}
 export interface TagAuditOptions extends TagAuditModelOptions {
   visual: boolean;
   concurrency: number;

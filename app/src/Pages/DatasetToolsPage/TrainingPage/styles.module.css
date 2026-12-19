@@ -28,7 +28,7 @@
   background: var(--color-review-surface);
   overflow-wrap: anywhere;
 }
-.panel + .panel {
+.panel:not([hidden]) + .panel {
   margin-top: var(--review-space-4);
 }
 .panel h3 {
@@ -83,4 +83,22 @@
 .panel th {
   color: var(--color-review-muted);
   font-weight: 500;
+}
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--review-space-4);
+  margin-bottom: var(--review-space-1);
+}
+.header [role='group'] > button {
+  flex: none;
+  padding-inline: var(--review-space-3);
+}
+.layout {
+  grid-template-rows: max-content 1fr;
+  row-gap: var(--review-space-4);
+}
+.right {
+  grid-column: 2;
+  grid-row: 1 / span 2;
 }

@@ -1,0 +1,141 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--review-space-3);
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.card :is(label, input) {
+  min-width: 0;
+  margin: 0;
+}
+.card p {
+  margin: 0;
+  color: var(--color-review-muted);
+  overflow-wrap: anywhere;
+}
+.heading,
+.actions,
+.keyRow {
+  display: flex;
+  align-items: center;
+  gap: var(--review-space-2);
+}
+.keyRow {
+  align-items: end;
+}
+.keyRow label {
+  flex: 1;
+}
+.notice {
+  height: auto;
+  width: 460px;
+  margin: auto;
+  padding: var(--review-space-6);
+  color: var(--color-review-ink);
+  background: var(--color-review-surface);
+  border: 1px solid var(--color-review-line);
+  border-radius: var(--review-panel-radius);
+}
+.notice::backdrop {
+  background: var(--color-review-overlay);
+}
+.notice h3 {
+  font-size: var(--review-text-md);
+}
+.notice p {
+  color: var(--color-review-muted);
+  margin: var(--review-space-4) 0;
+}
+.actions {
+  justify-content: end;
+}
+.modelRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--review-space-2);
+}
+
+.modelInput {
+  position: relative;
+}
+
+.modelInput input {
+  width: 100%;
+}
+
+.card .modelInput[data-choices='true'] input {
+  padding-right: var(--review-space-8);
+}
+
+.modelInput[data-choices='true']::after {
+  content: '';
+  position: absolute;
+  right: var(--review-space-4);
+  top: 40%;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.modelMenu {
+  position: absolute;
+  inset: calc(100% + var(--review-space-1)) 0 auto;
+  z-index: 2;
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--review-space-1);
+  border: 1px solid var(--color-review-line);
+  border-radius: var(--review-radius);
+  background: var(--color-review-surface);
+  box-shadow: 0 4px 12px var(--color-review-shadow);
+}
+
+.modelMenu > div {
+  padding: var(--review-space-2);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.modelMenu > div:is(:hover, [data-active='true']) {
+  background: var(--color-review-tint);
+}
+
+.concurrencyField {
+  display: grid;
+  gap: var(--review-space-1);
+}
+
+.concurrencyRow {
+  display: flex;
+  align-items: center;
+  gap: var(--review-space-2);
+  max-width: 360px;
+}
+
+.concurrencyRow > input {
+  flex: 1;
+}
+
+.advanced {
+  padding: 0;
+  border-top: 1px solid var(--color-review-line);
+}
+
+.advanced > summary {
+  margin-top: var(--review-space-1);
+}
+
+.advancedContent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--review-space-3);
+  padding-top: var(--review-space-2);
+}

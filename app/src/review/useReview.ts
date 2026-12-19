@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getJobInfo, getRunInfo, updateReview } from '../api/client';
-import type { Box, EditRequest, JobInfo, PreviewInfo, RunInfo, SessionInfo, Source } from '../api/types';
+import { getJobInfo, getRunInfo, request, updateReview } from '../api/client';
+import type { SettingsInfo, SettingsSection } from '../App/__internal__/Settings/types';
+import type {
+  Box,
+  EditRequest,
+  JobInfo,
+  PreviewInfo,
+  RunInfo,
+  SessionInfo,
+  SharedModels,
+  Source,
+} from '../api/types';
 import type { ToastMessage, ToastVariant } from '../components/Toast';
 import { CROP_NAMES, imageKey, splitTags } from './utils';
 import { cropStatus, useTags } from './useTags';
@@ -12,6 +22,12 @@ const DATASET_STAGES: ReviewStage[] = ['crop', 'tagging', 'tag', 'audit'];
 
 export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   const client = useQueryClient();
+  const settings = useQuery({
+    queryKey: ['settings'],
+    queryFn: () => request<SettingsInfo>('/api/settings'),
+    enabled: session.settingsEnabled,
+  });
+  const [settingsPanel, setSettingsPanel] = useState<{ section: SettingsSection; seed?: SharedModels }>();
   const [stage, setStage] = useState<ReviewStage>(startInAnalysis ? 'tools' : 'home');
   const [reviewStarted, setReviewStarted] = useState(!startInAnalysis);
   const [focusCrop, setFocusCrop] = useState(false);
@@ -671,6 +687,11 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   const visiblePreview = previewValidSignature.current === previewSignature ? preview : undefined;
   return {
     session,
+    settings,
+    loadingDataset: runQuery.isLoading,
+    settingsPanel,
+    openSettings: (section: SettingsSection, seed?: SharedModels) => setSettingsPanel({ section, seed }),
+    closeSettings: () => setSettingsPanel(undefined),
     cropComplete,
     setCropComplete,
     failure,

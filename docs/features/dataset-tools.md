@@ -2,7 +2,7 @@
 
 [返回功能导航](../feature-map.yaml)
 
-核对日期：2026-12-19。覆盖工具导航、训练估算、文件范围选择、后台预览和另存主链路。
+训练估算和角色触发词核对日期为 2026-12-20，其余入口核对日期为 2026-12-19。覆盖工具导航、训练估算、角色触发词、文件范围选择、后台预览和另存主链路。
 
 ## 入口
 
@@ -20,6 +20,14 @@
 - [server.py](../../webui/server.py) 校验会话 token 后将 `POST /api/tools/training-scan` 交给 [tools/dataset.py](../../tools/dataset.py) 的 `scan_training`。只统计一级子目录内直接存放的 PNG、JPG、JPEG、WebP 和 BMP 文件，目录名首段为正整数时按该数重复。根目录图片和无效目录另列，不计入训练。
 - `estimate` 按单卡、梯度累积 1、未分桶估算每轮步数，在保存与出图共用间隔的正整数倍中，选总步数最接近目标的轮数，确保末轮同步出图。仅估算，不启动训练或出图。
 - 扫描验证入口见 [tests/test_datasets.py](../../tests/test_datasets.py) 的 training_scan 用例。
+
+### 角色触发词与检查点例图提示词
+
+- [TriggerPanel](../../app/src/Pages/DatasetToolsPage/TrainingPage/__internal__/TriggerPanel/TriggerPanel.tsx) 与训练轮数共用训练集选择器。按出现图片数查看和搜索标签，选择标准参考图后生成或手填描述，再分析外貌、服装和装饰，编辑并复制例图提示词。换图清空描述和结果，修改描述清空结果。
+- [tools/training_tags.py](../../tools/training_tags.py) 的 `collect_tags` 优先使用已导入数据集当前有效的已接受工作样本。直接读目录时，有图片的有效重复子目录优先，否则读根目录。只统计有普通标签的图片，每图每词计一次，不按 repeat 加权。分级仅供图片外发校验。
+- [webui/server.py](../../webui/server.py) 提供 `/api/tools/training-tags`、`training-image`、`training-description`、`training-triggers`。[webui/training.py](../../webui/training.py) 绑定登记的数据集、统计版本与参考图索引，调用模型前重新检查文件和授权范围。
+- [tools/training_prompts.py](../../tools/training_prompts.py) 复用[标签检查](tag-audit.md)的模型请求、代理与图片预处理。两步可分别选择本地或外部模型，均可直达[通用设置](launcher.md)修改共享参数。服务端在请求时读取当前配置并核对确认的端点与模型，修改模型无需重新读取标签。外发图片须确认 SFW，并检查仅本地标记、分级及已保存的筛选条件。第二步仅发送参考描述、参考标签、有效图片数和全部普通标签频次，外发文字单独确认。结果限定在数据集标签中，去重并过滤常见非角色标签，不改写工作 TXT。
+- 验证入口见 [tests/test_training_tags.py](../../tests/test_training_tags.py) 和 [tests/test_training_prompts.py](../../tests/test_training_prompts.py)，使用合成图片与模拟请求。
 
 ## 批量处理规则
 

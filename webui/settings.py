@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from core.dataset_pipeline.core import DEFAULTS, atomic_json, validate_config
+from core.dataset_pipeline.tag_audit import validate_costume_description_model, validate_options as validate_audit_options
 
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS_PATH = ROOT / '.local' / 'webui.json'
@@ -15,7 +16,8 @@ PROCESSING_KEYS = ('forge_dir', 'forge_url', 'upscaler_1', 'upscaler_2', 'blend'
                    'tag_threshold', 'target_area', 'min_area', 'duplicate_iou', 'drop_tags')
 RUNTIME_KEYS = (*PROCESSING_KEYS, 'tags_csv', 'tagger_model')
 PROXY_DEFAULTS = {'llm_proxy_enabled': False, 'llm_proxy_url': 'http://127.0.0.1:7890'}
-EDITABLE = (*PROCESSING_KEYS, *PROXY_DEFAULTS)
+SYSTEM_DEFAULTS = {**PROXY_DEFAULTS, 'model_settings': None}
+EDITABLE = (*PROCESSING_KEYS, *SYSTEM_DEFAULTS)
 
 
 def validate_forge(directory):
@@ -42,7 +44,7 @@ def validate_forge(directory):
 
 
 def load_settings(path=SETTINGS_PATH):
-    config = {**DEFAULTS, **PROXY_DEFAULTS, 'forge_dir': ''}
+    config = {**DEFAULTS, **SYSTEM_DEFAULTS, 'forge_dir': ''}
     if Path(path).is_file():
         values = json.loads(Path(path).read_text(encoding='utf-8'))
         # 旧版系统设置曾保存作品名。现在只从数据集读取，下次保存系统设置时移除此字段。
@@ -53,10 +55,25 @@ def load_settings(path=SETTINGS_PATH):
     return config
 
 
+def validate_model_settings(value):
+    # 未设置时沿用旧数据集配置，明确关闭外部模型则保留 external=None。
+    if value is None:
+        return None
+    if not isinstance(value, dict) or not isinstance(value.get('local'), dict):
+        raise ValueError('请填写本地模型设置')
+    local = validate_audit_options({**value['local'], 'visual': True, 'forbidden': []})
+    del local['visual'], local['forbidden']
+    external = value.get('external')
+    if external is not None:
+        external = validate_costume_description_model(external)
+    return {'local': local, 'external': external}
+
+
 def validate_settings(values, current, check_forge=True):
     if not isinstance(values, dict) or set(values) - set(EDITABLE):
         raise ValueError('设置包含未知字段')
-    config = {**PROXY_DEFAULTS, **current, **values}
+    config = {**SYSTEM_DEFAULTS, **current, **values}
+    config['model_settings'] = validate_model_settings(config['model_settings'])
     if not isinstance(config['llm_proxy_enabled'], bool) or not isinstance(config['llm_proxy_url'], str):
         raise ValueError('LLM 代理设置格式无效')
     proxy = config['llm_proxy_url'].strip()
@@ -88,7 +105,7 @@ def validate_settings(values, current, check_forge=True):
         raise ValueError('请填写有效的 Forge API 地址和端口')
     if not config['upscaler_1'].strip() or not config['upscaler_2'].strip():
         raise ValueError('请填写放大模型名称')
-    if check_forge:
+    if check_forge and (config['forge_dir'] or current.get('forge_dir')):
         config['forge_dir'] = validate_forge(config['forge_dir'])
     return config
 

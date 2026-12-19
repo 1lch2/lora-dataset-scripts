@@ -14,11 +14,7 @@ export interface AuditSettingsProps {
   disabled: boolean;
   unloadingForge: boolean;
   onOptionsChange: (options: TagAuditOptions) => void;
-  onSaveCostumeDescriptionModel: (
-    options: TagAuditCostumeDescriptionModelOptions | null,
-    externalFilter?: TagAuditExternalFilter,
-    apiKey?: string,
-  ) => void;
+  onSaveFilter: (rules?: TagAuditExternalFilter) => void;
   onForbiddenChange: (value: string) => void;
   onUnloadForge: () => void;
 }
