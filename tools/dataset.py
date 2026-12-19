@@ -10,6 +10,9 @@ from PIL import Image, ImageOps
 
 from core.dataset_pipeline.core import EXTENSIONS, file_digest
 
+# sd-scripts 默认支持的格式，不假设训练环境安装了 AVIF 或 JPEG XL 插件。
+TRAINING_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.webp', '.bmp'}
+
 
 def ordinary_path(path):
     for part in (path, *path.parents):
@@ -49,6 +52,33 @@ def scan_files(data):
         if not recursive:
             break
     return {'directory': str(folder), 'files': sorted(files, key=lambda f: f['path'])}
+
+
+def scan_training(data):
+    folder = input_directory(data.get('input_dir'))
+
+    def is_image(entry):
+        return (not entry.name.startswith('.') and Path(entry.name).suffix.lower() in TRAINING_EXTENSIONS
+                and entry.is_file(follow_symlinks=False))
+
+    directories = []
+    root_count = 0
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            if not entry.is_dir(follow_symlinks=False):
+                root_count += is_image(entry)
+                continue
+            ordinary_path(Path(entry.path))
+            # 与 sd-scripts 一致，首段为正整数即可，class 可为空。
+            try:
+                repeat = int(entry.name.partition('_')[0])
+            except ValueError:
+                repeat = 0
+            with os.scandir(entry.path) as files:
+                count = sum(is_image(file) for file in files)
+            directories.append({'name': entry.name, 'repeat': repeat if repeat > 0 else None, 'count': count})
+    directories.sort(key=lambda item: item['name'].casefold())
+    return {'directories': directories, 'root_count': root_count}
 
 
 def output_directory(value, source):

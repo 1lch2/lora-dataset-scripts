@@ -34,7 +34,7 @@ from core.dataset_pipeline.tag_audit import (AuditRetry, audit_run, audit_view, 
                                              validate_options as validate_audit_options)
 from core.dataset_pipeline.tagging import apply_filters, restore_captions, tag_run, validate_options
 from tools.analysis.job import AnalysisJob
-from tools.dataset import DatasetToolsJob, ordinary_path, scan_files
+from tools.dataset import DatasetToolsJob, ordinary_path, scan_files, scan_training
 from tools.denoise import decode_upload, denoise_image, open_image, png_bytes, validate_options as validate_denoise_options
 from tools.lora.prompts import generate_lora_tags
 from tools.lora.rename import DIR as LORA_OUTPUT_DIR, plan_renames, rename_files
@@ -672,7 +672,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                                  '/api/denoise/start', '/api/denoise/models', '/api/tag-audit/feature',
                                  '/api/scunet/start', '/api/audit/models',
                                  '/api/forge/unload-checkpoint',
-                                 '/api/tools/scan', '/api/tools/preview', '/api/tools/execute', '/api/tools/cancel'):
+                                 '/api/tools/scan', '/api/tools/training-scan', '/api/tools/preview',
+                                 '/api/tools/execute', '/api/tools/cancel'):
                 self.reply(404, {"error": "接口不存在"})
                 return
             try:
@@ -726,6 +727,9 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         proxy_settings.update({key: updated.pop(key) for key in PROXY_DEFAULTS})
                         template.update(updated)
                         self.reply(200, settings_info({**template, **proxy_settings}))
+                    return
+                if self.path == '/api/tools/training-scan':
+                    self.reply(200, scan_training(data))
                     return
                 if self.path.startswith('/api/tools/'):
 

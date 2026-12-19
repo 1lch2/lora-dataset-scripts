@@ -48,6 +48,24 @@ class DatasetTests(unittest.TestCase):
     def post(self, route, data):
         return requests.post(self.url + route, headers={'X-Review-Token': self.token}, json=data, timeout=5)
 
+    def test_training_scan_counts_only_direct_images_and_reads_repeat_prefix(self):
+        self.server()
+        for name in ('2_character_a', '0_skip', '3', '4_empty'):
+            (self.folder / name).mkdir()
+        (self.folder / '2_character_a' / 'nested').mkdir()
+        for name in ('root.png', '0_skip/a.bmp', '2_character_a/a.JPG', '2_character_a/a.txt',
+                     '2_character_a/b.webp', '2_character_a/nested/c.png', '3/d.jpeg'):
+            (self.folder / name).touch()
+        result = self.post('/api/tools/training-scan', {'input_dir': str(self.folder)})
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(result.json(), {'root_count': 1, 'directories': [
+            {'name': '0_skip', 'repeat': None, 'count': 1},
+            {'name': '2_character_a', 'repeat': 2, 'count': 2},
+            {'name': '3', 'repeat': 3, 'count': 1},
+            {'name': '4_empty', 'repeat': 4, 'count': 0},
+            {'name': 'first', 'repeat': None, 'count': 1},
+        ]})
+
     def finished(self):
         for _ in range(100):
             state = requests.get(self.url + '/api/job', timeout=5).json()

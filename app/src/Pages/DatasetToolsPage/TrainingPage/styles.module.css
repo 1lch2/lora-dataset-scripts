@@ -1,0 +1,86 @@
+.page {
+  height: 100%;
+  overflow: auto;
+  padding: var(--review-space-6) var(--review-page-gutter);
+  font-variant-numeric: tabular-nums;
+}
+.page h2 {
+  font-size: var(--review-text-lg);
+}
+.page p {
+  color: var(--color-review-muted);
+  line-height: 1.6;
+}
+.layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 720px));
+  align-items: start;
+  gap: var(--review-space-6);
+  margin-top: var(--review-space-4);
+}
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--review-space-3);
+  padding: 20px var(--review-space-6);
+  border: 1px solid var(--color-review-line);
+  border-radius: var(--review-panel-radius);
+  background: var(--color-review-surface);
+  overflow-wrap: anywhere;
+}
+.panel + .panel {
+  margin-top: var(--review-space-4);
+}
+.panel h3 {
+  font-size: var(--review-text-md);
+}
+.path,
+.fields,
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--review-space-3);
+}
+.path {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.panel input,
+.panel [role='combobox'] {
+  min-width: 0;
+  width: 100%;
+}
+.fields label {
+  margin: 0;
+  display: grid;
+  gap: var(--review-space-2);
+}
+.metrics {
+  padding: var(--review-space-3) var(--review-space-4);
+  background: var(--color-review-canvas);
+  border-radius: var(--review-radius);
+}
+.metrics strong {
+  display: block;
+  font-size: var(--review-text-lg);
+}
+.panel table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.panel :is(th, td) {
+  border-top: 1px solid var(--color-review-line);
+  padding: var(--review-space-3) var(--review-space-2);
+  text-align: right;
+}
+.panel :is(th, td):first-child {
+  text-align: left;
+  width: 50%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.panel th {
+  color: var(--color-review-muted);
+  font-weight: 500;
+}

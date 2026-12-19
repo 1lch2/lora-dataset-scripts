@@ -1,5 +1,5 @@
 import { ExportDialog } from './__internal__/ExportDialog';
-import { Activity, useEffect, useRef, useState } from 'react';
+import { Activity, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getSessionInfo } from '../api/client';
 import { PreviewDialog } from '../components/PreviewDialog';
@@ -18,6 +18,16 @@ import { DatasetToolbar } from './__internal__/DatasetToolbar';
 import { StatusBar } from './__internal__/StatusBar';
 import type { WorkspaceProps } from './types';
 import styles from './styles.module.css';
+
+/**
+ * 原生步进按钮只有一个悬停区域，按输入框中线区分上下半区，点击和长按仍由浏览器处理。
+ */
+function handleStepperHover({ target, clientY }: PointerEvent<HTMLDivElement>) {
+  if (!(target instanceof HTMLInputElement) || target.type !== 'number') return;
+  const { top, height } = target.getBoundingClientRect();
+  const direction = clientY < top + height / 2 ? 'up' : 'down';
+  if (target.dataset.stepper !== direction) target.dataset.stepper = direction;
+}
 
 function Workspace({ session }: WorkspaceProps) {
   const startInAnalysis = session.analysisOnly || new URLSearchParams(location.search).has('analysis');
@@ -38,12 +48,12 @@ function Workspace({ session }: WorkspaceProps) {
   const runDirectory = review.state?.datasetLoaded ? review.state.config.run_dir : undefined;
   return (
     <ReviewContext value={review}>
-      <div className={styles.page}>
+      <div className={styles.page} onPointerMove={handleStepperHover}>
         <Header />
         <DatasetToolbar modelSlotRef={setAuditModelSlot} />
         <HomePage />
         <div className='appShell' hidden={review.stage === 'home'}>
-          <DatasetToolsPage initialSection={startInAnalysis ? 'analysis' : 'processing'} />
+          <DatasetToolsPage initialSection={startInAnalysis ? 'analysis' : 'training'} />
           <LoraToolsPage
             token={session.token}
             defaultDirectory={session.loraOutputDir}

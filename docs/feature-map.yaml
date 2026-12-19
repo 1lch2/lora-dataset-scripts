@@ -1,5 +1,5 @@
 path_base: repository-root
-scope: 覆盖 WebUI 启动与设置、数据集导入与同步、裁切、打标、标签编辑与视觉检查、训练集导出，以及独立分析、批量图片处理、降噪和 LoRA 文件工具的主要调用链。
+scope: 覆盖 WebUI 启动与设置、数据集导入与同步、裁切、打标、标签编辑与视觉检查、训练集导出，以及独立分析、训练估算、批量图片处理、降噪和 LoRA 文件工具的主要调用链。
 not_yet_mapped: []
 features:
   - id: scunet-denoise
@@ -41,11 +41,12 @@ features:
       - core/dataset_pipeline/tagging.py
       - core/dataset_pipeline/forge.py
   - id: dataset-tools
-    name: 数据集工具左侧导航与批量处理
-    keywords: [数据集工具, 左侧导航, 二级导航, 导航图标, 批量处理, 处理工具, 范围, 子目录, 勾选, resize, reverse, deduplicate, 缩放, 镜像, 去重, 另存]
+    name: 数据集工具导航、训练估算与批量处理
+    keywords: [数据集工具, 左侧导航, 二级导航, 导航图标, 训练估算, Max Epoch, Batch Size, repeat, 检查点, 例图, 批量处理, 处理工具, 范围, 子目录, 勾选, resize, reverse, deduplicate, 缩放, 镜像, 去重, 另存]
     doc: docs/features/dataset-tools.md
     entrypoints:
       - app/src/Pages/DatasetToolsPage/DatasetToolsPage.tsx
+      - app/src/Pages/DatasetToolsPage/TrainingPage/TrainingPage.tsx
       - app/src/Pages/DatasetToolsPage/BatchProcessingPage/BatchProcessingPage.tsx
       - tools/dataset.py
       - webui/server.py

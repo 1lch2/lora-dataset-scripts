@@ -1,4 +1,5 @@
-export type DatasetToolSection = 'processing' | 'analysis' | 'scunet' | 'scunetSettings' | 'denoise';
+export type DatasetToolSection =
+  'training' | 'processing' | 'analysis' | 'scunet' | 'scunetSettings' | 'denoise';
 
 export interface DatasetToolsPageProps {
   initialSection: DatasetToolSection;

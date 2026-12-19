@@ -224,6 +224,47 @@ button:global(.destructive),
   color: var(--color-review-ink);
   font-weight: 600;
 }
+input[type='number']::-webkit-inner-spin-button {
+  appearance: none;
+  width: 24px;
+  height: 26px;
+  margin: 0 calc(-1 * var(--review-space-2)) 0 var(--review-space-2);
+  color: color-mix(in srgb, var(--color-review-muted) 70%, var(--color-review-control));
+  border: 1px solid var(--color-review-line);
+  border-radius: calc(var(--review-radius) - 3px);
+  opacity: 1;
+  background:
+    conic-gradient(
+        at 50% 0,
+        transparent 135deg,
+        var(--arrow-up, currentColor) 135deg 225deg,
+        transparent 225deg
+      )
+      center 19% / 10px 5px no-repeat,
+    conic-gradient(
+        from 180deg at 50% 100%,
+        transparent 135deg,
+        var(--arrow-down, currentColor) 135deg 225deg,
+        transparent 225deg
+      )
+      center 81% / 10px 5px no-repeat,
+    linear-gradient(var(--color-review-line) 0 0) center / 100% 1px no-repeat,
+    linear-gradient(
+      var(--step-up, var(--color-review-surface)) 50%,
+      var(--step-down, var(--color-review-surface)) 50%
+    );
+}
+input[type='number'][data-stepper='up']:enabled:not([readonly])::-webkit-inner-spin-button:hover {
+  --arrow-up: var(--color-review-accent-hover);
+  --step-up: var(--color-review-tint);
+}
+input[type='number'][data-stepper='down']:enabled:not([readonly])::-webkit-inner-spin-button:hover {
+  --arrow-down: var(--color-review-accent-hover);
+  --step-down: var(--color-review-tint);
+}
+input[type='number']:enabled:not([readonly])::-webkit-inner-spin-button {
+  cursor: pointer;
+}
 input[type='checkbox'] {
   accent-color: var(--color-review-accent);
   width: 16px;

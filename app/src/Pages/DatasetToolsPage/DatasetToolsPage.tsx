@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { SideTabLayout } from '../../components/SideTabLayout';
+import { TrainingPage } from './TrainingPage';
 import { AnalysisPage } from './AnalysisPage';
 import { DenoisePage } from './DenoisePage';
 import { ScunetPage } from './ScunetPage';
@@ -8,6 +9,7 @@ import { useReviewContext } from '../../review/context';
 import type { DatasetToolSection, DatasetToolsPageProps } from './types';
 
 const SECTIONS = [
+  { section: 'training', icon: 'calculator', title: '训练估算', tab: 'trainingTab', panel: 'trainingView' },
   { section: 'processing', icon: 'layers', title: '批量处理', tab: 'processingTab', panel: 'processingView' },
   { section: 'analysis', icon: 'chart', title: '数据集分析', tab: 'analysisTab', panel: 'analysisView' },
   { section: 'scunet', icon: 'enhance', title: '图像降噪', tab: 'scunetTab', panel: 'scunetView' },
@@ -50,6 +52,11 @@ export function DatasetToolsPage({ initialSection }: DatasetToolsPageProps) {
       selected={section}
       onSelect={setSection}
     >
+      <TrainingPage
+        token={token}
+        active={activeSection === 'training'}
+        analysisOnly={v.session.analysisOnly}
+      />
       <BatchProcessingPage
         token={token}
         active={activeSection === 'processing'}

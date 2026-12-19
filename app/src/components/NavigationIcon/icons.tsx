@@ -42,6 +42,12 @@ export const NAVIGATION_ICONS = {
       <rect x='8' y='3' width='8' height='4' rx='1' />
     </>
   ),
+  calculator: (
+    <>
+      <rect x='4' y='2' width='16' height='20' rx='2' />
+      <path d='M8 7h8M8 12h.1M12 12h.1M16 12h.1M8 17h.1M12 17h.1M16 17h.1' />
+    </>
+  ),
   tools: (
     <>
       <rect x='3' y='7' width='18' height='13' rx='2' />
