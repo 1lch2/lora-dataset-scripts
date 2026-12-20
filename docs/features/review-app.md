@@ -47,7 +47,7 @@
 - [styles.module.css](../../app/src/App/styles.module.css)：统一使用桌面审核布局，全局选择器用于保持已有 DOM 样式契约，局部 `.page` 不生成布局盒。[主页样式](../../app/src/Pages/HomePage/styles.module.css) 将操作栏、当前数据集和已有数据集列表按内容高度排列在居中的单栏内，溢出时由主页内容区滚动。
 - [app/src/theme.css](../../app/src/theme.css)：黑白灰语义色板与共享间距；页头、主页及普通工具页使用 `--review-page-gutter`，裁切和标签主体不增加外层留白，其数据集栏沿用 `--review-editor-gutter`。
 - 工作台的筛选、模型、目录和预览下拉框使用受控 [Select](../../app/src/components/Select/Select.tsx)。标签工具、打标、标签检查和数据集工具共用[控件样式](../../app/src/components/FormControls/styles.module.css)，并复用 [RangeInput](../../app/src/components/RangeInput/RangeInput.tsx)、[Switch](../../app/src/components/Switch/Switch.tsx) 和 [DisclosureSummary](../../app/src/components/DisclosureSummary/DisclosureSummary.tsx)。业务状态仍由各页面及 review 上下文管理。
-- 从顶栏“主页”切换数据集。裁切页将目录、全部图片处理范围、超分及主体识别按钮合为一行，说明由各按钮旁的问号提供悬停与键盘聚焦提示。打标和标签编辑页的数据集栏显示类型及目录。页头 `#tagTab` 的页面名称为“标签编辑”，内部阶段标识为 `tag`。导出入口显示在标签编辑和标签检查页。
+- 从顶栏“主页”切换数据集。裁切页将目录、全部图片处理范围、超分及主体识别按钮合为一行，说明由各按钮旁的问号提供悬停与键盘聚焦提示。打标和标签编辑页的数据集栏显示类型及目录。页头 `#tagTab` 的页面名称为“标签编辑”，内部阶段标识为 `tag`。各页签顶栏根据当前数据集的标签记录显示[导出入口](dataset-utilities.md)。
 - [app/src/api/client.ts](../../app/src/api/client.ts)：同源请求与会话 token；请求 URL、操作载荷沿用 Python 协议。
 - [webui/server.py](../../webui/server.py)：API、图片、编辑/后台任务、会话，以及可选的 `app/dist` 静态资源。
 - [core/dataset_pipeline/datasets.py](../../core/dataset_pipeline/datasets.py)：发现运行、验证目录并生成独立路径；`import_config` 使用请求的 `cropMode=prepared/manual`，未传或为 `auto` 的旧请求仍按 TXT 存在与否判断；`import_sources` 只复制原始图片和按模式接入同名标签，保留未变化的审核记录；`upscale_source` 只更新工作图并映射已有裁框，`detect_source` 在当前工作图生成候选并保留已审核/编辑的裁框。

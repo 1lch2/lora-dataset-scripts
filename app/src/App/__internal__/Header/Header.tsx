@@ -6,6 +6,9 @@ import { Settings } from '../Settings';
 export function Header() {
   const v = useReviewContext();
   const datasetTabDisabled = v.busy || v.session.analysisOnly || !v.state?.datasetLoaded;
+  const showExport =
+    v.state?.datasetLoaded &&
+    v.samples.some(({ tag }) => tag && (!tag.missing_caption || tag.tags.length || tag.ratingTags?.length));
   return (
     <header className='appHeader'>
       <h1>LoRA 数据工作台</h1>
@@ -104,17 +107,18 @@ export function Header() {
           LoRA 文件
         </button>
       </nav>
-      <div className='stageActions' hidden={v.stage === 'home'}>
-        <button
-          id='exportDataset'
-          className='primary'
-          hidden={v.stage !== 'tag' && v.stage !== 'audit'}
-          disabled={v.processing || !v.state?.datasetLoaded}
-          onClick={() => v.handleAction('exportDataset')}
-        >
-          导出训练集
-        </button>
-      </div>
+      {showExport && (
+        <div className='stageActions'>
+          <button
+            id='exportDataset'
+            className='primary'
+            disabled={v.processing}
+            onClick={() => v.handleAction('exportDataset')}
+          >
+            导出训练集
+          </button>
+        </div>
+      )}
       {v.session.settingsEnabled ? <Settings icon={<NavigationIcon name='settings' />} /> : null}
     </header>
   );

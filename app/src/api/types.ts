@@ -15,6 +15,7 @@ export interface TaggingEvidence {
 }
 export type RatingTag = 'rating:g' | 'rating:s' | 'rating:q' | 'rating:e';
 export interface Tag {
+  missing_caption?: boolean;
   operations?: { mode: string; origin?: string }[];
   evidence?: TaggingEvidence;
   tags: string[];
@@ -51,7 +52,20 @@ export interface Source {
   detection?: { persons: { score: number }[] };
   candidates: Candidate[];
 }
+export interface QualityTier {
+  id: string;
+  name: string;
+  repeat: number;
+}
+export interface ExportSettings {
+  parent: string;
+  tiers: QualityTier[];
+  assignments: Record<string, string>;
+}
 export interface RunInfo {
+  export_dir: string;
+  export_locations: Record<string, { count: number; pending: boolean }>;
+  export_settings?: ExportSettings;
   exports?: Record<string, string>;
   export_pending?: Record<string, string>;
   tag_edit_undo?: { id: string; mode: 'remove' | 'replace'; count: number };

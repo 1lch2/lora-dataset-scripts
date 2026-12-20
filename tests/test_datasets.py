@@ -262,13 +262,11 @@ class DatasetTests(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(run.export(), 2)
         output = Path(config['output_dir'])
-        self.assertEqual({p.relative_to(output).as_posix() for p in output.rglob('*') if p.is_file()},
-                         {'first/nested/Same Name.JPG', 'first/nested/Same Name.TXT',
-                          'second/nested/Same Name.JPG', 'second/nested/Same Name.TXT'})
-        for image in folder.rglob('*.JPG'):
-            self.assertEqual(file_digest(output / image.relative_to(folder)), file_digest(image))
-        self.assertIn('manual edit', (output / 'first/nested/Same Name.TXT').read_text(encoding='utf-8'))
-        self.assertNotIn('manual edit', (output / 'second/nested/Same Name.TXT').read_text(encoding='utf-8'))
+        self.assertEqual({p.name for p in output.iterdir()},
+                         {'Same Name.JPG', 'Same Name.TXT', 'Same Name_2.JPG', 'Same Name_2.TXT'})
+        for group, name in [('first', 'Same Name'), ('second', 'Same Name_2')]:
+            self.assertEqual(file_digest(output / f'{name}.JPG'), file_digest(folder / group / 'nested/Same Name.JPG'))
+            self.assertEqual('manual edit' in (output / f'{name}.TXT').read_text(encoding='utf-8'), group == 'first')
 
     def test_image_only_import_keeps_original_format_after_manual_tagging(self):
         folder = self.root / 'pictures-only'

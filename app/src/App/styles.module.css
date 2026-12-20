@@ -17,7 +17,6 @@ body:global(.tagging) :global(.appShell) {
   color-scheme: light;
 }
 body:global(.loraTools) :global(.libraryPanel),
-body:global(.loraTools) :global(.stageActions),
 body:global(.loraTools) :global(.appStatus) {
   display: none;
 }

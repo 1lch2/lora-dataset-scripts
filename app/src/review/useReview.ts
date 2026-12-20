@@ -5,6 +5,7 @@ import type { SettingsInfo, SettingsSection } from '../App/__internal__/Settings
 import type {
   Box,
   EditRequest,
+  ExportSettings,
   JobInfo,
   PreviewInfo,
   RunInfo,
@@ -162,6 +163,11 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     client
       .fetchQuery({ queryKey: ['run'], queryFn: getRunInfo })
       .then((data) => {
+        // 刷新页面也会读到上一次完成的任务，只为当前弹窗的导出显示通知。
+        if (exportOpen && job.action === 'export' && job.status === 'complete') {
+          setExportOpen(false);
+          showToast(`导出成功，共 ${job.count} 组图片和标签。\n${data.export_dir}`, 'success');
+        }
         setJobStatus(
           job.status === 'failed'
             ? ''
@@ -175,7 +181,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
                     ? `按尺寸超分完成，共 ${job.total} 张图片。可继续识别并生成裁切候选。`
                     : job.action === 'start_detect'
                       ? `识别完成，共 ${job.total} 张图片。请审核生成的裁切候选。`
-                      : `已导出 ${job.count} 组图片和标签至 ${data.config.output_dir}`,
+                      : `已导出 ${job.count} 组图片和标签至 ${data.export_dir}`,
         );
         if (job.status === 'complete' && job.action === 'start_tag')
           setStage((previous) =>
@@ -199,7 +205,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
         handledJob.current = undefined;
         setJobStatus(`${error.message}，正在重连；可用“同步”核对已保存结果。`);
       });
-  }, [job, busy, client]);
+  }, [job, busy, client, exportOpen, showToast]);
   useEffect(() => {
     document.body.classList.toggle('tagEditing', stage === 'tag' || stage === 'audit');
     document.body.classList.toggle('tagging', stage === 'tagging');
@@ -408,16 +414,15 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
       return false;
     }
   }
-  async function startJob(action: string, targetSourceId?: string) {
+  async function startJob(request: EditRequest) {
     if (processing || !state?.datasetLoaded) return;
+    const { action } = request;
     try {
-      await mutation.mutateAsync({
-        action,
-        ...(targetSourceId ? { source: targetSourceId } : {}),
-      });
+      await mutation.mutateAsync(request);
       client.setQueryData(['job'], { ...job, status: 'running', action });
       setToast(null);
     } catch (error) {
+      if (action === 'export') return (error as Error).message;
       showToast((error as Error).message, 'error');
     }
     await jobQuery.refetch();
@@ -494,11 +499,11 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   currentPreviewSignature.current = previewSignature;
   const previewValidSignature = useRef('');
   const actions: Record<string, () => void | Promise<unknown>> = {
-    upscaleDataset: () => startJob('start_upscale'),
-    detectDataset: () => startJob('start_detect'),
+    upscaleDataset: () => startJob({ action: 'start_upscale' }),
+    detectDataset: () => startJob({ action: 'start_detect' }),
     detectSource: () => {
       if (!source) return;
-      return startJob('start_detect', source.id);
+      return startJob({ action: 'start_detect', source: source.id });
     },
     exportDataset: () => setExportOpen(true),
     refresh: async () => {
@@ -724,10 +729,8 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     guardDraft,
     exportOpen,
     closeExport: () => setExportOpen(false),
-    confirmExport: () => {
-      setExportOpen(false);
-      void startJob('export');
-    },
+    confirmExport: (exportSettings: ExportSettings) =>
+      startJob({ action: 'export', runDir: state?.config.run_dir, exportSettings }),
     pendingChange,
     handleDraftDecision,
     dirty,

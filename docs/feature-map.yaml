@@ -53,7 +53,7 @@ features:
       - webui/server.py
   - id: dataset-utilities
     name: 训练集导出、角色标签整理与输出文件保护
-    keywords: [导出, 训练集, dataset-ready, export_pending, 导出确认, ExportDialog, 导出覆盖, 原文件名, Run.export, exports, edit_caption, drop_tags, 角色标签, 触发词, 作品名, 版权名, 首个标签, 中断恢复]
+    keywords: [导出, 训练集, dataset-ready, 导出设置, 导出位置, 平铺, 质量分档, 重复次数, lora-scripts, export_settings, export_history, export_pending, 导出确认, ExportDialog, 导出覆盖, 原文件名, Run.export, exports, edit_caption, drop_tags, 角色标签, 触发词, 作品名, 版权名, 首个标签, 中断恢复]
     doc: docs/features/dataset-utilities.md
     entrypoints:
       - app/src/App/__internal__/ExportDialog/ExportDialog.tsx

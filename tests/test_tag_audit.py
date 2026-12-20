@@ -1075,10 +1075,10 @@ class TagAuditTests(unittest.TestCase):
             self.assertEqual(wait_job()['status'], 'complete')
             exported = Path(self.run.config['output_dir'])
             for name in ('a', 'b'):
-                caption = (exported / 'character' / f'{name}.txt').read_text(encoding='utf-8')
+                caption = (exported / f'{name}.txt').read_text(encoding='utf-8')
                 self.assertIn('white shirt', caption)
                 self.assertIn('collar', caption)
-            self.assertNotIn('white shirt', (exported / 'character' / 'c.txt').read_text(encoding='utf-8'))
+            self.assertNotIn('white shirt', (exported / 'c.txt').read_text(encoding='utf-8'))
             self.assertEqual(len(list(exported.rglob('*.png'))), len(work))
             batch = saved['tag_audit']['batches'][-1]
             self.assertTrue(edit('undo_audit', batch=batch['id']).ok)

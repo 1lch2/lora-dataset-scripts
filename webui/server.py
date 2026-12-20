@@ -266,6 +266,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
     thumbnail_slots = threading.BoundedSemaphore(2)
     dataset_thumbnails = {}
     crop_previews = {}
+    export_thumbnails = {}
     training_scans = {}
 
     def get_training_scan(scan_id):
@@ -293,7 +294,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
         return Run.load(folder, config_overrides=overrides)
 
     def process_job(action, group=None, source_id=None, tagging=None, audit=None, audit_features=(), audit_retry=None,
-                    costume_reference=None, specialty=None, routing=None):
+                    costume_reference=None, specialty=None, routing=None, export_options=None):
         try:
             with run_lock(directory):
                 run = load_run(directory)
@@ -362,7 +363,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             for s in run.data['sources'].values() for c in s['candidates']):
                         model_setup(run.config)
                     errors = run.tag_all() if action == "start_tag" else []
-                count = run.export() if action == "export" else None
+                count = run.export(export_options) if action == "export" else None
             with mutex:
                 job.update(status="failed" if errors else "complete", errors=errors, count=count)
         except Exception as error:
@@ -371,7 +372,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
 
     def start_job(action, group=None, source_id=None, tagging=None, replace_confirmed=False, audit=None,
                   feature_id=None, audit_retry=None, costume_selection=None, costume_description=None, feature_ids=None,
-                  specialty_request=None, batch_request=None):
+                  specialty_request=None, batch_request=None, export_request=None):
         costume = action == 'start_costume_audit'
         if costume or specialty_request is not None:
             action = 'start_audit'
@@ -391,6 +392,15 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 audit_features, costume_reference, audit_total = [], None, 0
                 models = []
                 specialty = routing = None
+                export_options = None
+                if action == 'export' and export_request is not None:
+                    if 'runDir' in export_request and export_request['runDir'] != str(directory):
+                        raise ValueError('当前数据集已变化，请刷新后重试')
+                    if 'exportSettings' in export_request:
+                        export_options = export_request['exportSettings']
+                        if not isinstance(export_options, dict):
+                            raise ValueError('导出设置无效')
+                        run.export_target(export_options)
                 if specialty_request is not None:
                     requested = specialty_request.get('runDir')
                     if not isinstance(requested, str) or Path(requested).resolve() != directory:
@@ -481,7 +491,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                        auditSpecialty=specialty['scope_id'] if specialty else None, failedCount=0)
         threading.Thread(target=process_job,
                          args=(action, group, source_id, tagging, audit, audit_features, audit_retry, costume_reference,
-                               specialty, routing),
+                               specialty, routing, export_options),
                          daemon=True).start()
 
     class Handler(BaseHTTPRequestHandler):
@@ -648,12 +658,26 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                                 audit['costumeDescriptionModel'] = external_model(run)
                             data['tag_audit'] = audit
                         data['datasetLoaded'] = True
+                        # 只向页面提供各位置的覆盖提示，不重复传输历史文件清单。
+                        history = data.pop('export_history', {})
+                        history[data.setdefault('export_dir', run.config['output_dir'])] = data
+                        data['export_locations'] = {
+                            path: {'count': len(record.get('exports', {})), 'pending': bool(record.get('export_pending'))}
+                            for path, record in history.items()
+                        }
                         if batch := data.get('tag_edit_undo'):
                             data['tag_edit_undo'] = {'id': batch['id'], 'mode': batch['mode'],
                                                      'count': len(batch['rows'])}
+                        # 分档页一次展示多张图片，复用本次读取的路径和裁框，避免每张缩略图重读所有工作 TXT。
+                        export_thumbnails.clear()
                         for source in data["sources"].values():
                             source['candidates'] = [c for c in source.get('candidates', []) if c['status'] != 'rejected']
                             for candidate in source.get("candidates", []):
+                                if source.get('active', True) and candidate['status'] == 'accepted':
+                                    box = tuple(candidate['box']) if candidate.get('box') else None
+                                    relative = source.get('working' if box else 'original')
+                                    if relative:
+                                        export_thumbnails[directory, source['id'], candidate['id']] = relative, box
                                 candidate["tag_current"] = run.current_tag(source, candidate) if source.get("prepare_key") else False
                                 candidate.pop('contentRating', None)
                                 if tag := candidate.get('tag'):
@@ -678,10 +702,15 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     folder = directory
                     if kind == 'thumbnail':
                         with thumbnail_slots:
-                            source = load_run(folder).locate(query["source"][0])
-                            path = asset(folder, source["working"])
+                            if 'candidate' in query:
+                                with mutex:
+                                    relative, box = export_thumbnails[folder, query['source'][0], query['candidate'][0]]
+                            else:
+                                relative = load_run(folder).locate(query["source"][0])["working"]
+                                box = None
+                            path = asset(folder, relative)
                             stat = path.stat()
-                            thumbnail = thumbnail_bytes(path, stat.st_mtime_ns, stat.st_size)
+                            thumbnail = thumbnail_bytes(path, stat.st_mtime_ns, stat.st_size, box)
                         self.reply(200, thumbnail, "image/png")
                         return
                     run = load_run(folder)
@@ -967,7 +996,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         action, data.get('group'), data.get('source'), data.get('tagging'),
                         data.get('replaceConfirmed', False), data.get('audit'), feature_id, audit_retry=retry,
                         costume_selection=data.get('costumeReference'), costume_description=data.get('costumeDescription'),
-                        feature_ids=data.get('featureIds'), batch_request=data if batch else None)
+                        feature_ids=data.get('featureIds'), batch_request=data if batch else None,
+                        export_request=data if action == 'export' else None)
                     self.reply(200 if preview else 202, {"ok": True, "result": result or {}})
                     return
                 with mutex, run_lock(directory):

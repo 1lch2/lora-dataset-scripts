@@ -85,7 +85,9 @@ function Workspace({ session }: WorkspaceProps) {
           alt='样本大图'
           onClose={() => review.setPreviewImage('')}
         />
-        {review.exportOpen && review.state?.datasetLoaded && <ExportDialog state={review.state} />}
+        {review.exportOpen && review.state?.datasetLoaded && (
+          <ExportDialog key={runDirectory} state={review.state} />
+        )}
         {review.cropComplete && (
           <dialog
             ref={cropDialog}

@@ -268,7 +268,7 @@ class PipelineTests(unittest.TestCase):
                                   operation={'mode': 'set', 'tags': ['web trigger']}).status_code, 200)
             self.assertEqual(post('export').status_code, 202)
             self.assertEqual(finished()['status'], 'complete')
-            caption = Path(run.config['output_dir']) / source['group'] / f"{source['id']}_full.txt"
+            caption = Path(run.config['output_dir']) / f"{source['id']}_full.txt"
             self.assertIn('web trigger', caption.read_text(encoding='utf-8'))
 
     def test_pixai_rating_is_saved_with_working_tags_and_hidden_from_caption_edits_and_export(self):

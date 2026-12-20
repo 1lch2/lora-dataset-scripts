@@ -326,6 +326,10 @@ def import_sources(config):
                         shutil.copy2(caption, run.tag_file(full['tag']))
                     else:
                         source['notes'].append('成品目录中此图没有同名 TXT，已保留图片，可手动补充标签。')
+                # 缺少源 TXT 时也会创建可编辑的空标签。同步旧数据集时保留已有的导入结果。
+                tag = full['tag']
+                if tag.get('origin') == 'imported_caption':
+                    tag.setdefault('missing_caption', caption is None and not tag.get('raw'))
             source.pop('error', None)
         except Exception as error:
             source['error'] = str(error)

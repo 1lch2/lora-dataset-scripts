@@ -6,6 +6,7 @@ import math
 import os
 import re
 import shutil
+import stat
 import tempfile
 import time
 import uuid
@@ -87,6 +88,60 @@ def asset(run_dir, relative):
     if not inside(path, run_dir):
         raise ValueError("路径超出工作目录")
     return path
+
+
+def _quality_folders(options):
+    tiers, assignments = options.get('tiers'), options.get('assignments')
+    if not isinstance(tiers, list) or not isinstance(assignments, dict):
+        raise ValueError('请检查质量档位和图片分档')
+    folders = {}
+    names = set()
+    for tier in tiers:
+        if not isinstance(tier, dict):
+            raise ValueError('质量档位格式错误')
+        key, name, repeat = tier.get('id'), tier.get('name'), tier.get('repeat')
+        if not isinstance(key, str) or not key or key in folders:
+            raise ValueError('质量档位标识为空或重复')
+        if (not isinstance(name, str) or not name.strip() or name.strip().endswith('.')
+                or re.search(r'[/\\:*?"<>|\x00-\x1f]', name)):
+            raise ValueError('质量档名不能为空或包含无效的目录字符')
+        name = name.strip()
+        if name.casefold() in names:
+            raise ValueError(f'质量档名重复：{name}')
+        if type(repeat) is not int or not 1 <= repeat <= 2**53 - 1:
+            raise ValueError('重复次数必须是正整数')
+        names.add(name.casefold())
+        folders[key] = f'{repeat}_{name}'
+    if any(not isinstance(tier, str) or tier not in folders for tier in assignments.values()):
+        raise ValueError('所选质量档位不存在')
+    return {sample: folders[tier] for sample, tier in assignments.items()}
+
+
+def _check_export_files(output, previous, pending):
+    # 在递归前检查每层目录，避免遍历指向外部文件的目录联接或符号链接。
+    def is_directory(path):
+        info = path.lstat()
+        if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError(f'导出目录中包含链接：{path}')
+        return stat.S_ISDIR(info.st_mode)
+
+    try:
+        directory = is_directory(output)
+    except FileNotFoundError:
+        return
+    if not directory:
+        raise ValueError(f'输出路径不是目录：{output}')
+    registered = {Path(name) for name in previous.keys() | pending.keys()}
+    registered.update(Path(name + '.tmp') for name in pending)
+    directories = [output]
+    while directories:
+        for path in directories.pop().iterdir():
+            if is_directory(path):
+                directories.append(path)
+                continue
+            relative = path.relative_to(output)
+            if relative not in registered:
+                raise ValueError(f'输出含非本运行生成的文件: {relative}')
 
 
 def validate_config(config, *, dataset=True):
@@ -387,6 +442,7 @@ class Run:
         source.setdefault('history', []).append({'at': time.time(), 'action': 'delete_crop',
                                                 'candidate': copy.deepcopy(candidate)})
         source['candidates'].remove(candidate)
+        self.data.get('export_settings', {}).get('assignments', {}).pop(f'{source_id}/{candidate_id}', None)
         self.save()
 
     def select_person(self, source_id, index):
@@ -627,7 +683,29 @@ class Run:
             raise
         return {"changed": len(updates)}
 
-    def export(self):
+    def export_target(self, options=None):
+        default = Path(self.config['output_dir'])
+        if options is not None and (not isinstance(options, dict) or not isinstance(options.get('parent'), str)):
+            raise ValueError('请检查导出设置和目标目录')
+        parent = options['parent'].strip() if options is not None else ''
+        if parent and not Path(parent).is_absolute():
+            raise ValueError('请输入导出位置的绝对路径')
+        output = (Path(parent) if parent else default.parent).resolve() / default.name
+        validate_config({**self.config, 'output_dir': str(output)})
+        for path in (default, self.data.get('export_dir', default), *self.data.get('export_history', {})):
+            if Path(path) in output.parents or output in Path(path).parents:
+                raise ValueError('不同导出目录不能互相包含，请选择数据集目录的上级目录')
+        if options is None:
+            return output, {}
+        folders = _quality_folders(options)
+        samples = {f"{s['id']}/{c['id']}" for s in self.data['sources'].values() if s.get('active', True)
+                   for c in s['candidates'] if c['status'] == 'accepted'}
+        if not folders.keys() <= samples:
+            raise ValueError('部分分档图片已失效，请重新选择')
+        return output, folders
+
+    def export(self, options=None):
+        output, folders = self.export_target(options)
         self.read_tag_files()
         sources = [s for s in self.data["sources"].values() if s.get("active", True)]
         selected = []
@@ -649,36 +727,46 @@ class Run:
             raise ValueError(f"未找到 EVA02-Large 标签词表：{csv_path}，请检查项目 data/tags 资源是否完整")
         with csv_path.open(encoding="utf-8-sig", newline="") as stream:
             character_tags = {normalize(row["name"]) for row in csv.DictReader(stream) if row["category"] == "4"}
-        output = Path(self.config["output_dir"])
-        previous = self.data.get("exports", {})
-        pending = self.data.get("export_pending", {})
-        # The current run owns recorded exports; leave unrelated output files untouched.
-        if output.exists():
-            for file in output.rglob("*"):
-                if file.is_file():
-                    relative = file.relative_to(output).as_posix()
-                    if relative.endswith(".tmp") and relative[:-4] in pending:
-                        continue  # Recorded temporary destination from an interrupted copy.
-                    if relative not in previous and relative not in pending:
-                        raise ValueError(f"输出含非本运行生成的文件: {relative}")
+        # 旧版清单只对应默认位置。切换目录后各自保留最后成功和中断时的文件登记。
+        history = dict(self.data.get('export_history', {}))
+        active = self.data.get('export_dir', self.config['output_dir'])
+        if 'exports' in self.data or 'export_pending' in self.data:
+            history[os.path.normcase(active)] = {k: self.data[k] for k in ('exports', 'export_pending') if k in self.data}
+        record = history.pop(os.path.normcase(output), {})
+        previous = record.get('exports', {})
+        pending = record.get('export_pending', {})
+        _check_export_files(output, previous, pending)
         with tempfile.TemporaryDirectory(dir=self.directory) as temporary:
             staging = Path(temporary) / 'output'
-            # 标签身份清理仍按角色分组执行，最终文件路径独立保留原目录结构。
+            # 标签清理仍按角色分组，导出文件仅按用户指定的质量分档分目录。
             captions = Path(temporary) / 'captions'
             caption_outputs = []
+            used_stems = {}
             extra_drop = self.data.get("drop_tags_override", self.config["drop_tags"])
             drop = character_tags | {normalize(t) for t in extra_drop}
-            for source, candidate in selected:
+            for source, candidate in sorted(selected, key=lambda pair: (pair[0]['relative'], pair[1]['id'])):
                 tag = candidate["tag"]
                 name = f"{source['id']}_{candidate['id']}"
                 image_path = asset(self.directory, tag["image"])
                 if candidate['kind'] == 'full' and self.preserve_filename(source):
                     image_path = asset(self.directory, source['original']) if source.get('original_backup') else Path(source['source_path'])
-                    relative_image = Path(source['relative'])
-                    relative_caption = relative_image.with_name(source.get('caption_name', relative_image.with_suffix('.txt').name))
+                    filename = Path(source['relative']).name
+                    caption_suffix = Path(source.get('caption_name', 'caption.txt')).suffix
                 else:
-                    relative_image = Path(source['group']) / f'{name}{image_path.suffix}'
-                    relative_caption = relative_image.with_suffix('.txt')
+                    filename = f'{name}{image_path.suffix}'
+                    caption_suffix = '.txt'
+                folder = folders.get(f"{source['id']}/{candidate['id']}", '')
+                relative_image = Path(folder) / filename
+                # 不同图片扩展名也会争用同一个 TXT，因此按目录和主文件名成对消歧。
+                stem = relative_image.stem
+                key = folder, stem.casefold()
+                index = used_stems.get(key, 1)
+                while (folder, relative_image.stem.casefold()) in used_stems:
+                    index += 1
+                    relative_image = relative_image.with_stem(f'{stem}_{index}')
+                used_stems[key] = index
+                used_stems.setdefault((folder, relative_image.stem.casefold()), 1)
+                relative_caption = relative_image.with_suffix(caption_suffix)
                 destination = asset(staging, relative_image)
                 if destination.exists():
                     raise ValueError(f'导出文件名冲突：{relative_image}')
@@ -702,9 +790,22 @@ class Run:
                 destination.write_bytes(content)
             new_files = {p.relative_to(staging).as_posix(): file_digest(p)
                          for p in staging.rglob("*") if p.is_file()}
-            # Persist intended hashes before copying, so interrupted exports can resume.
+            # 上轮中断后可能更改了档名或分档，清理已登记的临时文件并保留旧输出的归属。
+            for relative in pending:
+                asset(output, relative + '.tmp').unlink(missing_ok=True)
+            previous = {**pending, **previous}
+            self.data['export_dir'] = str(output)
+            self.data['export_history'] = history
+            self.data['exports'] = previous
             self.data["export_pending"] = new_files
             self.save()
+            # Windows 创建同名目录时沿用旧拼写，单独处理只改大小写的档名。
+            if os.name == 'nt':
+                old_folders = {Path(p).parent: Path(p).parent.name for p in previous}
+                for folder in set(folders.values()):
+                    old = old_folders.get(Path(folder))
+                    if old and old != folder and (output / old).is_dir():
+                        (output / old).rename(output / folder)
             for relative in new_files:
                 destination = output / relative
                 if not inside(destination, output):
@@ -713,15 +814,31 @@ class Run:
                 temporary_file = destination.with_suffix(destination.suffix + ".tmp")
                 shutil.copyfile(staging / relative, temporary_file)
                 temporary_file.replace(destination)
-            new_destinations = {os.path.normcase(os.path.normpath(relative)) for relative in new_files}
+            new_destinations = {Path(relative) for relative in new_files}
+            obsolete_dirs = set()
             for relative in set(previous) - set(new_files):
-                if os.path.normcase(os.path.normpath(relative)) in new_destinations:
+                if Path(relative) in new_destinations:
                     continue
                 old_file = output / relative
-                if inside(old_file, output) and old_file.is_file():
+                if not inside(old_file, output):
+                    raise ValueError("导出路径越界")
+                if old_file.is_file():
                     old_file.unlink()
+                obsolete_dirs.update(parent for parent in old_file.parents if output in parent.parents)
+            for folder in sorted(obsolete_dirs, key=lambda p: len(p.parts), reverse=True):
+                if folder.is_dir() and not any(folder.iterdir()):
+                    folder.rmdir()
             self.data["exports"] = new_files
             self.data.pop("export_pending", None)
+            if options is not None:
+                self.data['export_settings'] = {
+                    'parent': options['parent'].strip(),
+                    'tiers': [{'id': tier['id'], 'name': tier['name'].strip(), 'repeat': tier['repeat']}
+                              for tier in options['tiers']],
+                    'assignments': options['assignments'].copy(),
+                }
+            else:
+                self.data.pop('export_settings', None)
             self.save()
         return len(selected)
 

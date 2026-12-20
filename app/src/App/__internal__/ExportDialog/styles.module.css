@@ -1,32 +1,164 @@
-.dialog[open] {
+.panel {
   display: grid;
-  gap: var(--review-space-4);
-  width: min(600px, 90vw);
-  height: fit-content;
-  max-height: 85dvh;
-  overflow: auto;
-  padding: var(--review-space-6);
-  background: var(--color-review-surface);
-  color: var(--color-review-ink);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
+.settings,
+.section {
+  display: grid;
+  align-content: start;
+  gap: var(--review-space-2);
   overflow-wrap: anywhere;
 }
-.dialog dl {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: var(--review-space-3);
-  padding-block: var(--review-space-3);
-  border-block: 1px solid var(--color-review-line);
+.settings,
+.panel > .section {
+  overflow: auto;
+  gap: var(--review-space-4);
 }
-.dialog dt,
-.dialog p {
+.settings .section {
+  padding: var(--review-space-4);
+  border: 1px solid var(--color-review-line);
+  border-radius: var(--review-panel-radius);
+}
+.section label,
+.section h4,
+.checks,
+.checks dd {
+  margin: 0;
+}
+.section p,
+.note,
+.tierRow,
+.checks dt,
+.sample > span:last-child {
   color: var(--color-review-muted);
 }
-.dialog details {
-  max-height: 150px;
-  overflow: auto;
-}
-.dialog footer {
+.row {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--review-space-3);
+}
+.row > span:last-child {
+  flex: none;
+}
+.pathRow,
+.tierRow,
+.filters,
+.checks {
+  display: grid;
+  align-items: center;
+  gap: var(--review-space-3);
+}
+.pathRow {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.tierRow {
+  grid-template-columns: 1fr 104px 1fr 72px var(--review-control-height);
+  font-variant-numeric: tabular-nums;
+}
+.tierRow input,
+.tierRow code {
+  color: var(--color-review-ink);
+}
+.tierRow button.iconButton {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+}
+.ellipsis {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.note {
+  line-height: 1.6;
+}
+.checks {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  background: var(--color-review-canvas);
+  border-radius: var(--review-panel-radius);
+  padding: var(--review-space-4);
+}
+.quality {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--review-space-3);
+}
+.filters {
+  grid-template-columns: 190px minmax(0, 1fr) auto auto;
+}
+.gallery {
+  overflow: auto;
+  display: grid;
+  align-content: start;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--review-space-2);
+  padding: var(--review-space-1);
+  margin: calc(-1 * var(--review-space-1));
+  scrollbar-gutter: stable;
+}
+.gallery p {
+  grid-column: 1 / -1;
+  padding: var(--review-space-6);
+  color: var(--color-review-muted);
+  text-align: center;
+}
+.sample {
+  position: relative;
+  display: grid;
+  padding: var(--review-space-1);
+  text-align: left;
+  font-size: var(--review-text-xs);
+}
+.sample img {
+  width: 100%;
+  object-fit: contain;
+  border-radius: var(--review-radius);
+  background: var(--color-review-canvas);
+  margin-block-end: var(--review-space-1);
+}
+.sample > .ellipsis {
+  padding-inline: var(--review-space-1);
+}
+.mark {
+  position: absolute;
+  top: var(--review-space-2);
+  left: var(--review-space-2);
+  width: 18px;
+  height: 18px;
+  background: var(--color-review-surface);
+  border: 1px solid var(--color-review-control);
+  border-radius: var(--review-space-1);
+}
+.sample[aria-pressed='true'] {
+  background: var(--color-review-tint);
+  border-color: var(--color-review-accent);
+}
+.sample[aria-pressed='true'] .mark {
+  border-color: var(--color-review-accent);
+  background: var(--color-review-accent);
+  color: var(--color-review-surface);
+}
+.sample:focus-visible {
+  outline: 1px solid var(--color-review-accent);
+  outline-offset: 0;
+  box-shadow: var(--review-control-focus-ring);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--review-space-2);
+  max-height: 120px;
+  overflow: auto;
+  padding: var(--review-space-1);
+}
+.actions button {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
