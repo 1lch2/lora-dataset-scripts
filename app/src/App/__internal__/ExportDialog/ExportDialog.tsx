@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import { selectDatasetDirectory } from '../../../api/client';
-import type { QualityTier, RunInfo } from '../../../api/types';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { previewExport, selectDatasetDirectory } from '../../../api/client';
+import type { ExportPreview, QualityTier, RunInfo } from '../../../api/types';
 import { NavigationIcon } from '../../../components/NavigationIcon';
 import { Select } from '../../../components/Select';
 import form from '../../../components/FormControls/styles.module.css';
@@ -89,46 +89,147 @@ function TierEditor({ tiers, counts, onChange }: TierEditorProps) {
   );
 }
 
-function ExportCheck({ state }: ExportDialogProps) {
+interface ExportCheckProps extends ExportDialogProps {
+  samples: { key: string; name: string; kind: string }[];
+  preview?: ExportPreview;
+  output: string;
+  problem: string;
+}
+
+function ExportCheck({ state, samples, preview, output, problem }: ExportCheckProps) {
   const v = useReviewContext();
+  const [filter, setFilter] = useState('all');
   const { config } = state;
   const roles = new Set(v.sources.map((source) => source.group));
   const missing = v.samples.filter((candidate) => !candidate.tag).length;
+  const errors = v.sources.filter((s) => s.error).length;
   const extra = state.drop_tags_override ?? config.drop_tags;
+  const byKey = new Map(samples.map((sample) => [sample.key, sample]));
+  const rows = (preview?.files ?? []).map((file) => {
+    const boundary = file.image.lastIndexOf('/');
+    const image = file.image.slice(boundary + 1);
+    const folder = boundary < 0 ? '' : file.image.slice(0, boundary);
+    const replaced = file.originalName.includes('#');
+    const numbered = file.originalName.replaceAll('#', '_') !== image;
+    const changes = [replaced && '# → _', numbered && '重名加序号'].filter(Boolean).join(' · ');
+    return { ...file, sample: byKey.get(file.key)!, image, folder, replaced, numbered, changes };
+  });
+  const replaced = rows.filter((row) => row.replaced).length;
+  const numbered = rows.filter((row) => row.numbered).length;
+  const unassigned = rows.filter((row) => !row.folder);
+  const filters = [
+    { id: 'all', label: '全部', rows },
+    { id: 'adjusted', label: '文件名调整', rows: rows.filter((row) => row.changes) },
+    { id: 'root', label: '未分档', rows: unassigned },
+  ];
+  const visible = filters.find((item) => item.id === filter)!.rows;
+  const previous = registeredFiles(state, output);
   return (
-    <div className={styles.section}>
-      <dl className={styles.checks}>
-        <dt>来源目录</dt>
-        <dd>{config.input_dir}</dd>
-        <dt>源图片</dt>
-        <dd>
-          {v.sources.length} 张 · {v.sources.filter((s) => s.error).length} 张异常
-        </dd>
-        <dt>训练样本</dt>
-        <dd>
-          {v.samples.length} 份 · 有效标签 {v.samples.length - v.untagged} 份
-        </dd>
-        <dt>待处理</dt>
-        <dd>
-          待审裁框 {v.pending} · 未打标 {missing} · 标签过期 {v.untagged - missing}
-        </dd>
-        <dt>首个标签</dt>
-        <dd>
-          {roles.size === 1 ? v.sources[0].group : '各自的角色名'} ({config.copyright})
-        </dd>
-        <dt>标签清理</dt>
-        <dd>移除内容分级和词表中的角色标签，保留人工补充的触发词。额外清理：{extra.join('、') || '无'}</dd>
-      </dl>
-      <h4 className={form.fieldTitle}>导出清单</h4>
-      <p>包含全部已接受样本，标签页的筛选和勾选不影响导出。导出时会核对源文件指纹。</p>
-      {v.sources.map((s) => (
-        <div className={styles.row} key={s.id}>
-          <span className={styles.ellipsis} title={s.relative}>
-            {s.relative}
-          </span>
-          <span>{s.candidates.filter((c) => c.status === 'accepted').length} 份</span>
+    <div className={styles.checkPage}>
+      <div className={styles.summary}>
+        <dl className={styles.checks}>
+          <dt>来源目录</dt>
+          <dd className={styles.ellipsis} title={config.input_dir}>
+            {config.input_dir}
+          </dd>
+          <dt>导出目录</dt>
+          <dd className={styles.ellipsis} title={output}>
+            {output || '未填写'}
+          </dd>
+          <dt>导出范围</dt>
+          <dd>
+            {v.sources.length} 张源图 · {samples.length} 份已接受样本 · {samples.length - v.untagged}{' '}
+            份有效标签，不受标签页筛选影响
+          </dd>
+          {(errors > 0 || v.pending > 0 || v.untagged > 0) && (
+            <>
+              <dt>待处理</dt>
+              <dd className='bad'>
+                源图异常 {errors} · 待审裁框 {v.pending} · 未打标 {missing} · 标签过期 {v.untagged - missing}
+              </dd>
+            </>
+          )}
+          <dt>首个标签</dt>
+          <dd>
+            {roles.size === 1 ? v.sources[0].group : '各自的角色名'} ({config.copyright})
+          </dd>
+          <dt>标签清理</dt>
+          <dd>
+            移除内容分级和词表中的角色标签，保留人工补充的触发词。
+            {extra.length > 0 && `额外移除 ${extra.join('、')}。`}
+          </dd>
+        </dl>
+        {preview && (
+          <div className={styles.notices}>
+            {unassigned.length > 0 && (
+              <p>
+                <strong>{unassigned.length} 组未分档</strong>，图片和 TXT 将直接写入数据集根目录。
+              </p>
+            )}
+            {(replaced > 0 || numbered > 0) && (
+              <p>
+                {replaced > 0 && (
+                  <>
+                    <strong>{replaced} 组文件名</strong>中的 # 将替换为下划线（_）。
+                  </>
+                )}
+                {numbered > 0 && (
+                  <>
+                    为避免重名，<strong>{numbered} 组图片和 TXT</strong> 将同步追加序号。
+                  </>
+                )}
+              </p>
+            )}
+            {previous?.pending && <p className='bad'>检测到未完成的导出，将重新写入。</p>}
+            {!!previous?.count && (
+              <p>此目录已登记 {previous.count} 个文件，重新导出会更新或移除这些文件，包括外部修改。</p>
+            )}
+          </div>
+        )}
+      </div>
+      <div className={styles.row}>
+        <h4 className={form.fieldTitle}>导出清单</h4>
+        {preview && (
+          <div className={form.segmented} role='group' aria-label='筛选导出清单'>
+            {filters.map((item) => (
+              <button key={item.id} aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>
+                {item.label} {item.rows.length}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {!preview ? (
+        <p className={styles.note} role='status'>
+          {problem || '正在生成文件清单…'}
+        </p>
+      ) : (
+        <div key={filter} className={styles.fileList} tabIndex={0} aria-label='导出文件明细'>
+          <table>
+            <thead>
+              <tr>
+                <th>源文件</th>
+                <th>类型</th>
+                <th>导出图片（配同名 TXT）</th>
+                <th>存放目录</th>
+                <th>文件名调整</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((row) => (
+                <tr key={row.key}>
+                  <td title={row.sample.name}>{row.sample.name}</td>
+                  <td>{row.sample.kind}</td>
+                  <td title={`${row.image}\n${row.caption.split('/').pop()}`}>{row.image}</td>
+                  <td title={row.folder || '未分档，保存在根目录'}>{row.folder || '根目录'}</td>
+                  <td>{row.changes || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!visible.length && <p>没有符合条件的文件。</p>}
         </div>
-      ))}
+      )}
     </div>
   );
 }
@@ -188,11 +289,34 @@ export function ExportDialog({ state }: ExportDialogProps) {
   const tierNames = new Map(tiers.map((tier) => [tier.id, tier.name.trim()]));
   const invalidTier = tierError(tiers);
   const ready = v.ready && samples.length > 0 && !v.untagged;
-  const problem = !state.export_locations
+  const settingsProblem = !state.export_locations
     ? '请重启 WebUI 服务以使用新版导出。'
     : !parent.trim()
       ? '请输入导出位置。'
-      : invalidTier || (!ready ? '请在「导出检查」中核对源图、裁框和标签。' : '');
+      : invalidTier;
+  const checking = section.id === 'check';
+  const problem =
+    settingsProblem ||
+    (selected.size ? `还有 ${selected.size} 张已选图片，请在「质量分档」中设置分档或清空选择。` : '') ||
+    (!ready ? '请在「导出检查」中核对源图、裁框和标签。' : '');
+  const exportSettings = {
+    parent: parent.trim() === defaults.parent ? '' : parent.trim(),
+    tiers: tiers.map((tier) => ({ ...tier, name: tier.name.trim() })),
+    assignments,
+  };
+  const preview = useQuery({
+    queryKey: ['exportPreview', state.config.run_dir, state.updated_at, checking ? exportSettings : null],
+    enabled: checking && !problem && !v.processing,
+    queryFn: async () => {
+      const result = await previewExport(state.config.run_dir, exportSettings, v.session.token);
+      const keys = new Set(samples.map((sample) => sample.key));
+      if (keys.size !== result.files.length || result.files.some((file) => !keys.has(file.key)))
+        throw Error('数据集样本已变化，请刷新后重新导出。');
+      return result;
+    },
+    retry: false,
+    gcTime: 0,
+  });
   const options = [
     { value: 'all', label: `全部图片 · ${samples.length}` },
     { value: 'selected', label: `已选图片 · ${selected.size}` },
@@ -229,11 +353,7 @@ export function ExportDialog({ state }: ExportDialogProps) {
   }
   async function handleExport() {
     setError(undefined);
-    const message = await v.confirmExport({
-      parent: parent.trim() === defaults.parent ? '' : parent.trim(),
-      tiers: tiers.map((tier) => ({ ...tier, name: tier.name.trim() })),
-      assignments,
-    });
+    const message = await v.confirmExport(exportSettings);
     setError(message);
   }
   const disabled = v.processing || picker.isPending;
@@ -258,6 +378,7 @@ export function ExportDialog({ state }: ExportDialogProps) {
                 role='tab'
                 aria-controls='exportPanel'
                 aria-selected={section === item}
+                disabled={disabled}
                 tabIndex={section === item ? 0 : -1}
                 onClick={() => setSection(item)}
               >
@@ -330,6 +451,7 @@ export function ExportDialog({ state }: ExportDialogProps) {
                     </button>
                   </div>
                   <p>数据集目录　{parent.trim() ? output : '—'}</p>
+                  <p>导出时，图片和同名 TXT 文件名中的 # 会替换为下划线（_），原文件不变。</p>
                   {picker.error && (
                     <p role='alert' className='bad'>
                       {picker.error.message}
@@ -413,26 +535,42 @@ export function ExportDialog({ state }: ExportDialogProps) {
                 </div>
               </div>
             )}
-            {section.id === 'check' && <ExportCheck state={state} />}
+            {checking && (
+              <ExportCheck
+                state={state}
+                samples={samples}
+                preview={preview.data}
+                output={preview.data?.output ?? (parent.trim() ? output : '')}
+                problem={problem || preview.error?.message || ''}
+              />
+            )}
           </div>
           <footer>
             <p role='status'>
               {error ||
                 problem ||
-                (selected.size
-                  ? `还有 ${selected.size} 张已选图片，请先设置分档或清空选择。`
-                  : `共 ${samples.length} 组图片与 TXT · 根目录 ${rootCount} 组 · 已分档 ${samples.length - rootCount} 组`)}
+                `共 ${samples.length} 组图片与 TXT · 根目录 ${rootCount} 组 · 已分档 ${samples.length - rootCount} 组`}
             </p>
             <button disabled={disabled} onClick={v.closeExport}>
               取消
             </button>
-            <button
-              className='primary'
-              disabled={disabled || !!problem || !!selected.size}
-              onClick={handleExport}
-            >
-              {v.processing ? '正在导出…' : '开始导出'}
-            </button>
+            {checking ? (
+              <button
+                className='primary'
+                disabled={disabled || !!problem || !preview.isSuccess || preview.isFetching}
+                onClick={handleExport}
+              >
+                {v.processing ? '正在导出…' : '导出'}
+              </button>
+            ) : (
+              <button
+                className='primary'
+                disabled={disabled || !!settingsProblem || (section.id === 'quality' && !!selected.size)}
+                onClick={() => setSection(section.id === 'settings' ? SECTIONS[1] : SECTIONS[2])}
+              >
+                下一步
+              </button>
+            )}
           </footer>
         </div>
       </div>

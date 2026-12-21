@@ -913,6 +913,18 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     self.reply(200, {"ok": True, "result": {}})
                     return
                 action = data.get('action')
+                if action == 'preview_export':
+                    with mutex:
+                        if data.get('runDir') != str(directory):
+                            raise ValueError('当前数据集已变化，请刷新后重试')
+                        if job['status'] == 'running':
+                            raise ValueError('任务正在运行，完成后可预览导出清单')
+                        options = data.get('exportSettings')
+                        if not isinstance(options, dict):
+                            raise ValueError('导出设置无效')
+                        result = load_run(directory).preview_export(options)
+                    self.reply(200, {'ok': True, 'result': result})
+                    return
                 if action == 'describe_costume':
                     with mutex:
                         requested = data.get('runDir')

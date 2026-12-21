@@ -10,8 +10,7 @@
   gap: var(--review-space-2);
   overflow-wrap: anywhere;
 }
-.settings,
-.panel > .section {
+.settings {
   overflow: auto;
   gap: var(--review-space-4);
 }
@@ -38,9 +37,6 @@
   justify-content: space-between;
   align-items: center;
   gap: var(--review-space-3);
-}
-.row > span:last-child {
-  flex: none;
 }
 .pathRow,
 .tierRow,
@@ -75,12 +71,90 @@
 .note {
   line-height: 1.6;
 }
+.checkPage {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: var(--review-space-3);
+  min-height: 0;
+}
+.checkPage h4 {
+  margin: 0;
+}
+.checkPage .row button {
+  flex: none;
+  padding-inline: var(--review-space-3);
+}
+.summary {
+  max-height: 260px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border-radius: var(--review-panel-radius);
+  background: var(--color-review-canvas);
+  padding: var(--review-space-3) var(--review-space-4);
+}
 .checks {
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
+  row-gap: var(--review-space-1);
+}
+.notices:not(:empty) {
+  display: grid;
+  gap: var(--review-space-1);
+  margin-top: var(--review-space-2);
+  padding-top: var(--review-space-2);
+  border-top: 1px solid var(--color-review-line);
+}
+.fileList {
+  overflow: auto;
+  border: 1px solid var(--color-review-line);
+  border-radius: var(--review-radius);
+  font-size: var(--review-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.fileList:focus-visible {
+  outline: none;
+  border-color: var(--color-review-accent);
+  box-shadow: var(--review-control-focus-ring);
+}
+.fileList table {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+  text-align: left;
+}
+.fileList :is(th, td) {
+  padding: var(--review-space-1) var(--review-space-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fileList th {
+  position: sticky;
+  top: 0;
   background: var(--color-review-canvas);
-  border-radius: var(--review-panel-radius);
+  color: var(--color-review-muted);
+  font-weight: 500;
+  border-bottom: 1px solid var(--color-review-line);
+}
+.fileList th:nth-child(2) {
+  width: 84px;
+}
+.fileList th:nth-child(4) {
+  width: 108px;
+}
+.fileList th:nth-child(5) {
+  width: 130px;
+}
+.fileList tr + tr td {
+  border-top: 1px solid var(--color-review-line);
+}
+.fileList tbody tr:hover {
+  background: var(--color-review-canvas);
+}
+.fileList p {
+  text-align: center;
   padding: var(--review-space-4);
+  color: var(--color-review-muted);
 }
 .quality {
   display: grid;

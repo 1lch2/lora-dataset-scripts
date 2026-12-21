@@ -11,6 +11,7 @@ import tempfile
 import time
 import uuid
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -115,6 +116,16 @@ def _quality_folders(options):
     if any(not isinstance(tier, str) or tier not in folders for tier in assignments.values()):
         raise ValueError('所选质量档位不存在')
     return {sample: folders[tier] for sample, tier in assignments.items()}
+
+
+@dataclass
+class _ExportPair:
+    source: dict
+    candidate: dict
+    source_image: Path
+    original_name: str
+    image: Path
+    caption: Path
 
 
 def _check_export_files(output, previous, pending):
@@ -704,14 +715,14 @@ class Run:
             raise ValueError('部分分档图片已失效，请重新选择')
         return output, folders
 
-    def export(self, options=None):
-        output, folders = self.export_target(options)
-        self.read_tag_files()
+    def _export_pairs(self, folders, *, verify_sources):
+        """预览和写入使用相同的命名顺序，只有正式导出需要逐张核对源文件指纹。"""
         sources = [s for s in self.data["sources"].values() if s.get("active", True)]
         selected = []
         for source in sources:
-            if (source.get("error") or not Path(source["source_path"]).is_file()
-                    or file_digest(source["source_path"]) != source["fingerprint"]):
+            if source.get("error") or (verify_sources and (
+                    not Path(source["source_path"]).is_file()
+                    or file_digest(source["source_path"]) != source["fingerprint"])):
                 raise ValueError("输入已变化或 图片准备失败，请先重新处理")
             if any(c["status"] == "pending" for c in source["candidates"]):
                 raise ValueError("仍有待审核裁框，请接受或删除后再导出")
@@ -722,6 +733,44 @@ class Run:
                     selected.append((source, candidate))
         if not selected:
             raise ValueError("没有可导出的图片")
+        used_stems = {}
+        pairs = []
+        for source, candidate in sorted(selected, key=lambda pair: (pair[0]['relative'], pair[1]['id'])):
+            image_path = asset(self.directory, candidate['tag']['image'])
+            if candidate['kind'] == 'full' and self.preserve_filename(source):
+                image_path = asset(self.directory, source['original']) if source.get('original_backup') else Path(source['source_path'])
+                filename = Path(source['relative']).name
+                caption_suffix = Path(source.get('caption_name', 'caption.txt')).suffix
+            else:
+                filename = f"{source['id']}_{candidate['id']}{image_path.suffix}"
+                caption_suffix = '.txt'
+            folder = folders.get(f"{source['id']}/{candidate['id']}", '')
+            image = Path(folder) / filename.replace('#', '_')
+            # 替换后可能与已有文件同名，不同扩展名的图片也会争用同一个 TXT。
+            stem = image.stem
+            key = folder, stem.casefold()
+            index = used_stems.get(key, 1)
+            while (folder, image.stem.casefold()) in used_stems:
+                index += 1
+                image = image.with_stem(f'{stem}_{index}')
+            used_stems[key] = index
+            used_stems.setdefault((folder, image.stem.casefold()), 1)
+            pairs.append(_ExportPair(source, candidate, image_path, filename, image, image.with_suffix(caption_suffix)))
+        return pairs
+
+    def preview_export(self, options):
+        output, folders = self.export_target(options)
+        pairs = self._export_pairs(folders, verify_sources=False)
+        return {'output': str(output), 'files': [
+            {'key': f"{pair.source['id']}/{pair.candidate['id']}", 'originalName': pair.original_name,
+             'image': pair.image.as_posix(), 'caption': pair.caption.as_posix()}
+            for pair in pairs
+        ]}
+
+    def export(self, options=None):
+        output, folders = self.export_target(options)
+        self.read_tag_files()
+        pairs = self._export_pairs(folders, verify_sources=True)
         csv_path = Path(self.config["tags_csv"])
         if not self.config["tags_csv"] or not csv_path.is_file():
             raise ValueError(f"未找到 EVA02-Large 标签词表：{csv_path}，请检查项目 data/tags 资源是否完整")
@@ -741,37 +790,17 @@ class Run:
             # 标签清理仍按角色分组，导出文件仅按用户指定的质量分档分目录。
             captions = Path(temporary) / 'captions'
             caption_outputs = []
-            used_stems = {}
             extra_drop = self.data.get("drop_tags_override", self.config["drop_tags"])
             drop = character_tags | {normalize(t) for t in extra_drop}
-            for source, candidate in sorted(selected, key=lambda pair: (pair[0]['relative'], pair[1]['id'])):
+            for pair in pairs:
+                source, candidate = pair.source, pair.candidate
                 tag = candidate["tag"]
                 name = f"{source['id']}_{candidate['id']}"
-                image_path = asset(self.directory, tag["image"])
-                if candidate['kind'] == 'full' and self.preserve_filename(source):
-                    image_path = asset(self.directory, source['original']) if source.get('original_backup') else Path(source['source_path'])
-                    filename = Path(source['relative']).name
-                    caption_suffix = Path(source.get('caption_name', 'caption.txt')).suffix
-                else:
-                    filename = f'{name}{image_path.suffix}'
-                    caption_suffix = '.txt'
-                folder = folders.get(f"{source['id']}/{candidate['id']}", '')
-                relative_image = Path(folder) / filename
-                # 不同图片扩展名也会争用同一个 TXT，因此按目录和主文件名成对消歧。
-                stem = relative_image.stem
-                key = folder, stem.casefold()
-                index = used_stems.get(key, 1)
-                while (folder, relative_image.stem.casefold()) in used_stems:
-                    index += 1
-                    relative_image = relative_image.with_stem(f'{stem}_{index}')
-                used_stems[key] = index
-                used_stems.setdefault((folder, relative_image.stem.casefold()), 1)
-                relative_caption = relative_image.with_suffix(caption_suffix)
-                destination = asset(staging, relative_image)
+                destination = asset(staging, pair.image)
                 if destination.exists():
-                    raise ValueError(f'导出文件名冲突：{relative_image}')
+                    raise ValueError(f'导出文件名冲突：{pair.image}')
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(image_path, destination)
+                shutil.copyfile(pair.source_image, destination)
                 protected = manual_additions(tag)
                 tags = [t for t in caption_tags(tag["tags"]) if t not in drop or t in protected]
                 # Existing caption routine skips an empty file; seed its identity in that case.
@@ -779,7 +808,7 @@ class Run:
                 caption_file = asset(captions, Path(source['group']) / f'{name}.txt')
                 caption_file.parent.mkdir(parents=True, exist_ok=True)
                 caption_file.write_text(caption, encoding='utf-8')
-                caption_outputs.append((caption_file, relative_caption))
+                caption_outputs.append((caption_file, pair.caption))
             process_text_files_in_dataset(str(captions), self.config["copyright"])
             for caption_file, relative in caption_outputs:
                 destination = asset(staging, relative)
@@ -840,7 +869,7 @@ class Run:
             else:
                 self.data.pop('export_settings', None)
             self.save()
-        return len(selected)
+        return len(pairs)
 
 
 def normalize(tag):

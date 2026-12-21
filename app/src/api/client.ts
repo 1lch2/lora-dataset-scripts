@@ -6,6 +6,8 @@ import type {
   DatasetOpenResult,
   EditRequest,
   EditResult,
+  ExportPreview,
+  ExportSettings,
   JobInfo,
   LoraFilesInfo,
   LoraRenameChange,
@@ -66,6 +68,14 @@ export const openDataset = (runDir: string, token: string) =>
   request<DatasetOpenResult>('/api/datasets/open', { runDir }, token);
 export const updateReview = (data: EditRequest, token: string) =>
   request<EditResult>('/api/edit', data, token);
+export const previewExport = async (runDir: string, exportSettings: ExportSettings, token: string) => {
+  const { result } = await request<{ result: ExportPreview }>(
+    '/api/edit',
+    { action: 'preview_export', runDir, exportSettings },
+    token,
+  );
+  return result;
+};
 export const unloadForgeCheckpoint = (token: string) =>
   request<{ ok: boolean }>('/api/forge/unload-checkpoint', {}, token);
 

@@ -62,6 +62,16 @@ export interface ExportSettings {
   tiers: QualityTier[];
   assignments: Record<string, string>;
 }
+export interface ExportFile {
+  key: string;
+  originalName: string;
+  image: string;
+  caption: string;
+}
+export interface ExportPreview {
+  output: string;
+  files: ExportFile[];
+}
 export interface RunInfo {
   export_dir: string;
   export_locations: Record<string, { count: number; pending: boolean }>;
