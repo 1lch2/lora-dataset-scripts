@@ -30,7 +30,7 @@
   flex: 1;
 }
 .notice {
-  height: auto;
+  height: fit-content;
   width: 460px;
   margin: auto;
   padding: var(--review-space-6);
@@ -106,22 +106,6 @@
 
 .modelMenu > div:is(:hover, [data-active='true']) {
   background: var(--color-review-tint);
-}
-
-.concurrencyField {
-  display: grid;
-  gap: var(--review-space-1);
-}
-
-.concurrencyRow {
-  display: flex;
-  align-items: center;
-  gap: var(--review-space-2);
-  max-width: 360px;
-}
-
-.concurrencyRow > input {
-  flex: 1;
 }
 
 .advanced {

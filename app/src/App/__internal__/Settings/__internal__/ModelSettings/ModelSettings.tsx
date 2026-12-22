@@ -3,8 +3,6 @@ import { useMutation } from '@tanstack/react-query';
 import { getAllAuditModelList } from '../../../../../api/client';
 import { useReviewContext } from '../../../../../review/context';
 import { DisclosureSummary } from '../../../../../components/DisclosureSummary';
-import formStyles from '../../../../../components/FormControls/styles.module.css';
-import { RangeInput } from '../../../../../components/RangeInput';
 import { Select } from '../../../../../components/Select';
 import { Switch } from '../../../../../components/Switch';
 import type {
@@ -45,8 +43,6 @@ const ENDPOINT_PRESETS = {
   deepseek: { endpoint: 'https://api.deepseek.com', model: 'deepseek-flash' },
   'openai-official': { endpoint: 'https://api.openai.com/v1', model: '' },
 };
-const MIN_CONCURRENCY = 1;
-const MAX_CONCURRENCY = 16;
 
 interface ExternalModelFieldProps {
   model: string;
@@ -236,7 +232,6 @@ export function ModelSettings({
 }: ModelSettingsProps) {
   const { session } = useReviewContext();
   const { local, external } = value;
-  const concurrencyId = useId();
   const apiKeyHintId = useId();
   const noticeId = useId();
   const notice = useRef<HTMLDialogElement>(null);
@@ -300,22 +295,6 @@ export function ModelSettings({
       >
         <p>标签检查和角色触发词共用本机模型。请填写支持图片输入的兼容接口。</p>
         <ModelConnectionFields options={local} onChange={handleLocalChange} />
-        <div className={styles.concurrencyField}>
-          <label htmlFor={concurrencyId}>标签检查并发请求数（本地和外部合计）</label>
-          <div className={styles.concurrencyRow}>
-            <RangeInput
-              id={concurrencyId}
-              min={MIN_CONCURRENCY}
-              max={MAX_CONCURRENCY}
-              step={1}
-              value={local.concurrency}
-              onChange={(event) => handleLocalChange({ concurrency: event.currentTarget.valueAsNumber })}
-            />
-            <output className={formStyles.valueBadge} htmlFor={concurrencyId}>
-              {local.concurrency}
-            </output>
-          </div>
-        </div>
         <AdvancedOptions>
           <GenerationFields options={local} onChange={handleLocalChange} useProjectDefaults />
           <p>输出上限包含思考和最终答复，留空使用 8192。采样参数留空时使用模型服务的默认值。</p>

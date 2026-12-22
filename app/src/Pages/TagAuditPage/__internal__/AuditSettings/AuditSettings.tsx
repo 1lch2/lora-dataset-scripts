@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { useReviewContext } from '../../../../review/context';
 import formStyles from '../../../../components/FormControls/styles.module.css';
+import { RangeInput } from '../../../../components/RangeInput';
 import { splitTags } from '../../../../review/utils';
 import { TagAutocomplete } from '../../../../components/TagAutocomplete';
 import type { RatingTag, TagAuditExternalFilter } from '../../../../api/types';
@@ -14,6 +15,36 @@ const CHECK_SCOPES = [
   { value: 'all', label: '全部启用' },
 ] as const;
 
+interface ConcurrencyFieldProps {
+  label: string;
+  value: number;
+  disabled: boolean;
+  onChange: (value: number) => void;
+}
+
+function ConcurrencyField({ label, value, disabled, onChange }: ConcurrencyFieldProps) {
+  const id = useId();
+  return (
+    <div className='grid gap-1'>
+      <label htmlFor={id}>{label}</label>
+      <div className='flex items-center gap-2'>
+        <RangeInput
+          id={id}
+          min={1}
+          max={16}
+          step={1}
+          value={value}
+          disabled={disabled}
+          onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
+        />
+        <output className={formStyles.valueBadge} htmlFor={id}>
+          {value}
+        </output>
+      </div>
+    </div>
+  );
+}
+
 export function AuditSettings({
   options,
   costumeDescriptionModel,
@@ -23,6 +54,7 @@ export function AuditSettings({
   disabled,
   unloadingForge,
   onOptionsChange,
+  onConcurrencyChange,
   onSaveFilter,
   onForbiddenChange,
   onUnloadForge,
@@ -69,9 +101,13 @@ export function AuditSettings({
                 </button>
               )}
             </div>
-            <p>
-              {options.model} · 并发 {options.concurrency}
-            </p>
+            <p>{options.model}</p>
+            <ConcurrencyField
+              label='本地模型并发请求数'
+              value={options.concurrency}
+              disabled={disabled}
+              onChange={(value) => onConcurrencyChange('concurrency', value)}
+            />
           </section>
           <fieldset
             className={`${formStyles.fieldCard} ${styles.card}`}
@@ -126,6 +162,12 @@ export function AuditSettings({
               )}
             </div>
             <p>{costumeDescriptionModel?.model || '未启用外部模型，当前检查使用本地模型。'}</p>
+            <ConcurrencyField
+              label='外部模型并发请求数'
+              value={options.externalConcurrency ?? 1}
+              disabled={disabled || !costumeDescriptionModel}
+              onChange={(value) => onConcurrencyChange('externalConcurrency', value)}
+            />
           </section>
           <fieldset
             className={`${formStyles.fieldCard} ${styles.card}`}

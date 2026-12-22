@@ -84,6 +84,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
     mutex = threading.RLock()
     static = DIST.resolve()
     job = {"id": None, "status": "idle", "action": None, "errors": [], "total": 0, "done": 0}
+    audit_stop = threading.Event()
     template = dict(config if config is not None else Run.load(directory).config if directory else {})
     # 代理与共享模型属于本机设置，不进入数据集导入模板。
     system = {key: template.pop(key, default) for key, default in SYSTEM_DEFAULTS.items()}
@@ -103,7 +104,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
         models = system['model_settings']
         if models is None or not isinstance(options, dict):
             return options
-        return {**models['local'], 'visual': options.get('visual', True),
+        limits = {key: options[key] for key in ('concurrency', 'externalConcurrency') if key in options}
+        return {**models['local'], **limits, 'visual': options.get('visual', True),
                 'forbidden': options.get('forbidden', [])}
 
     analysis_only = directory is None and config is None
@@ -338,13 +340,16 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             job['failedCount'] += 1
 
                     if specialty:
-                        run_specialty_check(run, audit_progress, report_failure, **specialty)
+                        run_specialty_check(run, audit_progress, report_failure, stop=audit_stop, **specialty)
                     else:
                         for feature in features:
                             with mutex:
+                                if audit_stop.is_set():
+                                    break
                                 job['auditFeature'] = feature
                             audit_run(run, audit, audit_progress, feature['id'] if feature else None, report_failure,
-                                      retry=audit_retry, costume_reference=costume_reference, routing=routing)
+                                      retry=audit_retry, costume_reference=costume_reference, routing=routing,
+                                      stop=audit_stop)
                             with mutex:
                                 offset = job['done']
                             remaining -= 1
@@ -365,7 +370,10 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     errors = run.tag_all() if action == "start_tag" else []
                 count = run.export(export_options) if action == "export" else None
             with mutex:
-                job.update(status="failed" if errors else "complete", errors=errors, count=count)
+                status = 'failed' if errors else 'complete'
+                if action == 'start_audit' and audit_stop.is_set():
+                    status = 'stopped'
+                job.update(status=status, errors=errors, count=count)
         except Exception as error:
             with mutex:
                 job.update(status="failed", errors=[str(error)])
@@ -458,6 +466,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         if reference:
                             target_count -= sum(s['id'] == reference['source'] and c['id'] == reference['candidate']
                                                 for s, c in samples)
+                            audit_total = target_count
                         models = audit_models(audit, routing, target_count)
                     if not audit_retry:
                         category = 'costume' if costume else 'feature' if audit_features else 'anomaly'
@@ -484,6 +493,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     if action == "export" and any(not run.current_tag(s, c)
                                               for s in sources for c in s["candidates"] if c["status"] == "accepted"):
                         raise ValueError("请先完成所有接受样本的打标")
+            audit_stop.clear()
             job.update(id=secrets.token_hex(8), status="running", action=action, errors=[], count=None,
                        total=audit_total, done=0, explicitTagging=tagging is not None,
                        auditFeature=audit_features[0] if audit_features else None, auditModels=models,
@@ -654,7 +664,10 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             if system['model_settings'] is not None:
                                 audit.setdefault('findings', [])
                                 audit.setdefault('batches', [])
-                                audit['options'] = audit_options(audit.get('options', {}))
+                                options = audit.get('options', {})
+                                if 'externalConcurrency' not in options:
+                                    options.pop('concurrency', None)
+                                audit['options'] = audit_options(options)
                                 audit['costumeDescriptionModel'] = external_model(run)
                             data['tag_audit'] = audit
                         data['datasetLoaded'] = True
@@ -687,8 +700,10 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 elif route.path == "/api/job":
                     with mutex:
                         data = dict(job)
-                    if data.get('action') != 'start_audit' or data['status'] != 'running':
-                        data.pop('auditModels', None)
+                        if data.get('action') == 'start_audit' and data['status'] == 'running':
+                            data['stopping'] = audit_stop.is_set()
+                        else:
+                            data.pop('auditModels', None)
                     if data.get('action') == 'start_tag' and not data.get('explicitTagging'):
                         run = load_run(directory)
                         samples = [(s, c) for s in run.data["sources"].values() if s.get("active", True)
@@ -913,6 +928,14 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     self.reply(200, {"ok": True, "result": {}})
                     return
                 action = data.get('action')
+                if action == 'stop_audit':
+                    with mutex:
+                        if job['action'] != 'start_audit' or job['id'] != data.get('jobId'):
+                            raise ValueError('检查任务已变化，请刷新后重试')
+                        if job['status'] == 'running':
+                            audit_stop.set()
+                    self.reply(200, {'ok': True, 'result': {}})
+                    return
                 if action == 'preview_export':
                     with mutex:
                         if data.get('runDir') != str(directory):

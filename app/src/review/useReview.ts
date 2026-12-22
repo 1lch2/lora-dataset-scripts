@@ -57,6 +57,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   const [reviewAdvance, setReviewAdvance] = useState(0);
   const [datasetSwitching, setDatasetSwitching] = useState(false);
   const handledJob = useRef<string | undefined>(undefined);
+  const runningAudit = useRef<string | undefined>(undefined);
   const lastReviewStage = useRef<ReviewStage | undefined>(undefined);
   const mutation = useMutation({
     mutationFn: (data: EditRequest) => updateReview(data, session.token),
@@ -145,11 +146,27 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     setToast(null);
   }
   useEffect(() => {
-    if (job.status === 'running') setFailure(undefined);
+    if (job.status === 'running') {
+      setFailure(undefined);
+      if (job.action === 'start_audit') runningAudit.current = job.id;
+    }
     if (job.action === 'denoise' || job.action === 'denoise_models' || job.action === 'scunet') return;
-    if (!job.id || job.id === handledJob.current || !['complete', 'failed'].includes(job.status) || busy)
+    if (
+      !job.id ||
+      job.id === handledJob.current ||
+      !['complete', 'failed', 'stopped'].includes(job.status) ||
+      busy
+    )
       return;
     handledJob.current = job.id;
+    if (job.status === 'stopped' && job.action === 'start_audit') {
+      const failures = job.failedCount ? `（其中失败 ${job.failedCount} 份）` : '';
+      const message = `标签检查任务已终止，已完成 ${job.done} 份${failures}，未完成 ${job.total - job.done} 份。`;
+      setJobStatus(message);
+      if (runningAudit.current === job.id) showToast(message, 'info');
+      void client.invalidateQueries({ queryKey: ['run'] });
+      return;
+    }
     if (job.status === 'failed') {
       const taggingFailed = job.action === 'start_tag';
       showFailure({

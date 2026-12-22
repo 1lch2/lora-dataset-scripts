@@ -523,13 +523,18 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
   const costumeMode = mode === 'costume';
   const [visual, setVisual] = useState(audit?.options?.visual ?? true);
   const sharedModels = v.settings.data?.values.model_settings;
+  const [concurrency, setConcurrency] = useState(() => ({
+    concurrency: audit?.options?.concurrency ?? sharedModels?.local.concurrency ?? 1,
+    externalConcurrency: audit?.options?.externalConcurrency ?? 1,
+  }));
   const options = useMemo(
     () => ({
       ...(sharedModels ?? getDatasetModels(audit)).local,
+      ...concurrency,
       visual,
       forbidden: audit?.options?.forbidden ?? [],
     }),
-    [sharedModels, audit, visual],
+    [sharedModels, audit, visual, concurrency],
   );
   const modelSummary = useMemo(
     () => getAuditModelSummary(section, feature?.id, audit, options, v.job),
@@ -708,7 +713,24 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
     v.job.action === 'start_audit' &&
     v.job.status === 'running' &&
     !v.job.auditSpecialty &&
-    (!costumeMode || v.job.auditCostume);
+    !!v.job.auditCostume === costumeMode &&
+    !!v.job.auditFeature === featureMode;
+  const stopMutation = useMutation({
+    mutationFn: (jobId: string) => updateReview({ action: 'stop_audit', jobId }, v.session.token),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['job'] }),
+    onError: (error: Error) => v.showToast(error.message, 'error'),
+  });
+  const stopping = stopMutation.isPending || v.job.stopping;
+  const stopButton = (
+    <button
+      type='button'
+      className='primary'
+      disabled={!v.job.id || stopping}
+      onClick={() => v.job.id && stopMutation.mutate(v.job.id)}
+    >
+      {stopping ? '正在停止，等待已发送请求返回…' : '停止检查'}
+    </button>
+  );
   const refresh = () => client.invalidateQueries({ queryKey: ['run'] });
   const mutation = useMutation({
     mutationFn: (data: AuditEditRequest) => updateReview(data, v.session.token),
@@ -1623,25 +1645,29 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
               {featureMode ? '或修改特征的目标标签。' : '。'}
             </p>
           ) : null}
-          <button
-            className='primary'
-            type={costumeMode ? 'submit' : 'button'}
-            form={costumeMode ? costumeFormId : undefined}
-            disabled={
-              disabled ||
-              !eligible ||
-              (!anomalyMode && !!conflict.length) ||
-              (featureMode && (!checkedFeatures.length || !!form || !!blockedFeatures.length)) ||
-              (costumeMode && (!costumeSample || !!costumeReferenceError))
-            }
-            onClick={costumeMode ? undefined : () => handleStartAudit()}
-          >
-            {costumeMode
-              ? '确认描述并运行换装检查'
-              : featureMode
-                ? `检查所选特征（${checkedFeatures.length}）`
-                : '运行检查，不改标签'}
-          </button>
+          {activeAudit ? (
+            stopButton
+          ) : (
+            <button
+              className='primary'
+              type={costumeMode ? 'submit' : 'button'}
+              form={costumeMode ? costumeFormId : undefined}
+              disabled={
+                disabled ||
+                !eligible ||
+                (!anomalyMode && !!conflict.length) ||
+                (featureMode && (!checkedFeatures.length || !!form || !!blockedFeatures.length)) ||
+                (costumeMode && (!costumeSample || !!costumeReferenceError))
+              }
+              onClick={costumeMode ? undefined : () => handleStartAudit()}
+            >
+              {costumeMode
+                ? '确认描述并运行换装检查'
+                : featureMode
+                  ? `检查所选特征（${checkedFeatures.length}）`
+                  : '运行检查，不改标签'}
+            </button>
+          )}
           {audit?.costumeDescriptionModel && audit.externalFilter && (!anomalyMode || options.visual) && (
             <p>启动前将预览符合条件的图片，可确认发送或全部使用本地模型。</p>
           )}
@@ -1715,6 +1741,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
           {item === mode ? checkContent : null}
           {item === 'specialty' ? (
             <SpecialtyAudit
+              stopButton={stopButton}
               options={options}
               disabled={disabled}
               onBatch={(auditRunId) =>
@@ -1728,6 +1755,9 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
           ) : null}
           {item === 'settings' ? (
             <AuditSettings
+              onConcurrencyChange={(field, value) =>
+                setConcurrency((current) => ({ ...current, [field]: value }))
+              }
               options={options}
               costumeDescriptionModel={audit?.costumeDescriptionModel}
               externalFilter={audit?.externalFilter}

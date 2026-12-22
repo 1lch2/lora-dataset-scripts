@@ -19,7 +19,7 @@ from core.dataset_pipeline.datasets import import_sources
 from core.dataset_pipeline.feature_audit import edit_feature
 from webui.server import make_server
 from webui.settings import load_settings
-from core.dataset_pipeline.tag_audit import audit_run, audit_view, edit_audit, image_part, suggestions
+from core.dataset_pipeline.tag_audit import ExternalBatch, audit_run, audit_view, edit_audit, image_part, image_version, suggestions
 
 
 OBSERVATION = {'people': 2, 'girls': 2, 'boys': 0, 'count_certain': True,
@@ -143,7 +143,7 @@ class TagAuditTests(unittest.TestCase):
         barrier = threading.Barrier(2)
         active = peak = calls = 0
 
-        def observe_concurrently(path, options):
+        def observe_concurrently(path, options, **transport):
             nonlocal active, peak, calls
             with lock:
                 active += 1
@@ -342,6 +342,60 @@ class TagAuditTests(unittest.TestCase):
         self.assertEqual(saved['batches'], audit['batches'])
         self.assertEqual((self.caption.read_bytes(), work_caption.read_bytes()), original_captions)
 
+    def test_stop_mixed_feature_checks_finishes_only_inflight_requests(self):
+        folder = self.caption.parent
+        for stem in ('b', 'c', 'd', 'e'):
+            Image.new('RGB', (100, 100), 'blue').save(folder / f'{stem}.png')
+            (folder / f'{stem}.txt').write_bytes(self.caption.read_bytes())
+        selection = self.add_reference_sample()
+        first = edit_feature(self.run, {**FEATURE, 'reference': selection})['id']
+        second = edit_feature(self.run, {**FEATURE, 'tag': 'red_bow', 'reference': selection})['id']
+        versions = {(s['id'], c['id']): image_version(self.run, s, c)
+                    for s in self.run.data['sources'].values() if Path(s['relative']).stem in ('b', 'c', 'd')
+                    for c in s['candidates']}
+        routing = ExternalBatch({'model': 'external', 'endpoint': 'https://example.invalid'}, versions, None, None)
+        url = self.serve(make_server(self.run.directory, 0))
+        started, release = threading.Event(), threading.Event()
+        calls = []
+
+        def observe(path, options, feature, **transport):
+            calls.append(options['model'])
+            if len(calls) == 3:
+                started.set()
+            if not release.wait(5):
+                raise TimeoutError()
+            return PRESENT
+
+        with requests.Session() as session, patch('webui.server.prepare_external_batch', return_value=routing), \
+                patch('core.dataset_pipeline.tag_audit.observe_feature', side_effect=observe):
+            session.trust_env = False
+            session.headers['X-Review-Token'] = session.get(url + '/api/session', timeout=5).json()['token']
+            response = session.post(url + '/api/edit', json={
+                'action': 'start_audit', 'featureIds': [first, second], 'runDir': str(self.run.directory),
+                'externalBatch': True, 'audit': {**self.options, 'concurrency': 1, 'externalConcurrency': 2},
+            }, timeout=5)
+            self.assertEqual(response.status_code, 202, response.text)
+            try:
+                self.assertTrue(started.wait(5))
+                job = session.get(url + '/api/job', timeout=5).json()
+                response = session.post(url + '/api/edit', json={'action': 'stop_audit', 'jobId': job['id']}, timeout=5)
+                self.assertTrue(response.ok, response.text)
+                job = session.get(url + '/api/job', timeout=5).json()
+                self.assertTrue(job['stopping'])
+                self.assertEqual(job['status'], 'running')
+            finally:
+                release.set()
+            for _ in range(100):
+                job = session.get(url + '/api/job', timeout=5).json()
+                if job['status'] != 'running':
+                    break
+                time.sleep(.02)
+            self.assertEqual((job['status'], job['done'], job['total'], job['failedCount']), ('stopped', 3, 12, 0))
+            self.assertCountEqual(calls, ['test', 'external', 'external'])
+            runs = Run.load(self.run.directory).data['tag_audit']['featureRuns']
+            self.assertEqual(len(runs[first]['samples']), 3)
+            self.assertNotIn(second, runs)
+
     def test_http_retry_replaces_only_targeted_observations(self):
         folder = self.caption.parent
         for stem, color in (('b', 'blue'), ('c', 'red'), ('d', 'green'), ('e', 'yellow')):
@@ -356,7 +410,7 @@ class TagAuditTests(unittest.TestCase):
         uncertain = {(0, 128, 0), (255, 255, 0)}
         checked = []
 
-        def observe_sample(path, _options):
+        def observe_sample(path, _options, **transport):
             with Image.open(path) as image:
                 color = image.getpixel((0, 0))
             checked.append(color)
@@ -456,7 +510,7 @@ class TagAuditTests(unittest.TestCase):
         reference = prepare_costume_reference(self.run, selection)
         reference['description'] = '上衣为白色衬衫。'
 
-        def observe_addition(path, *_):
+        def observe_addition(path, *_, **transport):
             with Image.open(path) as image:
                 color = image.getpixel((0, 0))
             if color == (0, 0, 255):
@@ -704,7 +758,7 @@ class TagAuditTests(unittest.TestCase):
             start = edit('start_costume_audit', audit=options, costumeReference=selection, costumeDescription=confirmed)
             self.assertEqual(start.status_code, 202, start.text)
             job = wait_job()
-            self.assertEqual((job['status'], job['done'], job['failedCount']), ('complete', len(work), 1))
+            self.assertEqual((job['status'], job['done'], job['failedCount']), ('complete', len(work) - 1, 1))
             self.assertCountEqual(calls, [([(0, 255, 255), color], True) for color in states])
             self.assertEqual(set(port for port, _ in request_options), {default_description_request[0]})
             self.assertTrue(all(data == default_description_request[1] for _, data in request_options))
@@ -805,7 +859,7 @@ class TagAuditTests(unittest.TestCase):
                 finally:
                     finish_encoding.set()
                     job = wait_job()
-            self.assertEqual((job['status'], job['done'], job['failedCount']), ('complete', len(work), 0))
+            self.assertEqual((job['status'], job['done'], job['failedCount']), ('complete', len(work) - 1, 0))
             audit = audit_state()
             self.assertFalse(any(s['status'] == 'failed' for s in audit['costumeRun']['samples']))
             self.assertEqual({path: path.read_bytes() for path in original}, original)

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type {
   TagAuditOptions,
   TagAuditSpecialtyObservation,
@@ -5,6 +6,7 @@ import type {
 } from '../../../../api/types';
 
 export interface SpecialtyAuditProps {
+  stopButton: ReactNode;
   options: TagAuditOptions;
   disabled: boolean;
   onBatch: (scopeId: string) => void;

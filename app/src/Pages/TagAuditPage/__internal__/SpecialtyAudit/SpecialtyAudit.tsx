@@ -66,7 +66,13 @@ function SpecialtyObservation({ label, result }: SpecialtyObservationProps) {
   );
 }
 
-export function SpecialtyAudit({ options, disabled, onBatch, onOpenCostumeReference }: SpecialtyAuditProps) {
+export function SpecialtyAudit({
+  options,
+  disabled,
+  onBatch,
+  onOpenCostumeReference,
+  stopButton,
+}: SpecialtyAuditProps) {
   const v = useReviewContext();
   const client = useQueryClient();
   const audit = v.state?.tag_audit;
@@ -397,22 +403,28 @@ export function SpecialtyAudit({ options, disabled, onBatch, onOpenCostumeRefere
               <p>已保存对象 · {scope.name}</p>
               <p>{scope.description}</p>
               <p>本地模型 · {options.model}</p>
-              <button
-                type='button'
-                className='primary'
-                disabled={busy || !ready || !targets.length || draft.trim() !== scope.description}
-                onClick={() => handleStart()}
-              >
-                全部本地检查
-              </button>
-              {model && audit?.externalFilter && (
-                <button
-                  type='button'
-                  disabled={busy || !ready || !targets.length || draft.trim() !== scope.description}
-                  onClick={() => onBatch(scope.id)}
-                >
-                  {audit.externalFilter.all ? '全部外部检查' : '按筛选条件检查'}
-                </button>
+              {running ? (
+                stopButton
+              ) : (
+                <>
+                  <button
+                    type='button'
+                    className='primary'
+                    disabled={busy || !ready || !targets.length || draft.trim() !== scope.description}
+                    onClick={() => handleStart()}
+                  >
+                    全部本地检查
+                  </button>
+                  {model && audit?.externalFilter && (
+                    <button
+                      type='button'
+                      disabled={busy || !ready || !targets.length || draft.trim() !== scope.description}
+                      onClick={() => onBatch(scope.id)}
+                    >
+                      {audit.externalFilter.all ? '全部外部检查' : '按筛选条件检查'}
+                    </button>
+                  )}
+                </>
               )}
               {model ? <p>外部模型 · {model.model}。在结果列表选择一张训练图，逐次确认发送范围。</p> : null}
             </>

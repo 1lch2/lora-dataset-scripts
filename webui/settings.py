@@ -62,7 +62,7 @@ def validate_model_settings(value):
     if not isinstance(value, dict) or not isinstance(value.get('local'), dict):
         raise ValueError('请填写本地模型设置')
     local = validate_audit_options({**value['local'], 'visual': True, 'forbidden': []})
-    del local['visual'], local['forbidden']
+    del local['visual'], local['forbidden'], local['externalConcurrency']
     external = value.get('external')
     if external is not None:
         external = validate_costume_description_model(external)

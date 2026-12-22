@@ -169,6 +169,7 @@ export interface JobInfo {
   auditFeature?: Pick<TagAuditFeature, 'id' | 'name'> | null;
   auditCostume?: boolean;
   auditSpecialty?: string | null;
+  stopping?: boolean;
   auditModels?: AuditModelUsage[];
   failedCount?: number;
 }
@@ -211,6 +212,7 @@ export interface SharedModels {
 export interface TagAuditOptions extends TagAuditModelOptions {
   visual: boolean;
   concurrency: number;
+  externalConcurrency?: number;
   forbidden: string[];
 }
 export interface TagAuditFinding {

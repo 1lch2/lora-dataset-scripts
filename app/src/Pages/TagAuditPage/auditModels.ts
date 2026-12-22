@@ -16,9 +16,16 @@ function runningSection(job: JobInfo): AuditSection {
   return job.auditFeature ? 'feature' : 'anomaly';
 }
 
-/**
- * 重试会替换样本的执行记录，按当前样本统计，避免重复计算旧轮次和同图多条建议。
- */
+function configuredModels(section: AuditSection, audit: TagAuditInfo | undefined, options: TagAuditOptions) {
+  if (section === 'anomaly' && !options.visual) return '仅规则检查';
+  const local = `本地模型：${options.model}`;
+  const external = audit?.costumeDescriptionModel?.model;
+  if (!external) return local;
+  const filter = audit?.externalFilter;
+  if (filter?.all) return `外部模型：${external}（全部启用）`;
+  return `外部模型：${external}（${filter ? '按图片筛选' : '仅手动'}） · ${local}`;
+}
+
 export function getAuditModelSummary(
   section: AuditSection,
   featureId: string | undefined,
@@ -27,16 +34,26 @@ export function getAuditModelSummary(
   job: JobInfo,
 ) {
   if (section === 'settings') return '';
-  if (
-    job.status === 'running' &&
-    job.action === 'start_audit' &&
-    section === runningSection(job) &&
-    (section !== 'feature' || featureId === job.auditFeature?.id)
-  ) {
+  if (job.status === 'running' && job.action === 'start_audit' && section === runningSection(job)) {
     if (!job.auditModels) return '正在读取检查模型…';
     return job.auditModels.length ? `本轮分配 · ${formatModels(job.auditModels)}` : '仅规则检查';
   }
 
+  const configured = configuredModels(section, audit, options);
+  const previous = previousModels(section, featureId, audit);
+  if (!previous) return `已配置 · ${configured}`;
+  if (previous === configured) return `已有结果 · ${previous}`;
+  return `已配置 · ${configured} ｜ 已有结果 · ${previous}`;
+}
+
+/**
+ * 重试会替换样本的执行记录，按当前样本统计，避免重复计算旧轮次和同图多条建议。
+ */
+function previousModels(
+  section: Exclude<AuditSection, 'settings'>,
+  featureId: string | undefined,
+  audit: TagAuditInfo | undefined,
+) {
   const models = new Map<string, AuditModelUsage>();
   function add(provider: AuditModelUsage['provider'], model: string) {
     const key = `${provider}:${model}`;
@@ -82,7 +99,5 @@ export function getAuditModelSummary(
     );
   if (rulesOnly) return '仅规则检查';
   if (missingExecution) return '未记录检查模型';
-  if (section === 'anomaly' && !options.visual) return '仅规则检查';
-  const external = audit?.externalFilter && audit.costumeDescriptionModel?.model;
-  return `已配置 · 本地模型：${options.model}${external ? ` · 外部模型：${external}` : ''}`;
+  return '';
 }

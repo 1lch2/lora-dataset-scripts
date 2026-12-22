@@ -2,13 +2,13 @@
 
 [返回功能导航](../feature-map.yaml)
 
-共享模型与检查范围于 2026-12-20 核对，标签自动补全与检查模型展示于 2026-12-18 核对，其余入口核对日期为 2026-12-15。覆盖顶栏入口、左侧导航、检查设置、外部模型分流与发送确认、带头部配饰的换装对照、外套专项、基准服装参考图、人工应用、忽略和批次撤销。打标或导入 TXT 后都可使用。
+检查模型展示、分模型并发与停止检查于 2026-12-22 核对，共享模型与检查范围于 2026-12-20 核对，标签自动补全于 2026-12-18 核对，其余入口核对日期为 2026-12-15。覆盖顶栏入口、左侧导航、检查设置、外部模型分流与发送确认、带头部配饰的换装对照、外套专项、基准服装参考图、人工应用、忽略和批次撤销。打标或导入 TXT 后都可使用。
 
 ## 入口和实现
 
 - [Header](../../app/src/App/__internal__/Header/Header.tsx)：顶栏“标签检查”入口，与“标签编辑”并列，打开数据集后可用。
 - [TagAuditPage](../../app/src/Pages/TagAuditPage/TagAuditPage.tsx) 通过与数据集工具共用的 [SideTabLayout](../../app/src/components/SideTabLayout/SideTabLayout.tsx)，提供错标检查、漏标补充、换装检查、外套专项和检查设置。侧栏图标与顶栏共用 [NavigationIcon](../../app/src/components/NavigationIcon/NavigationIcon.tsx)。漏标和换装共用参考图选择弹窗，补标及删除建议共用应用历史与撤销。
-- [DatasetToolbar](../../app/src/App/__internal__/DatasetToolbar/DatasetToolbar.tsx) 在已打标数量后显示当前检查子页的模型。[auditModels.ts](../../app/src/Pages/TagAuditPage/auditModels.ts) 在没有结果时标注配置，运行中读取 [server.py](../../webui/server.py) 的 /api/job 返回的 auditModels 分配量。已有结果按样本 executionId 关联执行记录，漏标按当前特征汇总，换装排除参考图，外套专项分别统计本地和外部观察。多模型按来源和模型 ID 显示张数，包含失败记录，不受列表筛选影响。
+- [DatasetToolbar](../../app/src/App/__internal__/DatasetToolbar/DatasetToolbar.tsx) 在已打标数量后显示当前检查子页的模型。[auditModels.ts](../../app/src/Pages/TagAuditPage/auditModels.ts) 区分当前配置与已有结果，标注外部模型的全部启用、按图片筛选或仅手动模式，运行中读取 [server.py](../../webui/server.py) 的 /api/job 返回的 auditModels 分配量。已有结果按样本 executionId 关联执行记录，漏标按当前特征汇总，换装排除参考图，外套专项分别统计本地和外部观察。多模型按来源和模型 ID 显示张数，包含失败记录，不受列表筛选影响。
 - [AuditSettings](../../app/src/Pages/TagAuditPage/__internal__/AuditSettings/AuditSettings.tsx) 展示当前模型并提供直达[通用设置](launcher.md)的按钮。此页保留禁用标签、错标视觉开关、卸载 Forge 生图模型和外部检查范围。当前数据集禁用标签、包含任一标签和排除任一标签共用 [TagAutocomplete](../../app/src/components/TagAutocomplete/TagAutocomplete.tsx)，按当前数据集的词表版本补全。[externalFilter.ts](../../app/src/Pages/TagAuditPage/externalFilter.ts) 估算匹配数量和单图可用性。
 - [SpecialtyAudit](../../app/src/Pages/TagAuditPage/__internal__/SpecialtyAudit/SpecialtyAudit.tsx) 管理专项对象、状态筛选、图片预览、单图外部复核和人工结论。[AuditUploadDialog](../../app/src/Pages/TagAuditPage/__internal__/AuditUploadDialog/AuditUploadDialog.tsx) 共用于批量预览、参考描述和专项请求，显示模型及完整发送范围。
 - [tag_audit.py](../../core/dataset_pipeline/tag_audit.py) 复用本地服务请求与图像预处理。`audit_run` 并发观察，后台任务线程逐样本合并和保存。漏标按特征 ID 保存最近一轮，错标和换装各自保存最近一轮，共用建议与批次处理。
@@ -27,9 +27,11 @@ TagAuditPage 通过 `preview_external_audit` 预览错标、漏标、换装及�
 
 ## 检查协议和范围
 
-范围固定为当前数据集活跃、已接受且标签有效的样本，不随标签页筛选与勾选变化。直接读取 `tag.image` 对应训练样本，EXIF 校正并转换 RGB，等比例限制长边至 1536 后发送。默认使用用户配置的本机 HTTP `/chat/completions` 兼容接口，不跟随重定向，不使用环境代理，不启动 Forge。地址应包含服务需要的 `/v1` 前缀；默认填入本机 `http://localhost:23333/v1` 和 `qwen3.5-4b-uncensored-hauhaucs-aggressive`，可在通用设置中修改。并发请求数 `concurrency` 通过横向滑杆在 1–16 间调整，默认 1，历史配置缺少该字段时仍使用 1。视觉请求通过线程池限制同时执行数量；每份样本完成后由后台任务线程合并结果、保存记录并更新完成数，单份失败不终止其他样本，失败样本仍保留禁用标签规则结果。关闭视觉检查时只顺序执行规则，不发送模型请求。
+错标、漏标、换装和外套专项（含重试）运行时可点击“停止检查”。`stop_audit` 按任务 ID 通知后台，`observe_samples` 停止从两条队列取样，发送前再次检查停止信号，已发出的请求正常返回并保存，后续特征不再启动。任务从 `running`（`stopping`）进入 `stopped` 后，[useReview.ts](../../app/src/review/useReview.ts) 刷新结果并提示已完成、未完成数量。已返回的失败项计入已完成并单独标明，换装参考图不计入请求进度。
 
-“设置 → 本地模型”直接显示 API 基础地址、模型 ID 和并发请求数。展开默认收起的“高级选项”，可调整最大输出 token 数和采样参数。缺少字段时使用项目默认值：`max_tokens: 8192`、`temperature: 0`、`top_k: 20`、`repeat_penalty: 1`、`presence_penalty: 1.5`、`top_p: 0.95`、`min_p: 0`。项目逐请求发送这些值，优先使用共享设置，未配置时沿用数据集的旧参数。输出上限留空时使用 8192，采样参数留空时不随请求发送，使用模型服务默认值。模型启用思考时，思考与最终答复共用输出预算。检查轮次保留实际使用的参数快照。
+范围固定为当前数据集活跃、已接受且标签有效的样本，不随标签页筛选与勾选变化。直接读取 `tag.image` 对应训练样本，EXIF 校正并转换 RGB，等比例限制长边至 1536 后发送。默认使用用户配置的本机 HTTP `/chat/completions` 兼容接口，不跟随重定向，不使用环境代理，不启动 Forge。地址应包含服务需要的 `/v1` 前缀；默认填入本机 `http://localhost:23333/v1` 和 `qwen3.5-4b-uncensored-hauhaucs-aggressive`，可在通用设置中修改。“标签检查 → 检查设置”分别调整本地 `concurrency` 和外部 `externalConcurrency`，范围各为 1–16，随检查保存到数据集。原并发值沿用到本地，外部默认 1。视觉请求通过线程池限制同时执行数量；每份样本完成后由后台任务线程合并结果、保存记录并更新完成数，单份失败不终止其他样本，失败样本仍保留禁用标签规则结果。关闭视觉检查时只顺序执行规则，不发送模型请求。
+
+“设置 → 本地模型”直接显示 API 基础地址和模型 ID。展开默认收起的“高级选项”，可调整最大输出 token 数和采样参数。缺少字段时使用项目默认值：`max_tokens: 8192`、`temperature: 0`、`top_k: 20`、`repeat_penalty: 1`、`presence_penalty: 1.5`、`top_p: 0.95`、`min_p: 0`。项目逐请求发送这些值，优先使用共享设置，未配置时沿用数据集的旧参数。输出上限留空时使用 8192，采样参数留空时不随请求发送，使用模型服务默认值。模型启用思考时，思考与最终答复共用输出预算。检查轮次保留实际使用的参数快照。
 
 检查设置中独立的“Forge 模型”分组提供“卸载 Forge 生图模型”按钮，通过 `POST /api/forge/unload-checkpoint` 连接全局设置中的 Forge。项目有后台任务或 Forge 正在处理任务时拒绝卸载。空闲时由 [ForgeClient](../../core/dataset_pipeline/forge.py) 调用 Forge 的 `/sdapi/v1/unload-checkpoint`，为视觉检查腾出显存和内存。按钮只连接已经运行的 Forge，不启动服务。下次生图时 Forge 会重新加载模型。
 
@@ -95,6 +97,6 @@ TagAuditPage 通过 `preview_external_audit` 预览错标、漏标、换装及�
 
 ## 验证入口
 
-[test_tag_audit.py](../../tests/test_tag_audit.py) 使用合成图片与本机可控接口覆盖并发与失败隔离、按状态及单项重试、旧失败重试请求、按筛选清空与数据保护、旧删除建议、数据集参考图和选标校验、漏标单图、多特征结果隔离和旧记录迁移、换装描述生成与双图请求、可见性和差异门槛、逐部位观察与轮次配置保存、检查保留 TXT、补标写入、版本过期、忽略与批次撤销。
+[test_tag_audit.py](../../tests/test_tag_audit.py) 使用合成图片与本机可控接口覆盖混合分流下的独立并发与停止、多特征剩余队列取消、失败隔离、按状态及单项重试、旧失败重试请求、按筛选清空与数据保护、旧删除建议、数据集参考图和选标校验、漏标单图、多特征结果隔离和旧记录迁移、换装描述生成与双图请求、可见性和差异门槛、逐部位观察与轮次配置保存、检查保留 TXT、补标写入、版本过期、忽略与批次撤销。
 
 专项回归覆盖四种状态、不可观察门槛、单项失败重试、外部双图范围与凭据、人工结论保护，以及保存重开后的专项和原有换装记录。

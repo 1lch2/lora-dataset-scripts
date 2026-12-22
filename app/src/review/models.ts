@@ -19,6 +19,11 @@ const DEFAULT_LOCAL: SharedModels['local'] = {
 export function getDatasetModels(
   audit?: Pick<TagAuditInfo, 'options' | 'costumeDescriptionModel'>,
 ): SharedModels {
-  const { visual: _visual, forbidden: _forbidden, ...local } = audit?.options ?? {};
+  const {
+    visual: _visual,
+    forbidden: _forbidden,
+    externalConcurrency: _externalConcurrency,
+    ...local
+  } = audit?.options ?? {};
   return { local: { ...DEFAULT_LOCAL, ...local }, external: audit?.costumeDescriptionModel ?? null };
 }

@@ -14,6 +14,7 @@ export interface AuditSettingsProps {
   disabled: boolean;
   unloadingForge: boolean;
   onOptionsChange: (options: TagAuditOptions) => void;
+  onConcurrencyChange: (field: 'concurrency' | 'externalConcurrency', value: number) => void;
   onSaveFilter: (rules?: TagAuditExternalFilter) => void;
   onForbiddenChange: (value: string) => void;
   onUnloadForge: () => void;

@@ -3,7 +3,7 @@ import copy
 import json
 import re
 import secrets
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, CancelledError, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from functools import partial
 from urllib.parse import urlparse
@@ -85,9 +85,10 @@ def validate_options(value):
     visual = value.get('visual', False)
     forbidden = value.get('forbidden', [])
     concurrency = value.get('concurrency', 1)
+    external_concurrency = value.get('externalConcurrency', 1)
     if not isinstance(visual, bool):
         raise ValueError('检查配置格式无效')
-    if type(concurrency) is not int or not 1 <= concurrency <= 16:
+    if any(type(limit) is not int or not 1 <= limit <= 16 for limit in (concurrency, external_concurrency)):
         raise ValueError('并发请求数必须是 1–16 的整数')
     if not isinstance(forbidden, list) or len(forbidden) > 500 or any(not isinstance(t, str) or len(t) > 200 for t in forbidden):
         raise ValueError('禁用标签必须是文本列表，最多 500 项')
@@ -95,6 +96,7 @@ def validate_options(value):
     if not visual and not forbidden:
         raise ValueError('请启用视觉检查或填写当前数据集禁用标签')
     return {'visual': visual, 'forbidden': forbidden, 'concurrency': concurrency,
+            'externalConcurrency': external_concurrency,
             **validate_model_options(value, visual)}
 
 
@@ -426,7 +428,7 @@ def observe_costume(path, options, reference_image, description, **transport):
     return request_observation(options, content, validate_costume_observation, **transport)
 
 
-def observe_specialty(path, options, reference_image, scope, *, external=False, api_key=None, proxy=None):
+def observe_specialty(path, options, reference_image, scope, *, external=False, api_key=None, proxy=None, stop=None):
     kind = scope['kind']
     states = '|'.join(SPECIALTY_STATES[kind])
     definition = json.dumps({'name': scope['name'], 'description': scope['description']}, ensure_ascii=False)
@@ -437,7 +439,7 @@ def observe_specialty(path, options, reference_image, scope, *, external=False, 
     content = [{'type': 'text', 'text': prompt}, reference_image,
                {'type': 'text', 'text': '图2：待查图。'}, image_part(path)]
     return request_observation(options, content, partial(validate_specialty_observation, kind=kind),
-                               use_generation_defaults=not external, api_key=api_key, proxy=proxy)
+                               use_generation_defaults=not external, api_key=api_key, proxy=proxy, stop=stop)
 
 
 def configure_model_session(session, endpoint, proxy):
@@ -473,7 +475,7 @@ def list_audit_models(data, proxy=None):
     return list(dict.fromkeys(models))
 
 
-def request_observation(options, content, validate, *, use_generation_defaults=True, api_key=None, proxy=None):
+def request_observation(options, content, validate, *, use_generation_defaults=True, api_key=None, proxy=None, stop=None):
     generation = dict(GENERATION_DEFAULTS) if use_generation_defaults else {}
     generation.update({key: options[key] for key in (*GENERATION_DEFAULTS, 'reasoning_effort') if key in options})
     payload = {'model': options['model'], 'messages': [{'role': 'user', 'content': content}],
@@ -487,6 +489,9 @@ def request_observation(options, content, validate, *, use_generation_defaults=T
     with requests.Session() as session:
         configure_model_session(session, options['endpoint'], proxy)
         headers = {'Authorization': f'Bearer {api_key}'} if api_key else None
+        # 图片编码期间也可能收到停止请求。已发出的请求仍按原流程解析、保存。
+        if stop and stop.is_set():
+            raise CancelledError()
         response = session.post(options['endpoint'] + '/chat/completions', timeout=(10, 180), allow_redirects=False,
                                 json=payload, headers=headers)
     if response.status_code == 401:
@@ -754,7 +759,7 @@ def clear_audit_results(run, status, category, audit_run_id=None):
     return {'changed': changed}
 
 
-def inspect_sample(run, source, candidate, options, external=None):
+def inspect_sample(run, source, candidate, options, external=None, stop=None):
     sample = {'source': source['id'], 'candidate': candidate['id'], 'name': source['relative'], 'status': 'complete'}
     findings = []
     try:
@@ -766,11 +771,13 @@ def inspect_sample(run, source, candidate, options, external=None):
                 if external:
                     external.check_target(run, source, candidate)
                 transport = external.transport() if external else {}
-                observation = observe(asset(run.directory, candidate['tag']['image']), options, **transport)
+                observation = observe(asset(run.directory, candidate['tag']['image']), options, stop=stop, **transport)
                 sample['observation'] = observation
                 proposed.extend(suggestions(tags, observation))
                 if not observation['count_certain'] or not observation['framing_certain'] or observation['framing'] == 'uncertain':
                     sample['status'] = 'uncertain'
+            except CancelledError:
+                raise
             except Exception as error:
                 sample.update(status='failed', error=str(error))
         for category, name, reason in proposed:
@@ -780,12 +787,14 @@ def inspect_sample(run, source, candidate, options, external=None):
                              'name': f"{source['relative']} · {candidate['id']}", 'category': category,
                              'action': 'remove', 'tag': name, 'reason': reason, 'status': 'pending', 'imageVersion': version,
                              'context': context, 'model': options['model'] if category != 'rule' else None})
+    except CancelledError:
+        raise
     except Exception as error:
         sample.update(status='failed', error=str(error))
     return sample, findings
 
 
-def inspect_addition_sample(run, source, candidate, options, latest, category, reference_image, external=None):
+def inspect_addition_sample(run, source, candidate, options, latest, category, reference_image, external=None, stop=None):
     required = addition_tags(latest, category)
     sample = {'source': source['id'], 'candidate': candidate['id'], 'name': source['relative']}
     try:
@@ -799,12 +808,14 @@ def inspect_addition_sample(run, source, candidate, options, latest, category, r
             reference = latest['reference']
             if (source['id'], candidate['id']) == (reference['source'], reference['candidate']):
                 return {**sample, 'status': 'absent', 'reason': '此图是标准服装参考图。'}, []
-            observation = observe_costume(path, options, reference_image, reference['description'], **transport)
+            observation = observe_costume(path, options, reference_image, reference['description'], stop=stop, **transport)
             sample['regions'] = observation['regions']
             sample['observationState'] = observation['state']
         else:
-            observation = observe_feature(path, options, latest['feature'], **transport)
+            observation = observe_feature(path, options, latest['feature'], stop=stop, **transport)
         sample.update(status=observation['state'], reason=observation['reason'])
+    except CancelledError:
+        raise
     except Exception as error:
         label = '换装' if category == 'costume' else '特征'
         sample.update(status='failed', error=f'{label}检查失败：{error}')
@@ -1004,7 +1015,7 @@ def prepare_specialty_check(run, data, proxy, external_model):
     return {'scope_id': scope['id'], 'options': options, 'pairs': pairs, 'routing': routing}
 
 
-def inspect_specialty_sample(run, source, candidate, options, scope, reference_image, routing):
+def inspect_specialty_sample(run, source, candidate, options, scope, reference_image, routing, stop):
     external = routing if routing and (source['id'], candidate['id']) in routing.versions else None
     if external:
         options = external.options
@@ -1016,13 +1027,15 @@ def inspect_specialty_sample(run, source, candidate, options, scope, reference_i
         path = asset(run.directory, candidate['tag']['image'])
         result.update(observe_specialty(path, options, reference_image, scope, external=bool(external),
                                         api_key=external.api_key if external else None,
-                                        proxy=external.proxy if external else None))
+                                        proxy=external.proxy if external else None, stop=stop))
+    except CancelledError:
+        raise
     except Exception as error:
         result.update(status='failed', error=f'专项检查失败：{error}')
     return source, candidate, result, 'external' if external else 'local'
 
 
-def run_specialty_check(run, progress, report_failure, *, scope_id, options, pairs, routing):
+def run_specialty_check(run, progress, report_failure, *, scope_id, options, pairs, routing, stop=None):
     scope = get_specialty_scope(run, scope_id)
     samples = eligible_samples(run, set(pairs))
     if len(samples) != len(pairs):
@@ -1037,8 +1050,12 @@ def run_specialty_check(run, progress, report_failure, *, scope_id, options, pai
         if model is None:
             continue
         executions[field] = secrets.token_hex(12)
+        snapshot = copy.deepcopy(model)
+        snapshot.pop('externalConcurrency', None)
+        if field == 'external':
+            snapshot['concurrency'] = (options or {}).get('externalConcurrency', 1)
         audit.setdefault('executions', {})[executions[field]] = {
-            'roundId': scope_id, 'category': 'specialty', 'options': copy.deepcopy(model),
+            'roundId': scope_id, 'category': 'specialty', 'options': snapshot,
             'protocolVersion': scope['protocolVersion'], 'provider': field,
         }
     if options:
@@ -1046,10 +1063,10 @@ def run_specialty_check(run, progress, report_failure, *, scope_id, options, pai
         audit['options'] = {**options, 'visual': saved.get('visual', True), 'forbidden': saved.get('forbidden', [])}
     progress(0, len(samples))
     inspect = partial(inspect_specialty_sample, run, options=options, scope=scope,
-                      reference_image=reference_image, routing=routing)
+                      reference_image=reference_image, routing=routing, stop=stop)
     previous = {(sample['source'], sample['candidate']): sample for sample in scope['samples']}
-    workers = options['concurrency'] if options else 1
-    for index, (source, candidate, result, field) in enumerate(observe_samples(samples, workers, inspect), 1):
+    observations = observe_samples(samples, options or {}, routing, inspect, stop)
+    for index, (source, candidate, result, field) in enumerate(observations, 1):
         result['executionId'] = executions[field]
         sample = previous.get((source['id'], candidate['id'])) or add_specialty_sample(scope, source, candidate)
         sample[field] = result
@@ -1086,16 +1103,43 @@ def superseded_visual_findings(sample, previous, findings):
             if finding['category'] in confirmed and finding['id'] not in current}
 
 
-def observe_samples(samples, workers, inspect):
-    # 工作线程只观察，调用方在当前线程合并结果并写入运行记录。
-    with ThreadPoolExecutor(max_workers=min(workers, len(samples))) as executor:
-        futures = [executor.submit(inspect, source, candidate) for source, candidate in samples]
-        for future in as_completed(futures):
-            yield future.result()
+def observe_samples(samples, options, routing, inspect, stop):
+    local, external = [], []
+    for source, candidate in samples:
+        queue = external if routing and (source['id'], candidate['id']) in routing.versions else local
+        queue.append((source, candidate))
+    local_limit = min(len(local), options.get('concurrency', 1) if options.get('visual') else 1)
+    external_limit = min(len(external), options.get('externalConcurrency', 1))
+    if not local_limit and not external_limit:
+        return
+    # 每个完成的任务只补充同一模型的队列，未派发的图片留在迭代器中。
+    with ThreadPoolExecutor(max_workers=local_limit + external_limit) as executor:
+        pending = {}
+
+        def dispatch(queue):
+            if stop and stop.is_set():
+                return
+            pair = next(queue, None)
+            if pair:
+                pending[executor.submit(inspect, *pair)] = queue
+
+        for queue, limit in ((iter(local), local_limit), (iter(external), external_limit)):
+            for _ in range(limit):
+                dispatch(queue)
+        while pending:
+            completed, _ = wait(pending, return_when=FIRST_COMPLETED)
+            for future in completed:
+                queue = pending.pop(future)
+                try:
+                    result = future.result()
+                except CancelledError:
+                    continue
+                dispatch(queue)
+                yield result
 
 
 def audit_run(run, options, progress, feature_id=None, report_failure=None, retry=None, costume_reference=None,
-              routing=None):
+              routing=None, stop=None):
     audit = migrate_feature_run(run.data.setdefault('tag_audit', {'findings': [], 'batches': []}))
     result = retry_result(run, audit, retry) if retry else audit
     retry_indices = retry_sample_indices(result, retry) if retry else None
@@ -1144,9 +1188,11 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
     if category == 'anomaly' and not retry:
         audit['anomalyRunId'] = execution_id
     round_id = latest['id'] if latest is not None else audit.get('anomalyRunId')
+    snapshot = copy.deepcopy({'concurrency': 1, **options})
+    snapshot.pop('externalConcurrency', None)
     audit.setdefault('executions', {})[execution_id] = {
         'roundId': round_id, 'category': category,
-        'options': copy.deepcopy({'concurrency': 1, **options}),
+        'options': snapshot,
         'protocolVersion': OBSERVATION_PROTOCOLS[category] if options['visual'] else None,
     }
     if category == 'feature':
@@ -1154,7 +1200,7 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
     local_id = execution_id
     if routing:
         external_id = secrets.token_hex(12)
-        external_options = {**routing.options, 'concurrency': options['concurrency'],
+        external_options = {**routing.options, 'concurrency': options.get('externalConcurrency', 1),
                             'visual': True, 'forbidden': options['forbidden']}
         execution = audit['executions'][local_id]
         execution['provider'] = 'local'
@@ -1162,6 +1208,12 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
     # 补标检查和样本重试始终使用视觉服务，保留全量异常检查的开关。
     audit['options'] = ({**options, 'visual': audit.get('options', {}).get('visual', True)}
                         if latest or retry else options)
+    # 换装参考图保留在审核记录中，不占用请求并发和进度。
+    if category == 'costume' and not retry:
+        samples = [(s, c) for s, c in samples if (s['id'], c['id']) != (reference['source'], reference['candidate'])]
+        reference_sample, _ = inspect_addition_sample(run, reference_source, candidate, options, latest,
+                                                       category, reference_image)
+        latest['samples'].append({**reference_sample, 'executionId': local_id})
     run.save()
     progress(0, len(samples))
     errors = []
@@ -1174,18 +1226,18 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
                 pending_visual.setdefault(pair, []).append(finding)
     ignored = {ignore_key(f): f for f in audit['findings']
                if f['category'] == category and f['status'] == 'ignored'} if latest else {}
-    workers = options.get('concurrency', 1) if options['visual'] else 1
 
     def inspect(source, candidate):
         external = routing if routing and (source['id'], candidate['id']) in routing.versions else None
         model = external_options if external else options
         if latest:
-            result = inspect_addition_sample(run, source, candidate, model, latest, category, reference_image, external)
+            result = inspect_addition_sample(run, source, candidate, model, latest, category, reference_image, external, stop)
         else:
-            result = inspect_sample(run, source, candidate, model, external)
+            result = inspect_sample(run, source, candidate, model, external, stop)
         return (*result, external_id if external else local_id)
 
-    for index, (sample, findings, execution_id) in enumerate(observe_samples(samples, workers, inspect), 1):
+    observations = observe_samples(samples, options, routing, inspect, stop)
+    for index, (sample, findings, execution_id) in enumerate(observations, 1):
         sample['executionId'] = execution_id
         if sample['status'] == 'failed':
             error = f"{sample['name']}/{sample['candidate']}: {sample['error']}"
