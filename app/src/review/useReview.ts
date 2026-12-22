@@ -16,6 +16,7 @@ import type {
 import type { ToastMessage, ToastVariant } from '../components/Toast';
 import { CROP_NAMES, imageKey, splitTags } from './utils';
 import { cropStatus, useTags } from './useTags';
+import { useDetectionModels } from './useDetectionModels';
 import { INITIAL_FIELDS } from './constants';
 import type { FieldName, PendingChange, ReviewStage, TaskFailure } from './types';
 
@@ -23,6 +24,7 @@ const DATASET_STAGES: ReviewStage[] = ['crop', 'tagging', 'tag', 'audit'];
 
 export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   const client = useQueryClient();
+  const { ensureModels, checkingModels, modelDialog } = useDetectionModels(session.token);
   const settings = useQuery({
     queryKey: ['settings'],
     queryFn: () => request<SettingsInfo>('/api/settings'),
@@ -79,7 +81,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   });
   const state = runQuery.data;
   const job: JobInfo = jobQuery.data || { status: 'idle', total: 0, done: 0, errors: [] };
-  const busy = mutation.isPending || datasetSwitching;
+  const busy = mutation.isPending || datasetSwitching || checkingModels;
   const processing = busy || job.status === 'running';
   const showToast = useCallback((text: string, variant: ToastVariant, persistent = variant === 'error') => {
     setToast({ text, variant, persistent });
@@ -435,6 +437,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     if (processing || !state?.datasetLoaded) return;
     const { action } = request;
     try {
+      if (action === 'start_detect' && !(await ensureModels({ scope: 'detect' }))) return;
       await mutation.mutateAsync(request);
       client.setQueryData(['job'], { ...job, status: 'running', action });
       setToast(null);
@@ -709,6 +712,8 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   const visiblePreview = previewValidSignature.current === previewSignature ? preview : undefined;
   return {
     session,
+    ensureModels,
+    modelDialog,
     settings,
     loadingDataset: runQuery.isLoading,
     settingsPanel,

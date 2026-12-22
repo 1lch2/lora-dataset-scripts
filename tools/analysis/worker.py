@@ -11,7 +11,8 @@ def run_worker():
     request = json.load(sys.stdin)
     offline_mode()
     if request['model_cache']:
-        os.environ['HF_HOME'] = str(Path(request['model_cache']).resolve())
+        os.environ['HF_HOME'] = str(Path(request['model_cache']).expanduser().resolve())
+        os.environ['HF_HUB_CACHE'] = str(Path(os.environ['HF_HOME']) / 'hub')
     stage = 'analysis'
     try:
         report = analyze_directory(

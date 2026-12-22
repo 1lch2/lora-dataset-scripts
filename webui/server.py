@@ -13,6 +13,8 @@ from urllib.parse import parse_qs, urlparse
 
 from PIL import Image, ImageOps
 
+from core.dataset_pipeline.audit_geometry import needs_detection
+from core.dataset_pipeline.vision import model_cache
 from core.dataset_pipeline.core import DANBOORU_DATES, DEFAULTS, Run, asset, caption_tags, digest, is_rating_tag, run_lock
 from core.dataset_pipeline.costume_audit import prepare_costume_reference, validate_costume_description
 from core.dataset_pipeline.datasets import (
@@ -44,6 +46,7 @@ from tools.scunet import (DEFAULT_MODEL as DEFAULT_SCUNET_MODEL, batch_directori
 
 from .frontend import DIST, start_frontend, stop_frontend
 from .training import training_request, training_snapshot
+from .detection_models import download_models, model_status
 from .settings import ROOT, RUNTIME_KEYS, SYSTEM_DEFAULTS, save_settings, settings_info
 
 
@@ -77,8 +80,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
     if directory is not None:
         with run_lock(directory):
             Run.load(directory).ensure_tag_files()
-    cache = (directory.parent if directory else Path(__file__).resolve().parents[1]/'runs')/'.models'
-    analysis = AnalysisJob(cache if cache.is_dir() else None)
+    analysis = AnalysisJob(model_cache())
     dataset_tools = DatasetToolsJob()
     token = secrets.token_urlsafe(24)
     mutex = threading.RLock()
@@ -93,6 +95,34 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
 
     def external_proxy():
         return system['llm_proxy_url'] if system['llm_proxy_enabled'] else None
+
+    def detection_models(data, download):
+        scope = data.get('scope')
+        if scope not in ('detect', 'pose', 'audit'):
+            raise ValueError('未知的检测模型用途')
+        cache = model_cache()
+        if scope == 'pose' and data.get('model_cache'):
+            cache = Path(data['model_cache']).expanduser().resolve()
+        proxy = external_proxy()
+        status = model_status(cache, scope == 'pose', proxy)
+        if not status['models']:
+            return status
+        if scope == 'audit':
+            with mutex:
+                if not directory or data.get('runDir') != str(directory):
+                    raise ValueError('当前数据集已变化，请刷新后重试')
+                run = load_run(directory)
+                indices = None
+                if data.get('retryStatus'):
+                    target = data.get('retrySample')
+                    retry = AuditRetry(data['retryStatus'], (target['source'], target['candidate']) if target else None)
+                    indices = retry_sample_indices(run.data.get('tag_audit', {}), retry)
+                if not any(needs_detection(run, s, c) for s, c in eligible_samples(run, indices)):
+                    return {**status, 'models': []}
+        # 确认前后若代理开关或下载范围变化，前端重新展示本次实际下载信息。
+        if download and data.get('confirmed') == status:
+            return download_models(cache, scope == 'pose', proxy)
+        return status
 
     def external_model(run):
         models = system['model_settings']
@@ -753,6 +783,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                                  '/api/datasets/delete', '/api/datasets/copyright',
                                  '/api/denoise/start', '/api/denoise/models', '/api/tag-audit/feature',
                                  '/api/scunet/start', '/api/audit/models',
+                                 '/api/detection-models/status', '/api/detection-models/download',
                                  '/api/forge/unload-checkpoint',
                                  '/api/tools/training-tags', '/api/tools/training-description', '/api/tools/training-triggers',
                                  '/api/tools/scan', '/api/tools/training-scan', '/api/tools/preview',
@@ -767,6 +798,9 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 data = json.loads(self.rfile.read(length))
                 if not isinstance(data,dict):
                     raise ValueError('请求必须为对象')
+                if self.path.startswith('/api/detection-models/'):
+                    self.reply(200, detection_models(data, self.path.endswith('/download')))
+                    return
                 if self.path == '/api/audit/models':
                     self.reply(200, {'models': list_audit_models(data, external_proxy())})
                     return

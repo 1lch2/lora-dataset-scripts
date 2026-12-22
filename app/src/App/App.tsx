@@ -14,6 +14,7 @@ import { TaggingPage } from '../Pages/TaggingPage';
 import { ReviewContext } from '../review/context';
 import { useReview } from '../review/useReview';
 import { Header } from './__internal__/Header';
+import { ModelDownloadDialog } from './__internal__/ModelDownloadDialog';
 import { DatasetToolbar } from './__internal__/DatasetToolbar';
 import { StatusBar } from './__internal__/StatusBar';
 import type { WorkspaceProps } from './types';
@@ -50,6 +51,7 @@ function Workspace({ session }: WorkspaceProps) {
     <ReviewContext value={review}>
       <div className={styles.page} onPointerMove={handleStepperHover}>
         <Header />
+        {review.modelDialog && <ModelDownloadDialog {...review.modelDialog} />}
         <DatasetToolbar modelSlotRef={setAuditModelSlot} />
         <HomePage />
         <div className='appShell' hidden={review.stage === 'home'}>

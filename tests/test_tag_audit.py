@@ -19,10 +19,14 @@ from core.dataset_pipeline.datasets import import_sources
 from core.dataset_pipeline.feature_audit import edit_feature
 from webui.server import make_server
 from webui.settings import load_settings
-from core.dataset_pipeline.tag_audit import ExternalBatch, audit_run, audit_view, edit_audit, image_part, image_version, suggestions
+from core.dataset_pipeline.tag_audit import (ExternalBatch, audit_run, audit_view, edit_audit, image_part,
+                                             image_version, suggestions, validate_observation)
 
 
+VISIBLE = dict.fromkeys(('head', 'shoulders', 'torso', 'hips', 'left_knee', 'right_knee', 'left_foot', 'right_foot'),
+                        'visible')
 OBSERVATION = {'people': 2, 'girls': 2, 'boys': 0, 'count_certain': True,
+               'body_parts': {**VISIBLE, 'head': 'out_of_frame', 'shoulders': 'out_of_frame', 'torso': 'partial'},
                'framing': 'lower_body', 'framing_certain': True,
                'count_reason': '两个人物', 'framing_reason': '只有下半身'}
 FEATURE = {'action': 'save_feature', 'name': '白色衬衫', 'description': '白色衣身与清楚可见的衬衫领口',
@@ -32,6 +36,9 @@ PRESENT = {'state': 'present', 'reason': '白色衣身和领口可见'}
 
 class TagAuditTests(unittest.TestCase):
     def setUp(self):
+        geometry = patch('core.dataset_pipeline.tag_audit.framing_evidence', return_value=('neutral', ''))
+        self.geometry = geometry.start()
+        self.addCleanup(geometry.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
@@ -178,6 +185,28 @@ class TagAuditTests(unittest.TestCase):
         self.assertEqual(suggestions(['solo', '1girl', 'full body'], observation), [])
         observation = {**OBSERVATION, 'girls': None, 'boys': None, 'framing_certain': False}
         self.assertEqual([f[1] for f in suggestions(['solo', '1girl'], observation)], ['solo'])
+
+    def test_full_body_distinguishes_cropping_from_occlusion_and_uses_local_evidence(self):
+        options = {**self.options, 'forbidden': []}
+
+        def check(framing, **parts):
+            response = validate_observation({**OBSERVATION, 'people': 1, 'girls': 1, 'framing': framing,
+                                             'body_parts': {**VISIBLE, **parts}})
+            with patch('core.dataset_pipeline.tag_audit.observe', return_value=response):
+                self.assertEqual(audit_run(self.run, options, lambda *_: None), [])
+            audit = audit_view(Run.load(self.run.directory))
+            return audit['samples'][0]['status'], [f['tag'] for f in audit['findings']]
+
+        self.assertEqual(check('other', left_foot='occluded'), ('uncertain', []))
+        self.assertEqual(check('other', left_foot='partial'), ('complete', ['full body']))
+        self.assertEqual(check('calf_up', left_foot='out_of_frame', right_foot='out_of_frame'),
+                         ('complete', ['full body']))
+        self.assertEqual(check('full_body'), ('complete', []))
+        self.geometry.return_value = ('review', '人物贴边，未确认双踝。')
+        self.assertEqual(check('full_body'), ('uncertain', []))
+        self.geometry.return_value = ('conflict', '裁框截掉脚踝。')
+        self.assertEqual(check('full_body'), ('complete', ['full body']))
+        self.assertIn('full body', self.candidate['tag']['tags'])
 
     def test_write_failure_restores_caption_and_batch_record(self):
         finding = self.check()[0]

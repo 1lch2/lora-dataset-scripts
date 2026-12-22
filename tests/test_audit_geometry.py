@@ -1,0 +1,56 @@
+"""检查裁切证据与训练图检测的坐标边界。"""
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+
+from core.dataset_pipeline.audit_geometry import framing_evidence
+from core.dataset_pipeline.core import DEFAULTS, asset, run_lock
+from core.dataset_pipeline.datasets import import_sources
+
+
+class AuditGeometryTests(unittest.TestCase):
+    def test_crop_outside_landmark_and_unrelated_head(self):
+        points = [[0, 0, 0] for _ in range(18)]
+        points[10] = [54, 94, .94]
+        points[13] = [53, 80, .91]
+        person = {'score': .95, 'box': [40, 0, 90, 100], 'points': points}
+        source = {'working_size': [100, 100], 'detection': {'persons': [person], 'heads': [
+            {'box': [50, 10, 60, 20], 'score': .96},
+            {'box': [0, 0, 10, 10], 'score': .93},
+        ]}}
+        candidate = {'box': [30, 0, 100, 85]}
+        self.assertEqual(framing_evidence(None, source, candidate)[0], 'conflict')
+        # 不可靠的脚踝和裁框以外另一人的头不能作为删除依据。
+        points[10][2] = .1
+        self.assertEqual(framing_evidence(None, source, candidate)[0], 'review')
+        points[10] = [60, 79, .91]
+        self.assertEqual(framing_evidence(None, source, candidate)[0], 'neutral')
+
+    def test_imported_image_review_does_not_leak_to_replacement_or_crop_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / 'input' / 'character'
+            folder.mkdir(parents=True)
+            Image.new('RGB', (100, 100), 'white').save(folder / 'a.png')
+            (folder / 'a.txt').write_text('1girl, full body', encoding='utf-8')
+            table = root / 'tags.csv'
+            table.write_text('name,category\nfull_body,0\n', encoding='utf-8')
+            config = {**DEFAULTS, 'input_dir': str(folder.parent), 'run_dir': str(root / 'run'),
+                      'output_dir': str(root / 'output'), 'crop_mode': 'prepared', 'import_captions': True,
+                      'min_area': 1, 'tags_csv': str(table)}
+            run, errors = import_sources(config)
+            self.assertEqual(errors, [])
+            source = next(iter(run.data['sources'].values()))
+            candidate = source['candidates'][0]
+            path = asset(run.directory, candidate['tag']['image'])
+            detected = {'persons': [{'box': [10, 0, 90, 100], 'score': .93, 'points': []}], 'heads': []}
+            empty = {'persons': [], 'heads': []}
+            with run_lock(run.directory), patch('core.dataset_pipeline.vision.detect', side_effect=[detected, empty]):
+                self.assertEqual(framing_evidence(run, source, candidate)[0], 'review')
+                Image.new('RGB', (90, 90), 'blue').save(path)
+                self.assertEqual(framing_evidence(run, source, candidate)[0], 'neutral')
+            self.assertEqual(source['detection'], empty)
+            self.assertTrue(run.current_tag(source, candidate))

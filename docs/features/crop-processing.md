@@ -2,7 +2,7 @@
 
 [返回功能导航](../feature-map.yaml)
 
-核对日期为 2026-12-06。覆盖 WebUI 分步处理的调用链、候选生成、裁框状态和 Forge 客户端的调用方。审核交互及更换完整底图见[审核前端](review-app.md)。
+2026-12-22 核对了模型离线加载，其余核对日期为 2026-12-06。覆盖 WebUI 分步处理的调用链、候选生成、裁框状态和 Forge 客户端的调用方。审核交互及更换完整底图见[审核前端](review-app.md)。
 
 ## WebUI 调用链
 
@@ -13,7 +13,7 @@
 
 ## 检测与候选生成
 
-- [core/dataset_pipeline/vision.py](../../core/dataset_pipeline/vision.py) 按需导入 `imgutils` 和 waifuc。`detect` 使用动漫人物检测 `m/v1.1`、头部检测 `head_detect_v2.0_s`，将已检测人物框交给 DWPose，保存框、置信度和关键点。`analyze` 通过 waifuc 的单图处理动作调用检测与候选计算，沿用 `HF_HOME` 或将其默认指向运行父目录的 `.models`。
+- [core/dataset_pipeline/vision.py](../../core/dataset_pipeline/vision.py) 按需导入 `imgutils` 和 waifuc。`detect` 使用动漫人物检测 `m/v1.1`、头部检测 `head_detect_v2.0_s`，将已检测人物框交给 DWPose，保存框、置信度和关键点。`analyze` 通过 waifuc 的单图处理动作调用检测与候选计算，与 `detect` 均在导入模型库前启用离线模式，沿用 `HF_HOME` 或默认指向项目的 `runs/.models`。单图或批量识别前按需[检查和下载模型](launcher.md)。
 - [core/dataset_pipeline/geometry.py](../../core/dataset_pipeline/geometry.py) 对单人图可直接生成候选，多人图由用户指定主体。`propose` 根据选定人物框、匹配头框和可靠的肩、髋、膝、踝及眼部关键点，生成头部、腰上、膝上、眼睛到小腿和下半身候选。下半身要求左右膝可靠可见且有足够膝下空间。候选先纵向后横向扩展至目标面积，限制在图内，再按最低面积和 IoU 筛掉不足或重复的范围。`full_body_conflict` 用实际被裁掉的高置信度关键点或头框提供移除 `full body` 的正面证据。
 
 ## Forge 客户端

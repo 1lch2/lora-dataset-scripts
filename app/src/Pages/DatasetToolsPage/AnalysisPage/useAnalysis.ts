@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { request } from '../../../api/client';
+import { useReviewContext } from '../../../review/context';
 import type { AnalysisReport, AnalysisStatus, BaselineReport } from './reportTypes';
 import { download } from './utils';
 
@@ -16,6 +17,7 @@ const INITIAL_FIELDS = {
   analysisOrder: 'desc',
 };
 export function useAnalysis(token: string, active: boolean) {
+  const { ensureModels } = useReviewContext();
   const client = useQueryClient();
   const [started, setStarted] = useState(active);
   const [fields, setFields] = useState(INITIAL_FIELDS);
@@ -44,8 +46,10 @@ export function useAnalysis(token: string, active: boolean) {
     refetchInterval: (query) => (query.state.error ? 3000 : false),
   });
   const startMutation = useMutation({
-    mutationFn: () =>
-      request(
+    mutationFn: async () => {
+      if (checks.analysisPose && !(await ensureModels({ scope: 'pose', model_cache: fields.analysisCache })))
+        return false;
+      await request(
         '/api/analysis/start',
         {
           directory: fields.analysisDirectory,
@@ -58,7 +62,9 @@ export function useAnalysis(token: string, active: boolean) {
           hash_threshold: Number(fields.analysisHashThreshold),
         },
         token,
-      ),
+      );
+      return true;
+    },
   });
   const cancelMutation = useMutation({ mutationFn: () => request('/api/analysis/cancel', {}, token) });
   useEffect(() => {
@@ -102,7 +108,7 @@ export function useAnalysis(token: string, active: boolean) {
     event.preventDefault();
     setError('');
     try {
-      await startMutation.mutateAsync();
+      if (!(await startMutation.mutateAsync())) return;
       client.setQueryData(['analysisStatus'], { status: 'running', done: 0, total: 0 });
       client.removeQueries({ queryKey: ['analysisReport'] });
       setPage(0);

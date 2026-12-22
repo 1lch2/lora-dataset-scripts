@@ -4,7 +4,20 @@ from pathlib import Path
 from .geometry import propose
 
 
+def model_cache():
+    return Path(os.environ.get("HF_HOME") or Path(__file__).resolve().parents[2] / "runs" / ".models").expanduser().resolve()
+
+
+def _offline_models():
+    # imgutils 首次导入时读取缓存位置，标签检查也可以直接调用 detect。
+    os.environ["HF_HOME"] = str(model_cache())
+    os.environ["HF_HUB_CACHE"] = str(model_cache() / "hub")
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+
+
 def detect(image):
+    _offline_models()
     from imgutils.detect import detect_heads, detect_person
     from imgutils.pose import dwpose_estimate
 
@@ -20,7 +33,7 @@ def detect(image):
 
 
 def analyze(image, config):
-    os.environ.setdefault("HF_HOME", str(Path(config["run_dir"]).parent / ".models"))
+    _offline_models()
     from waifuc.action import ProcessAction
     from waifuc.model import ImageItem
     from waifuc.source.base import BaseDataSource

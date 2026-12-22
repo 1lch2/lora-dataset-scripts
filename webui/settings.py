@@ -75,7 +75,7 @@ def validate_settings(values, current, check_forge=True):
     config = {**SYSTEM_DEFAULTS, **current, **values}
     config['model_settings'] = validate_model_settings(config['model_settings'])
     if not isinstance(config['llm_proxy_enabled'], bool) or not isinstance(config['llm_proxy_url'], str):
-        raise ValueError('LLM 代理设置格式无效')
+        raise ValueError('网络代理设置格式无效')
     proxy = config['llm_proxy_url'].strip()
     if not config['llm_proxy_enabled'] and not proxy:
         proxy = PROXY_DEFAULTS['llm_proxy_url']

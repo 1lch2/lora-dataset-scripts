@@ -290,7 +290,7 @@ function SettingsForm({ info, onClose }: SettingsFormProps) {
                 checked={values.llm_proxy_enabled}
                 onChange={(checked) => handleValue('llm_proxy_enabled', checked)}
               >
-                外部 LLM 请求使用本机代理
+                使用本机网络代理
               </Switch>
               <label>
                 HTTP 代理地址
@@ -301,7 +301,7 @@ function SettingsForm({ info, onClose }: SettingsFormProps) {
                   onChange={(event) => handleValue('llm_proxy_url', event.target.value)}
                 />
               </label>
-              <p>仅用于外部模型的请求和模型列表。本地模型和 Forge 直连。</p>
+              <p>代理用于外部模型请求、获取模型列表和下载检测模型。本地模型服务和 Forge 直连。</p>
             </fieldset>
           )}
         </div>

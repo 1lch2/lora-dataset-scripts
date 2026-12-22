@@ -733,9 +733,24 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
   );
   const refresh = () => client.invalidateQueries({ queryKey: ['run'] });
   const mutation = useMutation({
-    mutationFn: (data: AuditEditRequest) => updateReview(data, v.session.token),
+    mutationFn: async (data: AuditEditRequest) => {
+      const visualAudit = data.action === 'start_audit' && !data.featureIds && options.visual;
+      const retryAudit = data.action === 'retry_audit_samples' && data.retryCategory === 'anomaly';
+      if ((visualAudit || retryAudit) && v.state) {
+        const ready = await v.ensureModels({
+          scope: 'audit',
+          runDir: v.state.config.run_dir,
+          retryStatus: data.retryStatus,
+          retrySample: data.retrySample,
+        });
+        if (!ready) return;
+      }
+      return updateReview(data, v.session.token);
+    },
     onMutate: () => v.setDatasetSwitching(true),
-    onSuccess: async ({ result }, data) => {
+    onSuccess: async (response, data) => {
+      if (!response) return;
+      const { result } = response;
       if (data.action === 'start_specialty_audit') {
         await client.invalidateQueries({ queryKey: ['job'] });
         return;

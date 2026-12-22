@@ -121,7 +121,7 @@ export function AnalysisPage({ token, active }: AnalysisPageProps) {
               </label>
             </div>
             <p className='hint'>
-              基础统计覆盖全部图片；相似度最多抽取指定数量，按排序后等间隔抽样。姿势仅使用已有模型，缺少模型时跳过并提示。标签可能含敏感文本，勾选后会出现在报告中。
+              基础统计覆盖全部图片，相似度最多抽取指定数量，按排序后等间隔抽样。姿势分析缺少模型时会先提示下载。标签可能含敏感文本，勾选后会出现在报告中。
             </p>
           </details>
           <div className='toolbar'>
