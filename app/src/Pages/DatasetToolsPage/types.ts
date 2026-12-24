@@ -1,8 +1,10 @@
 export type DatasetToolSection =
-  'training' | 'processing' | 'analysis' | 'scunet' | 'scunetSettings' | 'denoise';
+  'training' | 'exports' | 'processing' | 'analysis' | 'scunet' | 'scunetSettings' | 'denoise';
 
-export interface DatasetToolsPageProps {
-  initialSection: DatasetToolSection;
+export interface CompletedExport {
+  jobId: string;
+  runDir: string;
+  outputDir: string;
 }
 
 export interface SelectedImage {

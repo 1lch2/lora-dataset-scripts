@@ -7,7 +7,7 @@
 ## 入口和实现
 
 - [Header](../../app/src/App/__internal__/Header/Header.tsx)：顶栏“标签检查”入口，与“标签编辑”并列，打开数据集后可用。
-- [TagAuditPage](../../app/src/Pages/TagAuditPage/TagAuditPage.tsx) 通过与数据集工具共用的 [SideTabLayout](../../app/src/components/SideTabLayout/SideTabLayout.tsx)，提供错标检查、漏标补充、换装检查、外套专项和检查设置。侧栏图标与顶栏共用 [NavigationIcon](../../app/src/components/NavigationIcon/NavigationIcon.tsx)。漏标和换装共用参考图选择弹窗，补标及删除建议共用应用历史与撤销。
+- [TagAuditPage](../../app/src/Pages/TagAuditPage/TagAuditPage.tsx) 通过与“数据集”页共用的 [SideTabLayout](../../app/src/components/SideTabLayout/SideTabLayout.tsx)，提供错标检查、漏标补充、换装检查、外套专项和检查设置。侧栏图标与顶栏共用 [NavigationIcon](../../app/src/components/NavigationIcon/NavigationIcon.tsx)。漏标和换装共用参考图选择弹窗，补标及删除建议共用应用历史与撤销。
 - [DatasetToolbar](../../app/src/App/__internal__/DatasetToolbar/DatasetToolbar.tsx) 在已打标数量后显示当前检查子页的模型。[auditModels.ts](../../app/src/Pages/TagAuditPage/auditModels.ts) 区分当前配置与已有结果，标注外部模型的全部启用、按图片筛选或仅手动模式，运行中读取 [server.py](../../webui/server.py) 的 /api/job 返回的 auditModels 分配量。已有结果按样本 executionId 关联执行记录，漏标按当前特征汇总，换装排除参考图，外套专项分别统计本地和外部观察。多模型按来源和模型 ID 显示张数，包含失败记录，不受列表筛选影响。
 - [AuditSettings](../../app/src/Pages/TagAuditPage/__internal__/AuditSettings/AuditSettings.tsx) 展示当前模型并提供直达[通用设置](launcher.md)的按钮。此页保留禁用标签、错标视觉开关、卸载 Forge 生图模型和外部检查范围。当前数据集禁用标签、包含任一标签和排除任一标签共用 [TagAutocomplete](../../app/src/components/TagAutocomplete/TagAutocomplete.tsx)，按当前数据集的词表版本补全。[externalFilter.ts](../../app/src/Pages/TagAuditPage/externalFilter.ts) 估算匹配数量和单图可用性。
 - [SpecialtyAudit](../../app/src/Pages/TagAuditPage/__internal__/SpecialtyAudit/SpecialtyAudit.tsx) 管理专项对象、状态筛选、图片预览、单图外部复核和人工结论。[AuditUploadDialog](../../app/src/Pages/TagAuditPage/__internal__/AuditUploadDialog/AuditUploadDialog.tsx) 共用于批量预览、参考描述和专项请求，显示模型及完整发送范围。

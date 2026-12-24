@@ -91,7 +91,7 @@ export function Header() {
           className={v.stage === 'tools' ? 'active' : ''}
         >
           <NavigationIcon name='tools' />
-          数据集工具
+          数据集
         </button>
         <button
           id='loraTab'
@@ -111,10 +111,11 @@ export function Header() {
         <div className='stageActions'>
           <button
             id='exportDataset'
-            className='primary'
+            className='primary withIcon'
             disabled={v.processing}
             onClick={() => v.handleAction('exportDataset')}
           >
+            <NavigationIcon name='export' />
             导出训练集
           </button>
         </div>

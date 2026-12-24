@@ -10,6 +10,7 @@ import stat
 import tempfile
 import time
 import uuid
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -780,7 +781,12 @@ class Run:
         history = dict(self.data.get('export_history', {}))
         active = self.data.get('export_dir', self.config['output_dir'])
         if 'exports' in self.data or 'export_pending' in self.data:
-            history[os.path.normcase(active)] = {k: self.data[k] for k in ('exports', 'export_pending') if k in self.data}
+            fields = ('exports', 'export_pending', 'export_snapshot')
+            previous_record = {k: self.data[k] for k in fields if k in self.data}
+            previous_record['export_dir'] = active
+            if 'export_snapshot' not in previous_record and 'export_settings' in self.data:
+                previous_record['export_settings'] = {'tiers': self.data['export_settings']['tiers']}
+            history[os.path.normcase(active)] = previous_record
         record = history.pop(os.path.normcase(output), {})
         previous = record.get('exports', {})
         pending = record.get('export_pending', {})
@@ -810,6 +816,7 @@ class Run:
                 caption_file.write_text(caption, encoding='utf-8')
                 caption_outputs.append((caption_file, pair.caption))
             process_text_files_in_dataset(str(captions), self.config["copyright"])
+            tag_counts = Counter()
             for caption_file, relative in caption_outputs:
                 destination = asset(staging, relative)
                 content = caption_file.read_bytes()
@@ -817,6 +824,8 @@ class Run:
                     raise ValueError(f'导出标签文件名冲突：{relative}')
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes(content)
+                # 以已整理角色前缀的最终 TXT 为准，每张图的同一标签只计一次。
+                tag_counts.update(parse_caption_tags(content.decode('utf-8-sig')))
             new_files = {p.relative_to(staging).as_posix(): file_digest(p)
                          for p in staging.rglob("*") if p.is_file()}
             # 上轮中断后可能更改了档名或分档，清理已登记的临时文件并保留旧输出的归属。
@@ -825,6 +834,7 @@ class Run:
             previous = {**pending, **previous}
             self.data['export_dir'] = str(output)
             self.data['export_history'] = history
+            self.data.pop('export_snapshot', None)
             self.data['exports'] = previous
             self.data["export_pending"] = new_files
             self.save()
@@ -868,6 +878,15 @@ class Run:
                 }
             else:
                 self.data.pop('export_settings', None)
+            self.data['export_snapshot'] = {
+                'exported_at': time.time(),
+                'input_dir': self.config['input_dir'],
+                'source_count': sum(1 for s in self.data['sources'].values() if s.get('active', True)),
+                'copyright': self.config['copyright'],
+                'drop_tags': list(extra_drop),
+                'tiers': copy.deepcopy(self.data.get('export_settings', {}).get('tiers', [])),
+                'tags': tag_counts,
+            }
             self.save()
         return len(pairs)
 

@@ -556,10 +556,11 @@ export function ExportDialog({ state }: ExportDialogProps) {
             </button>
             {checking ? (
               <button
-                className='primary'
+                className='primary withIcon'
                 disabled={disabled || !!problem || !preview.isSuccess || preview.isFetching}
                 onClick={handleExport}
               >
+                <NavigationIcon name='export' />
                 {v.processing ? '正在导出…' : '导出'}
               </button>
             ) : (

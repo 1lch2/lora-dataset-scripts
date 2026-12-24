@@ -1,9 +1,11 @@
 """Local dataset discovery and isolated import configurations."""
 import copy
+import hashlib
 import json
 import re
 import shutil
 import time
+from collections import Counter
 from pathlib import Path
 
 from PIL import Image, ImageOps
@@ -62,16 +64,22 @@ def dataset_thumbnail_options(requested, current=None):
     return crops, _head_crops(run)
 
 
-def list_datasets(current=None, *, thumbnails=None):
+def _dataset_runs(current, requested=None):
     directories = set((ROOT / 'runs').glob('*/manifest.json'))
     if current is not None:
         directories.add(Path(current) / 'manifest.json')
-    datasets = []
     for manifest in sorted(directories):
+        if requested is not None and str(manifest.parent) != requested:
+            continue
         try:
-            run = _read_dataset(manifest)
+            yield _read_dataset(manifest)
         except (OSError, ValueError, KeyError):
             continue
+
+
+def list_datasets(current=None, *, thumbnails=None):
+    datasets = []
+    for run in _dataset_runs(current):
         thumbnail = None
         choice = run.data.get('thumbnail_choice')
         if thumbnails is not None:
@@ -93,6 +101,86 @@ def list_datasets(current=None, *, thumbnails=None):
                          'outputDir': run.config['output_dir'],
                          'deletable': deletion_paths(run) is not None})
     return {'datasets': datasets, 'currentRunDir': str(current) if current else None, 'danbooru_dates': DANBOORU_DATES}
+
+
+def _completed_exports(current, requested=None):
+    for run in _dataset_runs(current, requested):
+        records = dict(run.data.get('export_history', {}))
+        records[run.data.get('export_dir', run.config['output_dir'])] = run.data
+        for path, record in records.items():
+            if record.get('exports') and 'export_pending' not in record:
+                yield run, record.get('export_dir', path), record
+
+
+def list_exports(current=None):
+    items = [
+        {'runDir': str(run.directory), 'outputDir': path,
+         'name': run.config['identity'] or Path(run.config['input_dir']).name,
+         'count': sum(1 for name in record['exports'] if not name.lower().endswith('.txt')),
+         'exportedAt': record.get('export_snapshot', {}).get('exported_at')}
+        for run, path, record in _completed_exports(current)
+    ]
+    return {'exports': sorted(items, key=lambda item: item['exportedAt'] or 0, reverse=True)}
+
+
+def _legacy_export_tags(output, registered, files):
+    # 旧记录没有频次快照，只读取登记过且内容仍与导出时一致的 TXT。
+    counts = Counter()
+    unavailable = 0
+    for pair in files:
+        relative = pair['caption']
+        path = Path(output) / relative
+        try:
+            if not path.is_relative_to(output) or path.resolve() != path or not path.is_file():
+                unavailable += 1
+                continue
+            content = path.read_bytes()
+            if hashlib.sha256(content).hexdigest() != registered[relative]:
+                unavailable += 1
+                continue
+            counts.update(parse_caption_tags(content.decode('utf-8-sig')))
+        except (OSError, ValueError, RuntimeError):
+            unavailable += 1
+    return counts, unavailable
+
+
+def export_detail(requested, output, current=None):
+    for _, path, record in _completed_exports(current, requested):
+        if path == output:
+            break
+    else:
+        raise ValueError('找不到已导出的数据集，请刷新列表')
+
+    # 以成功登记的相对路径还原配对和分档，保留 TXT 后缀大小写及用户设置的空档位。
+    registered = record['exports']
+    captions = {Path(name).with_suffix(''): name for name in registered if name.lower().endswith('.txt')}
+    files = [{'image': name, 'caption': captions[Path(name).with_suffix('')]}
+             for name in sorted(registered, key=str.casefold) if not name.lower().endswith('.txt')]
+    snapshot = record.get('export_snapshot')
+    settings = snapshot or record.get('export_settings', {})
+    folders = Counter({f"{tier['repeat']}_{tier['name']}": 0 for tier in settings.get('tiers', [])})
+    folders.update(pair['image'].rpartition('/')[0] for pair in files)
+    unassigned = 0
+    tiers = []
+    for folder, count in folders.items():
+        # 引入质量分档之前的导出可能保留角色目录或多层原始目录。
+        tier = re.fullmatch(r'([1-9][0-9]*)_([^/]+)', folder)
+        if tier:
+            tiers.append({'name': tier[2], 'repeat': int(tier[1]), 'count': count})
+        else:
+            unassigned += count
+    tiers.append({'name': '未分档', 'repeat': None, 'count': unassigned})
+
+    detail = {'tiers': tiers, 'files': files, 'snapshot': bool(snapshot)}
+    if snapshot:
+        counts, unavailable = snapshot['tags'], 0
+        detail.update(inputDir=snapshot['input_dir'], sourceCount=snapshot['source_count'],
+                      copyright=snapshot['copyright'], dropTags=snapshot['drop_tags'])
+    else:
+        counts, unavailable = _legacy_export_tags(output, registered, files)
+    detail['tags'] = [{'tag': tag, 'count': count} for tag, count in sorted(counts.items(), key=lambda p: (-p[1], p[0]))]
+    detail['unavailable'] = unavailable
+    return detail
 
 
 def deletion_paths(run):

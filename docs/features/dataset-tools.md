@@ -1,16 +1,16 @@
-# 数据集工具
+# 数据集导航与工具
 
 [返回功能导航](../feature-map.yaml)
 
-训练估算和角色触发词核对日期为 2026-12-20，其余入口核对日期为 2026-12-19。覆盖工具导航、训练估算、角色触发词、文件范围选择、后台预览和另存主链路。
+导航和已导出数据集入口核对日期为 2026-12-24。训练估算和角色触发词核对日期为 2026-12-20，其余入口核对日期为 2026-12-19。覆盖工具导航、训练估算、角色触发词、文件范围选择、后台预览和另存主链路。
 
 ## 入口
 
-- [DatasetToolsPage](../../app/src/Pages/DatasetToolsPage/DatasetToolsPage.tsx)：顶栏“数据集工具”的左侧导航，包含训练估算、批量处理、[数据集分析](dataset-analysis.md)、[图像降噪和降噪设置](scunet-denoise.md)以及[去除GPT水印（实验性）](image-denoise.md)。常规会话默认打开训练估算，独立分析和 `?analysis` 直达分析，独立分析会话禁用 Forge 图像工具及降噪设置。
-- [SideTabLayout](../../app/src/components/SideTabLayout/SideTabLayout.tsx) 提供数据集工具和[标签检查](tag-audit.md)共用的侧栏布局与键盘导航。两个页面在各自的 SECTIONS 中指定图标，与顶栏共用 [NavigationIcon](../../app/src/components/NavigationIcon/NavigationIcon.tsx) 和[图标定义](../../app/src/components/NavigationIcon/icons.tsx)。
+- [DatasetToolsPage](../../app/src/Pages/DatasetToolsPage/DatasetToolsPage.tsx)：顶栏“数据集”的左侧导航，包含训练估算、[已导出数据集](dataset-utilities.md)、批量处理、[数据集分析](dataset-analysis.md)、[图像降噪和降噪设置](scunet-denoise.md)以及[去除GPT水印（实验性）](image-denoise.md)。常规会话默认打开训练估算，独立分析和 `?analysis` 直达分析，独立分析会话禁用 Forge 图像工具及降噪设置。
+- [SideTabLayout](../../app/src/components/SideTabLayout/SideTabLayout.tsx) 提供“数据集”和[标签检查](tag-audit.md)共用的侧栏布局与键盘导航。两个页面在各自的 SECTIONS 中指定图标，与顶栏共用 [NavigationIcon](../../app/src/components/NavigationIcon/NavigationIcon.tsx) 和[图标定义](../../app/src/components/NavigationIcon/icons.tsx)。
 - [BatchProcessingPage](../../app/src/Pages/DatasetToolsPage/BatchProcessingPage/BatchProcessingPage.tsx)：批量处理面板，选择已导入数据集的来源目录、当前审核数据集或自定义目录。输入目录同行可勾选“包含子目录”，扫描后按子目录、相对路径搜索和逐张勾选确定范围。筛选与选择分离，提供仅选筛选结果、追加筛选结果及清空选择。
 - [api.ts](../../app/src/Pages/DatasetToolsPage/BatchProcessingPage/api.ts)、[types.ts](../../app/src/Pages/DatasetToolsPage/BatchProcessingPage/types.ts)：文件扫描、预览、执行、取消、状态轮询协议。
-- [App](../../app/src/App/App.tsx)、[Header](../../app/src/App/__internal__/Header/Header.tsx) 和 [useReview](../../app/src/review/useReview.ts) 管理工作台导航和任务状态。切换工具或顶级页签保留已选面板和表单状态，后台打标完成后继续停留在工具页。
+- [App](../../app/src/App/App.tsx)、[Header](../../app/src/App/__internal__/Header/Header.tsx) 和 [useReview](../../app/src/review/useReview.ts) 管理工作台导航和任务状态。`useReview` 保存选中的子页 `datasetSection`，导出成功时切换到 `exports` 并传入 `completedExport`。切换工具或顶级页签保留已选面板和表单状态，后台打标完成后继续停留在工具页。
 - [server.py](../../webui/server.py)：`/api/tools/scan`、`preview`、`execute`、`cancel` POST 均校验会话 token；`/api/tools/status` 读取后台状态。工具处理期间拒绝删除数据集。
 - [dataset.py](../../tools/dataset.py)：扫描普通本地文件、选择范围校验、图片及 TXT 指纹、后台处理和取消。每个服务器同时仅运行一个工具任务，预览 ID 绑定执行。
 

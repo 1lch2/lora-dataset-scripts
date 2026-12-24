@@ -18,8 +18,8 @@ from core.dataset_pipeline.vision import model_cache
 from core.dataset_pipeline.core import DANBOORU_DATES, DEFAULTS, Run, asset, caption_tags, digest, is_rating_tag, run_lock
 from core.dataset_pipeline.costume_audit import prepare_costume_reference, validate_costume_description
 from core.dataset_pipeline.datasets import (
-    dataset_thumbnail_options, delete_dataset, detect_source, import_config, import_sources, list_datasets,
-    replace_source_image, update_dataset_copyright, upscale_source,
+    dataset_thumbnail_options, delete_dataset, detect_source, export_detail, import_config, import_sources,
+    list_datasets, list_exports, replace_source_image, update_dataset_copyright, upscale_source,
 )
 from core.dataset_pipeline.forge import ForgeClient
 from core.dataset_pipeline.geometry import default_scale, validate_box
@@ -631,6 +631,11 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         self.reply(404, {'error': '找不到指定版本的 Danbooru 词表'})
                         return
                     self.reply(200, path.read_bytes(), 'text/csv; charset=utf-8')
+                elif route.path == '/api/exports':
+                    self.reply(200, list_exports(directory))
+                elif route.path == '/api/exports/detail':
+                    query = parse_qs(route.query)
+                    self.reply(200, export_detail(query['runDir'][0], query['outputDir'][0], directory))
                 elif route.path == '/api/datasets':
                     with mutex:
                         thumbnails = {}
@@ -703,6 +708,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         data['datasetLoaded'] = True
                         # 只向页面提供各位置的覆盖提示，不重复传输历史文件清单。
                         history = data.pop('export_history', {})
+                        data.pop('export_snapshot', None)
                         history[data.setdefault('export_dir', run.config['output_dir'])] = data
                         data['export_locations'] = {
                             path: {'count': len(record.get('exports', {})), 'pending': bool(record.get('export_pending'))}

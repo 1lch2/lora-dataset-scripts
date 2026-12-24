@@ -55,7 +55,7 @@ function Workspace({ session }: WorkspaceProps) {
         <DatasetToolbar modelSlotRef={setAuditModelSlot} />
         <HomePage />
         <div className='appShell' hidden={review.stage === 'home'}>
-          <DatasetToolsPage initialSection={startInAnalysis ? 'analysis' : 'training'} />
+          <DatasetToolsPage />
           <LoraToolsPage
             token={session.token}
             defaultDirectory={session.loraOutputDir}

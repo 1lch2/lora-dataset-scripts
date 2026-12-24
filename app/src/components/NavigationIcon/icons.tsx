@@ -19,6 +19,7 @@ export const NAVIGATION_ICONS = {
   check: <path d='m4 12 5 5L20 6' />,
   back: <path d='M20 12H4m7-7-7 7 7 7' />,
   arrowUpRight: <path d='M5 19 19 5M6 5h13v13' />,
+  export: <path d='M12 15V3m-5 5 5-5 5 5M3 14v5a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5' />,
   folderOpen: (
     <path d='M3 19 2 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v2M3 19l3-8h16l-3 8a1.5 1.5 0 0 1-1.5 1H4.5A1.5 1.5 0 0 1 3 19Z' />
   ),

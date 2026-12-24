@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getJobInfo, getRunInfo, request, updateReview } from '../api/client';
 import type { SettingsInfo, SettingsSection } from '../App/__internal__/Settings/types';
+import type { CompletedExport, DatasetToolSection } from '../Pages/DatasetToolsPage/types';
 import type {
   Box,
   EditRequest,
@@ -32,6 +33,10 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   });
   const [settingsPanel, setSettingsPanel] = useState<{ section: SettingsSection; seed?: SharedModels }>();
   const [stage, setStage] = useState<ReviewStage>(startInAnalysis ? 'tools' : 'home');
+  const [datasetSection, setDatasetSection] = useState<DatasetToolSection>(
+    startInAnalysis ? 'analysis' : 'training',
+  );
+  const [completedExport, setCompletedExport] = useState<CompletedExport>();
   const [reviewStarted, setReviewStarted] = useState(!startInAnalysis);
   const [focusCrop, setFocusCrop] = useState(false);
   const [fields, setFields] = useState(INITIAL_FIELDS);
@@ -160,7 +165,8 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
       busy
     )
       return;
-    handledJob.current = job.id;
+    const jobId = job.id;
+    handledJob.current = jobId;
     if (job.status === 'stopped' && job.action === 'start_audit') {
       const failures = job.failedCount ? `（其中失败 ${job.failedCount} 份）` : '';
       const message = `标签检查任务已终止，已完成 ${job.done} 份${failures}，未完成 ${job.total - job.done} 份。`;
@@ -182,10 +188,13 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     client
       .fetchQuery({ queryKey: ['run'], queryFn: getRunInfo })
       .then((data) => {
-        // 刷新页面也会读到上一次完成的任务，只为当前弹窗的导出显示通知。
+        // 刷新页面也会读到上一次完成的任务，只为当前弹窗的导出切换页面。
         if (exportOpen && job.action === 'export' && job.status === 'complete') {
           setExportOpen(false);
-          showToast(`导出成功，共 ${job.count} 组图片和标签。\n${data.export_dir}`, 'success');
+          showToast(`导出完成，共 ${job.count} 组图片和标签。`, 'success');
+          setCompletedExport({ jobId, runDir: data.config.run_dir, outputDir: data.export_dir });
+          setDatasetSection('exports');
+          switchStage('tools');
         }
         setJobStatus(
           job.status === 'failed'
@@ -730,6 +739,9 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     busy,
     processing,
     stage,
+    datasetSection,
+    setDatasetSection,
+    completedExport,
     handleStage,
     handleResumeDataset,
     handleDatasetChange,

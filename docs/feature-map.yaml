@@ -42,8 +42,8 @@ features:
       - core/dataset_pipeline/tagging.py
       - core/dataset_pipeline/forge.py
   - id: dataset-tools
-    name: 数据集工具导航、训练估算与批量处理
-    keywords: [数据集工具, 左侧导航, 二级导航, 导航图标, 训练估算, Max Epoch, Batch Size, repeat, 检查点, 例图, 角色触发词, 例图提示词, 标签频次, 标准参考图, training-triggers, 批量处理, 处理工具, 范围, 子目录, 勾选, resize, reverse, deduplicate, 缩放, 镜像, 去重, 另存]
+    name: 数据集导航、训练估算与批量处理
+    keywords: [数据集, 已导出数据集, 左侧导航, 二级导航, 导航图标, 训练估算, Max Epoch, Batch Size, repeat, 检查点, 例图, 角色触发词, 例图提示词, 标签频次, 标准参考图, training-triggers, 批量处理, 处理工具, 范围, 子目录, 勾选, resize, reverse, deduplicate, 缩放, 镜像, 去重, 另存]
     doc: docs/features/dataset-tools.md
     entrypoints:
       - app/src/Pages/DatasetToolsPage/DatasetToolsPage.tsx
@@ -53,11 +53,13 @@ features:
       - tools/dataset.py
       - webui/server.py
   - id: dataset-utilities
-    name: 训练集导出、角色标签整理与输出文件保护
-    keywords: [导出, 训练集, dataset-ready, 导出设置, 导出位置, 平铺, 质量分档, 重复次数, lora-scripts, export_settings, export_history, export_pending, 导出确认, 导出检查, 导出清单, 文件名调整, 井号替换, 未分档, preview_export, ExportDialog, 导出覆盖, 原文件名, Run.export, exports, edit_caption, drop_tags, 角色标签, 触发词, 作品名, 版权名, 首个标签, 中断恢复]
+    name: 训练集导出、已导出数据集、角色标签整理与输出文件保护
+    keywords: [导出, 训练集, 已导出数据集, 导出记录, 标签频次, 文件清单, ExportsPage, /api/exports, export_snapshot, dataset-ready, 导出设置, 导出位置, 平铺, 质量分档, 重复次数, lora-scripts, export_settings, export_history, export_pending, 导出确认, 导出检查, 导出清单, 文件名调整, 井号替换, 未分档, preview_export, ExportDialog, 导出覆盖, 原文件名, Run.export, exports, edit_caption, drop_tags, 角色标签, 触发词, 作品名, 版权名, 首个标签, 中断恢复]
     doc: docs/features/dataset-utilities.md
     entrypoints:
       - app/src/App/__internal__/ExportDialog/ExportDialog.tsx
+      - app/src/Pages/DatasetToolsPage/ExportsPage/ExportsPage.tsx
+      - core/dataset_pipeline/datasets.py
       - core/dataset_pipeline/core.py
       - core/dataset_pipeline/edit_caption.py
   - id: crop-processing

@@ -7,7 +7,7 @@
 ## 入口与职责
 
 - [app/src/main.tsx](../../app/src/main.tsx)：React StrictMode 与 TanStack Query Provider。
-- [app/src/App/App.tsx](../../app/src/App/App.tsx) 从 `/api/session` 获取会话，由 `Workspace` 组合页头、各一级页面与底部状态。顶栏页签由 `ReviewStage` 控制，主页隐藏审核工作区与底部状态。`?analysis` 从数据集工具的分析子页进入。
+- [app/src/App/App.tsx](../../app/src/App/App.tsx) 从 `/api/session` 获取会话，由 `Workspace` 组合页头、各一级页面与底部状态。顶栏页签由 `ReviewStage` 控制，主页隐藏审核工作区与底部状态。`?analysis` 从“数据集”的分析子页进入。
 - `app/src/Pages/` 按顶栏一级页签组织，工具的二级页面位于 [DatasetToolsPage](../../app/src/Pages/DatasetToolsPage/DatasetToolsPage.tsx) 下。页面专属组件随页面放在 `__internal__/` 中，可复用组件在平级的 `app/src/components/` 中按组件名分目录，通过各自的 `index.ts` 导出。
 - 页头“设置”由 [Settings](../../app/src/App/__internal__/Settings/Settings.tsx) 管理 Forge 目录、网络代理和处理参数，首次未配置时自动打开；持久化、固定插件来源和内置 CSV 见[启动链的网页配置](launcher.md)。
 - [useReview](../../app/src/review/useReview.ts) 管理审核状态、裁框草稿、阶段切换、编辑 mutation 和任务轮询，并通过 `showToast` 发布短提示。服务端数据由 TanStack Query 管理，客户端状态使用 Hooks。
@@ -46,7 +46,7 @@
 - “保存为待审”仅对修改后的普通裁框可用。“删除裁切”对未保存画框丢弃草稿，对已保存候选调用 `delete_crop`；`Run.delete_crop` 保留删除历史并从活动候选数组移除对应项，完整图禁止删除。`advanceReview` 从删除项原位置继续定位待审候选。`/api/state` 隐藏旧版 `rejected` 记录，前端只展示待审/已接受状态；文件同步保留已删除后的候选清单。
 - [styles.module.css](../../app/src/App/styles.module.css)：统一使用桌面审核布局，全局选择器用于保持已有 DOM 样式契约，局部 `.page` 不生成布局盒。[主页样式](../../app/src/Pages/HomePage/styles.module.css) 将操作栏、当前数据集和已有数据集列表按内容高度排列在居中的单栏内，溢出时由主页内容区滚动。
 - [app/src/theme.css](../../app/src/theme.css)：黑白灰语义色板与共享间距；页头、主页及普通工具页使用 `--review-page-gutter`，裁切和标签主体不增加外层留白，其数据集栏沿用 `--review-editor-gutter`。
-- 工作台的筛选、模型、目录和预览下拉框使用受控 [Select](../../app/src/components/Select/Select.tsx)。标签工具、打标、标签检查和数据集工具共用[控件样式](../../app/src/components/FormControls/styles.module.css)，并复用 [RangeInput](../../app/src/components/RangeInput/RangeInput.tsx)、[Switch](../../app/src/components/Switch/Switch.tsx) 和 [DisclosureSummary](../../app/src/components/DisclosureSummary/DisclosureSummary.tsx)。业务状态仍由各页面及 review 上下文管理。
+- 工作台的筛选、模型、目录和预览下拉框使用受控 [Select](../../app/src/components/Select/Select.tsx)。标签工具、打标、标签检查和“数据集”页共用[控件样式](../../app/src/components/FormControls/styles.module.css)，并复用 [RangeInput](../../app/src/components/RangeInput/RangeInput.tsx)、[Switch](../../app/src/components/Switch/Switch.tsx) 和 [DisclosureSummary](../../app/src/components/DisclosureSummary/DisclosureSummary.tsx)。业务状态仍由各页面及 review 上下文管理。
 - 从顶栏“主页”切换数据集。裁切页将目录、全部图片处理范围、超分及主体识别按钮合为一行，说明由各按钮旁的问号提供悬停与键盘聚焦提示。打标和标签编辑页的数据集栏显示类型及目录。页头 `#tagTab` 的页面名称为“标签编辑”，内部阶段标识为 `tag`。各页签顶栏根据当前数据集的标签记录显示[导出入口](dataset-utilities.md)。
 - [app/src/api/client.ts](../../app/src/api/client.ts)：同源请求与会话 token；请求 URL、操作载荷沿用 Python 协议。
 - [webui/server.py](../../webui/server.py)：API、图片、编辑/后台任务、会话，以及可选的 `app/dist` 静态资源。
@@ -55,7 +55,7 @@
 - [core/dataset_pipeline/core.py](../../core/dataset_pipeline/core.py) 的 `Run.load` 加载工作记录并通过 `read_tag_files` 读取已登记的工作 TXT。
 - `atomic_json` 先写入并刷盘临时文件，再原子替换记录；Windows 访问/共享冲突（5/32/33）最多重试两秒，兼容页面轮询短暂读取 manifest。不会先删除旧记录；持续占用、权限不足及其他写入错误仍报告失败。
 
-普通审核启动进入 `home`，读取空白会话状态和已有运行列表。裁切、打标、标签编辑和标签检查在加载数据集前禁用。独立分析会话及普通会话的 `?analysis` 页面参数都可直达“数据集工具 → 数据集分析”。`/api/datasets/import`、`/api/datasets/open` 以及数据集栏同步在后端启动 `sync_sources`，由 `import_sources` 同步目录。切换数据集会重置筛选和选择。完整打标数据集在没有待审裁框时进入标签编辑，待处理数据集进入裁切。返回主页保留当前工作，继续按钮恢复本次会话的审核阶段。打标完成时，若当前在主页、LoRA 文件、数据集工具或标签检查页则保留所在页，其他情况进入打标页。
+普通审核启动进入 `home`，读取空白会话状态和已有运行列表。裁切、打标、标签编辑和标签检查在加载数据集前禁用。独立分析会话及普通会话的 `?analysis` 页面参数都可直达“数据集 → 数据集分析”。`/api/datasets/import`、`/api/datasets/open` 以及数据集栏同步在后端启动 `sync_sources`，由 `import_sources` 同步目录。切换数据集会重置筛选和选择。完整打标数据集在没有待审裁框时进入标签编辑，待处理数据集进入裁切。返回主页保留当前工作，继续按钮恢复本次会话的审核阶段。打标完成时，若当前在主页、LoRA 文件、数据集或标签检查页则保留所在页，其他情况进入打标页。
 
 已导入数据集后可进入独立[打标页](tagging.md)，在右侧工作区设置模型和重新打标。支持 WD / PixAI 单模型与混合打标，完成后可按阈值合并与过滤，从左侧缩略图查看单图标签色阶。完整数据集重新导入源 TXT 的恢复行为见该专题。
 
