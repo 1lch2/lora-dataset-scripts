@@ -69,7 +69,9 @@ export function AuditSettings({
   );
   const [ratings, setRatings] = useState<RatingTag[]>(savedRules?.ratings ?? ['rating:g']);
   const [include, setInclude] = useState(savedRules?.include.join(', ') ?? '');
-  const [exclude, setExclude] = useState(savedRules?.exclude.join(', ') ?? '');
+  const [exclude, setExclude] = useState(
+    savedRules?.exclude.join(', ') ?? 'nude, nipples, pussy, sex, breasts out, completely nude',
+  );
   const rules = useMemo<TagAuditExternalFilter | undefined>(() => {
     if (scope === 'manual') return undefined;
     if (scope === 'all') return { all: true };
@@ -121,7 +123,7 @@ export function AuditSettings({
                 checked={options.visual}
                 onChange={(event) => onOptionsChange({ ...options, visual: event.target.checked })}
               />
-              在错标检查中使用视觉模型检查构图范围和人物数量
+              使用视觉模型检查人数、构图和角度，同时查找构图和角度漏标
             </label>
             <label>
               当前数据集禁用标签
@@ -236,8 +238,8 @@ export function AuditSettings({
                     />
                   </label>
                 </div>
-                <p>逗号或换行分隔，完整匹配，排除优先。缺少分级或分级冲突时仅用本地模型。</p>
-                <p>参考图和单张复核也受筛选限制。</p>
+                <p>标签用逗号或换行分隔，完整匹配，排除优先。未分级图片只按标签筛选。</p>
+                <p>有分级时还须符合所选 rating，分级冲突时仅用本地模型。参考图和单张复核同样适用。</p>
               </>
             )}
             {scope === 'manual' && <p>批量检查使用本地模型。可手动发送服装参考图或单张外套复核。</p>}

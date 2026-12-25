@@ -27,7 +27,7 @@ def _cached_detection(run, source, candidate):
 
 
 def needs_detection(run, source, candidate):
-    if 'full body' not in candidate['tag']['tags'] or (source.get('detection') or {}).get('persons'):
+    if (source.get('detection') or {}).get('persons'):
         return False
     return _cached_detection(run, source, candidate)[1] is None
 
@@ -51,37 +51,77 @@ def _training_detection(run, source, candidate, stop):
     return result
 
 
+def _waist_edge(points, bounds):
+    """直立人物的肩髋间距作为尺度。这里只提示下沿靠近髋部，不推断腿部是否存在。"""
+    x0, y0, x1, y1 = bounds
+    if len(points) < 14:
+        return False
+    shoulders = [points[2], points[5]]
+    hips = [points[8], points[11]]
+    if any(score < 0.5 or not (x0 <= x < x1 and y0 <= y < y1) for x, y, score in shoulders + hips):
+        return False
+    if any(score >= 0.3 and x0 <= x < x1 and y0 <= y < y1
+           for x, y, score in (points[9], points[12], points[10], points[13])):
+        return False
+    for (sx, sy, _), (hx, hy, _) in zip(shoulders, hips):
+        height = hy - sy
+        if height <= abs(hx - sx) or y1 - hy > 0.25 * height:
+            return False
+    return True
+
+
 def _evidence(detection, size, crop):
     people = detection['persons']
-    if len(people) != 1 or people[0]['score'] < 0.8:
+    if len(people) != 1:
         return 'neutral', ''
     person = people[0]
     if crop and not iou(crop, person['box']):
+        return 'neutral', ''
+    bounds = crop or (0, 0, *size)
+    points = person.get('points', [])[:24]
+    # 四个独立关节一致时可拦截可疑的大腿构图，仍保留原有的高置信度删标门槛。
+    waist_edge = person['score'] >= 0.7 and _waist_edge(points, bounds)
+    if person['score'] < 0.8 and not waist_edge:
         return 'neutral', ''
     # 画面中可能有其他角色的头部特写，只比较人物框内唯一可归属的头部。
     left, top, right, bottom = person['box']
     heads = [h for h in detection['heads'] if left <= (h['box'][0] + h['box'][2]) / 2 <= right
              and top <= (h['box'][1] + h['box'][3]) / 2 <= bottom]
-    if full_body_conflict(crop, {'persons': people, 'heads': heads if len(heads) == 1 else []}, size):
+    # DWPose 的 18、19 和 21、22 是脚趾。审核允许鞋尖略出框，仍检查脚跟、脚踝和其余身体关键点。
+    body = {**person, 'points': [point for i, point in enumerate(points) if i not in (18, 19, 21, 22)]}
+    if full_body_conflict(crop, {'persons': [body], 'heads': heads if len(heads) == 1 else []}, size):
         return 'conflict', '裁切前检测到的高置信度人体关键点或头部位于裁框外'
+    if waist_edge:
+        return 'waist_edge', '双侧肩髋关键点显示画面下沿接近髋部，请核对是否露出明显的大腿段'
 
     # 未检出脚踝也可能是裙摆或家具遮挡；只在人物贴边时提出复核。
-    x0, y0, x1, y1 = crop or (0, 0, *size)
+    x0, y0, x1, y1 = bounds
     margin = 0.02 * max(x1 - x0, y1 - y0)
-    if min(left - x0, top - y0, x1 - right, y1 - bottom) > margin:
-        return 'neutral', ''
-    visible = {i for i, (x, y, score) in enumerate(person.get('points', [])[:18])
+    near_edge = min(left - x0, top - y0, x1 - right, y1 - bottom) <= margin
+    visible = {i: score for i, (x, y, score) in enumerate(points)
                if score >= 0.3 and x0 <= x < x1 and y0 <= y < y1}
     head = any(h['score'] >= 0.4 and (not crop or iou(h['box'], crop)) for h in heads)
-    if not head and not visible.intersection((0, 14, 15, 16, 17)):
+    if near_edge and not head and not {0, 14, 15, 16, 17}.intersection(visible):
         return 'review', '人物框贴近画面边缘，未确认头部在画内，请核对 full body'
-    if not {10, 13}.issubset(visible):
+    if all(visible.get(i, 0) >= 0.5 for i in (10, 13, 18, 19, 20, 21, 22, 23)):
+        return 'feet_inside', '检测到双踝及两脚的脚趾、脚跟均在画内'
+    if (near_edge and {2, 5}.issubset(visible)
+            and not any(visible.get(i, 0) >= 0.4 for i in (8, 9, 10, 11, 12, 13))):
+        return 'legs_uncertain', '人物贴边，检测到双肩但未可靠定位髋、膝或踝，需核对大腿是否入镜'
+    knees_inside = all(visible.get(i, 0) >= 0.5 and points[i][1] < y1 - margin for i in (9, 12))
+    if near_edge and not {10, 13}.issubset(visible):
+        if knees_inside:
+            return 'knees_only', '双膝在画内，但人物贴边且未能确认双踝，请区分出框和遮挡'
         return 'review', '人物框贴近画面边缘，未能同时确认双踝在画内，请区分出框和遮挡'
+    if knees_inside:
+        return 'knees_inside', '检测到双膝均在画内，且位于画面下沿上方'
+    if not near_edge:
+        return 'neutral', ''
     return 'neutral', '检测到头部及双踝在画内'
 
 
 def framing_evidence(run, source, candidate, stop=None):
-    """只为 full body 提供辅助证据；本地模型故障不应阻断视觉检查。"""
+    """用本地姿势关键点复核构图，检测故障不阻断视觉检查。"""
     if stop and stop.is_set():
         return 'neutral', ''
     detection = source.get('detection')

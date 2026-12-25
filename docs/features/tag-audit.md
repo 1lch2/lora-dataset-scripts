@@ -2,7 +2,7 @@
 
 [返回功能导航](../feature-map.yaml)
 
-检查模型展示、分模型并发与停止检查于 2026-12-22 核对，共享模型与检查范围于 2026-12-20 核对，标签自动补全于 2026-12-18 核对，其余入口核对日期为 2026-12-15。覆盖顶栏入口、左侧导航、检查设置、外部模型分流与发送确认、带头部配饰的换装对照、外套专项、基准服装参考图、人工应用、忽略和批次撤销。打标或导入 TXT 后都可使用。
+构图与角度的双向检查、未分级图片的外部检查范围于 2026-12-25 核对，检查模型展示、分模型并发与停止检查于 2026-12-22 核对，共享模型与检查范围于 2026-12-20 核对，标签自动补全于 2026-12-18 核对，其余入口核对日期为 2026-12-15。覆盖顶栏入口、左侧导航、检查设置、外部模型分流与发送确认、带头部配饰的换装对照、外套专项、基准服装参考图、人工应用、忽略和批次撤销。打标或导入 TXT 后都可使用。
 
 ## 入口和实现
 
@@ -11,7 +11,7 @@
 - [DatasetToolbar](../../app/src/App/__internal__/DatasetToolbar/DatasetToolbar.tsx) 在已打标数量后显示当前检查子页的模型。[auditModels.ts](../../app/src/Pages/TagAuditPage/auditModels.ts) 区分当前配置与已有结果，标注外部模型的全部启用、按图片筛选或仅手动模式，运行中读取 [server.py](../../webui/server.py) 的 /api/job 返回的 auditModels 分配量。已有结果按样本 executionId 关联执行记录，漏标按当前特征汇总，换装排除参考图，外套专项分别统计本地和外部观察。多模型按来源和模型 ID 显示张数，包含失败记录，不受列表筛选影响。
 - [AuditSettings](../../app/src/Pages/TagAuditPage/__internal__/AuditSettings/AuditSettings.tsx) 展示当前模型并提供直达[通用设置](launcher.md)的按钮。此页保留禁用标签、错标视觉开关、卸载 Forge 生图模型和外部检查范围。当前数据集禁用标签、包含任一标签和排除任一标签共用 [TagAutocomplete](../../app/src/components/TagAutocomplete/TagAutocomplete.tsx)，按当前数据集的词表版本补全。[externalFilter.ts](../../app/src/Pages/TagAuditPage/externalFilter.ts) 估算匹配数量和单图可用性。
 - [SpecialtyAudit](../../app/src/Pages/TagAuditPage/__internal__/SpecialtyAudit/SpecialtyAudit.tsx) 管理专项对象、状态筛选、图片预览、单图外部复核和人工结论。[AuditUploadDialog](../../app/src/Pages/TagAuditPage/__internal__/AuditUploadDialog/AuditUploadDialog.tsx) 共用于批量预览、参考描述和专项请求，显示模型及完整发送范围。
-- [tag_audit.py](../../core/dataset_pipeline/tag_audit.py) 复用本地服务请求与图像预处理。`audit_run` 并发观察，后台任务线程逐样本合并和保存。漏标按特征 ID 保存最近一轮，错标和换装各自保存最近一轮，共用建议与批次处理。
+- [tag_audit.py](../../core/dataset_pipeline/tag_audit.py) 复用本地服务请求与图像预处理。`audit_run` 并发观察，后台任务线程逐样本合并和保存。构图与角度的增删建议共用错标轮次，自定义特征按特征 ID 保存最近一轮，换装独立保存最近一轮。
 - [feature_audit.py](../../core/dataset_pipeline/feature_audit.py) 管理特征定义、参考图版本、禁用标签冲突及特征观察协议。
 - [costume_audit.py](../../core/dataset_pipeline/costume_audit.py) 管理基准服装版本、包括头部配饰的双图比较协议，以及原设外套的专项提示词和状态校验。
 - [AuditSampleActions](../../app/src/Pages/TagAuditPage/__internal__/AuditSampleActions/AuditSampleActions.tsx) 提供错标检查中失败和不确定条目的单张标签编辑与重试。工作标签使用与[单图编辑](review-app.md)共用的 [TagAutocomplete](../../app/src/components/TagAutocomplete/TagAutocomplete.tsx)，按数据集版本补全正式标签。手工保存走现有单图标签写入协议。
@@ -19,7 +19,7 @@
 
 ## 外部检查范围
 
-`save_external_filter` 单独保存当前数据集的 `tag_audit.externalFilter`。停用共享外部模型会保留各数据集的筛选条件。“仅手动”不保存筛选对象，保留外部描述与单张复核，批量检查默认本地。“全部启用”只保存 `{all: true}`，跳过分级和标签判断，仍遵守逐图本地限制与发送确认。“按图片筛选”模式下，`matches_external_filter` 根据有效工作标签中的唯一分级、包含任一普通标签和排除任一普通标签判断，排除优先。分级缺失或冲突时仅本地检查。双图请求的参考图也必须符合条件。
+`save_external_filter` 单独保存当前数据集的 `tag_audit.externalFilter`。停用共享外部模型会保留各数据集的筛选条件。“仅手动”不保存筛选对象，保留外部描述与单张复核，批量检查默认本地。“全部启用”只保存 `{all: true}`，跳过分级和标签判断，仍遵守逐图本地限制与发送确认。“按图片筛选”模式下，前端 `matchesExternalFilter` 和后端 `matches_external_filter` 逐图判断。没有分级的图片只按普通标签的包含与排除条件筛选。有分级的图片还须命中所选 rating，分级冲突或未知时仅本地检查。排除优先，双图请求的参考图也必须符合条件。
 
 TagAuditPage 通过 `preview_external_audit` 预览错标、漏标、换装及重试范围，外套专项通过“按筛选条件检查”或“全部外部检查”进入相同流程。server.py 的 `start_job` 复用实际任务校验，在清除旧结果和启动线程前返回预览。[tag_audit.py](../../core/dataset_pipeline/tag_audit.py) 的 `prepare_external_batch` 计算外部图片、预计请求次数、本地数量及范围摘要。用户可取消、全用本地模型或确认 SFW 后发送。服务端再次校验范围、模型、接口和图片版本，按目标分别使用本地或外部参数并关联各自的执行记录。凭据和[本机代理](launcher.md)只随请求传递，外部失败不切换服务重发。
 
@@ -37,11 +37,22 @@ TagAuditPage 通过 `preview_external_audit` 预览错标、漏标、换装及�
 
 全量检查通过启动校验后，服务端先清除即将执行的检查上一轮失败记录。漏标按当前执行的特征更新失败记录。`tag_audit.executions` 为每轮检查和每次重试保存实际配置及观察协议版本，样本和建议通过 `executionId` 关联对应记录。旧轮次读取时保留原结果，可随之后的检查记录写入迁移后的格式。
 
-错标检查使用 `count_framing_v2`，单次请求返回人数、构图、八个身体部位的可见性与视觉依据。构图区分大腿、膝盖、小腿处截断，部位区分出框、边缘截断、遮挡和无法确认。
+### 构图与角度
 
-[审核几何检测](../../core/dataset_pipeline/audit_geometry.py) 的 `framing_evidence` 只对启用视觉检查且包含 `full body` 的样本运行。复用工作图裁切检测和训练图缓存。需要新检测时先[检查模型并提示下载](launcher.md)，再由单个后台线程在训练图上运行[离线检测](crop-processing.md)，按图片版本保存到数据集的 `audit_geometry/v1/`。高置信度关键点或头部明确被裁掉时提供冲突证据。人物贴边且关键部位不明时提供复核提示，检测失败后继续视觉检查。
+启用视觉检查后，“错标检查”和“漏标补充 → 构图与角度”从任一入口运行一次即可。两者都使用不带特征 ID 的 `start_audit`，无需参考图。每张训练图一次视觉模型请求。`count_framing_angle_v4` 要求模型分别报告人数、身体部位可见性、构图、大腿是否明显入镜、躯干朝向、俯仰及侧背方向。构图字段只接受下列主景别标签或空值，特写和头部出框另行判断。依据用中文描述可见部位和画面边缘。旧记录保留当时的原始判断，需重新运行才能使用新判据。
 
-`assess_full_body` 综合几何证据和模型的身体部位观察。遮挡或结论不明确时转入“不确定”，不根据缺少脚踝关键点单独判错。程序核对人数标签、`solo`、`no humans` 及有限的构图冲突；这类检查生成删除建议。全量重跑和重试按样本更新待处理建议。人数或可判定构图得到新的确定结论时，撤回对应类别中本次未生成的旧建议；仍成立的待处理建议更新依据及执行记录。失败、未启用视觉检查和不确定的类别保留原有建议，已应用批次仍可撤销。
+[composition_audit.py](../../core/dataset_pipeline/composition_audit.py) 按 [Danbooru 构图分组](https://danbooru.donmai.us/wiki_pages/tag_group%3Aimage_composition) 中的景别与视角释义组织提示词。按标签核对 `assess_composition` 的结果，不要求每图都有景别或角度标签。
+
+- [cowboy shot](https://danbooru.donmai.us/wiki_pages/cowboy_shot) 要求露脸，髋部以下能辨认出一段明显的大腿，画面下沿在大腿至膝盖处截断。只见衣摆、腰胯或大腿根一小部分时按上半身判断。双膝完整、其余符合全身构图时，按一只脚或两只脚出框区分 `foot out of frame` 与 [feet out of frame](https://danbooru.donmai.us/wiki_pages/feet_out_of_frame)。遮挡不算出框。
+- [upper body](https://danbooru.donmai.us/wiki_pages/upper_body) 约从腰部往上，可以同时有 [head out of frame](https://danbooru.donmai.us/wiki_pages/head_out_of_frame)。后者要求强调单个主体的躯干，头部被画面裁至双眼出框或完全出框。另核对 `portrait`、`lower body` 和 `close-up`。
+- [full body](https://danbooru.donmai.us/wiki_pages/full_body) 要求人物占画面大部分。项目审核允许发梢、附属物、脚尖、鞋边或手的一小部分轻微出框。脚部截断程度不清时转人工复核。远处完整的小人物按占比和缩略图可辨性区分 `wide shot` 与 `very wide shot`。
+- [from above](https://danbooru.donmai.us/wiki_pages/from_above) 和 [from below](https://danbooru.donmai.us/wiki_pages/from_below) 依据观察者的俯仰视角判断。[from side](https://danbooru.donmai.us/wiki_pages/from_side) 和 [from behind](https://danbooru.donmai.us/wiki_pages/from_behind) 看主体相对镜头的朝向。两轴独立。躯干背面清晰时保留背面视角，回头露出侧脸或只见一侧肩臂不足以认定侧面。抬眼、低头、单只抬起的脚或背景天空不能单独证明俯仰。
+
+[审核几何检测](../../core/dataset_pipeline/audit_geometry.py) 的 `framing_evidence` 对共用视觉检查中的每张训练图复核构图，无需已有 `full body`。优先复用工作图裁切前的检测和裁框，否则读取按图片版本保存的 `audit_geometry/v1/`。缺缓存时先[检查模型并提示下载](launcher.md)，再由单个后台线程调用 [vision.detect](../../core/dataset_pipeline/vision.py) 在训练图上本地运行人物、头部和 DWPose 检测。检测失败后继续视觉检查。
+
+DWPose 使用 OpenPose 身体点位顺序。对单个人物，`_waist_edge` 按肩髋距离判断画面下沿是否靠近髋部。肩髋、膝部证据与模型的大腿取景冲突，或人物贴边且下肢定位不可靠时，暂缓给出这两种景别的互换建议。双踝、脚趾和脚跟均可靠入镜时，模型报告脚出框会转复核。仅脚尖在裁框外不触发几何删标。头部、脚踝或手腕等关键点明确在裁框外仍可作为全身错标证据。二维姿势点不单独判定背面和侧面。
+
+`assess_full_body` 和 `shot_decisions` 合并几何证据与视觉判断。人数、`solo` 和 `no humans` 仅生成删除建议。构图和角度分别使用 `framing` 和 `angle`，按工作标签生成单项删除或添加建议。禁用标签不补。重跑或重试按标签撤回已有明确新结论的待处理建议，仍成立的更新依据及执行记录。新协议成功复核的样本也会撤回未获支持的 v3 构图和角度待处理建议。失败与未执行的样本保留原建议。失败和不确定样本在错标页复核或重试，已应用批次仍可撤销。
 
 身份和来源类使用用户明确填写的当前数据集禁用标签，按规范化后的完整标签匹配。禁用列表默认空，可关闭异常检查中的视觉观察，只执行规则。视觉服务失败时仍保存本图规则结果。
 
@@ -49,9 +60,11 @@ TagAuditPage 通过 `preview_external_audit` 预览错标、漏标、换装及�
 
 可重试单项，或筛选后重试该状态下的全部有效样本。漏标和换装也支持重试单个失败样本或当前轮次的全部失败样本。重试使用当前填写的模型、地址和并发数，沿用已保存的禁用规则和原轮次的特征定义或标准服装参考。重试只替换目标样本的观察记录，按新状态移动条目，其他样本的结果继续保留。重试过程保留工作 TXT。进度区显示任务进度和完成状态，整轮任务中断时报告任务级错误。
 
-错标检查、漏标补充和换装检查可从操作行右侧清空“不确定”“失败”及“待处理”或“待补标”筛选。错标检查和漏标补充还可按“已过期”筛选清空。确认后，`clear_audit_results` 校验当前数据集并清除当前检查符合筛选条件的所有分页记录。错标检查的建议还受类型筛选约束。漏标和换装校验当前轮次 ID，按主清单显示的有效状态移除对应观察及其关联的补标建议。清空只写入检查记录，已应用批次的撤销依据保留在批次历史中。
+错标检查、漏标补充和换装检查可从操作行右侧清空“不确定”“失败”及“待处理”或“待补标”筛选。错标检查和漏标补充还可按“已过期”筛选清空。确认后，`clear_audit_results` 校验当前数据集并清除当前检查符合筛选条件的所有分页记录。错标检查的建议还受类型筛选约束。内置构图与角度使用 `category=composition` 仅清空相应状态的补标建议。自定义特征和换装校验当前轮次 ID，按主清单显示的有效状态移除对应观察及其关联的补标建议。清空只写入检查记录，已应用批次的撤销依据保留在批次历史中。
 
 ## 漏标补充
+
+“查看特征”可选择内置“构图与角度”，或切换到自定义特征。自定义特征的目标标签包含上述构图或角度时，`observe_feature` 在特征描述后附上对应类别的 Wiki 判据，仍按组合判断。
 
 数据集可保存多条特征。新增或编辑时，在双栏弹窗左侧选择一张已接受且标签有效的训练图。在右侧查看图片，并从工作标签中勾选一个或多个目标标签。换图会清空已选标签。确认后填写名称和可观察描述，说明标签组合指向的视觉特征。现有单标签定义可照常打开和使用。
 
@@ -101,8 +114,8 @@ TagAuditPage 通过 `preview_external_audit` 预览错标、漏标、换装及�
 
 ## 验证入口
 
-[test_audit_geometry.py](../../tests/test_audit_geometry.py) 覆盖裁框外关键点、无关头部、训练图更换和裁切记录保护。
+[test_audit_geometry.py](../../tests/test_audit_geometry.py) 覆盖肩髋和膝部位置、脚尖轻微出框、双足关键点、裁框外关键点、无关头部、训练图更换和裁切记录保护。
 
-[test_tag_audit.py](../../tests/test_tag_audit.py) 使用合成图片与本机可控接口覆盖混合分流下的独立并发与停止、多特征剩余队列取消、失败隔离、按状态及单项重试、旧失败重试请求、按筛选清空与数据保护、旧删除建议、数据集参考图和选标校验、漏标单图、多特征结果隔离和旧记录迁移、换装描述生成与双图请求、可见性和差异门槛、逐部位观察与轮次配置保存、检查保留 TXT、补标写入、版本过期、忽略与批次撤销。
+[test_tag_audit.py](../../tests/test_tag_audit.py) 使用合成图片与本机可控接口覆盖景别边界、回头看与躯干朝向、旧构图建议复核、复合视角、构图增删与撤销、混合分流下的独立并发与停止、多特征剩余队列取消、失败隔离、按状态及单项重试、旧失败重试请求、按筛选清空与数据保护、旧删除建议、数据集参考图和选标校验、漏标单图、多特征结果隔离和旧记录迁移、换装描述生成与双图请求、可见性和差异门槛、逐部位观察与轮次配置保存、检查保留 TXT、补标写入、版本过期、忽略与批次撤销。
 
 专项回归覆盖四种状态、不可观察门槛、单项失败重试、外部双图范围与凭据、人工结论保护，以及保存重开后的专项和原有换装记录。

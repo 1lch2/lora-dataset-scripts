@@ -220,7 +220,7 @@ export interface TagAuditFinding {
   source: string;
   candidate: string;
   name: string;
-  category: 'framing' | 'count' | 'rule' | 'feature' | 'costume';
+  category: 'framing' | 'angle' | 'count' | 'rule' | 'feature' | 'costume';
   action?: 'add' | 'remove';
   tag?: string;
   tags?: string[];
@@ -353,7 +353,7 @@ export interface TagAuditInfo {
     name: string;
     status: 'complete' | 'uncertain' | 'failed';
     error?: string;
-    observation?: { count_reason: string; framing_reason: string };
+    observation?: { count_reason: string; framing_reason: string; angle_reason?: string };
     executionId?: string;
   }[];
   anomalyRunId?: string;

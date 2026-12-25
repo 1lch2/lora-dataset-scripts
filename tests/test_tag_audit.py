@@ -13,6 +13,7 @@ from unittest.mock import patch
 import requests
 from PIL import Image
 
+from core.dataset_pipeline.composition_audit import assess_composition
 from core.dataset_pipeline.core import DEFAULTS, Run, asset
 from core.dataset_pipeline.costume_audit import prepare_costume_reference
 from core.dataset_pipeline.datasets import import_sources
@@ -27,7 +28,10 @@ VISIBLE = dict.fromkeys(('head', 'shoulders', 'torso', 'hips', 'left_knee', 'rig
                         'visible')
 OBSERVATION = {'people': 2, 'girls': 2, 'boys': 0, 'count_certain': True,
                'body_parts': {**VISIBLE, 'head': 'out_of_frame', 'shoulders': 'out_of_frame', 'torso': 'partial'},
-               'framing': 'lower_body', 'framing_certain': True,
+               'framing': 'lower body', 'framing_certain': True,
+               'thigh_visible': 'yes', 'torso_surface': 'front',
+               'face_visible': 'no', 'head_out_of_frame': 'no', 'close_up': 'no',
+               'vertical': 'level', 'from_side': 'no', 'from_behind': 'no', 'angle_reason': '正面平视',
                'count_reason': '两个人物', 'framing_reason': '只有下半身'}
 FEATURE = {'action': 'save_feature', 'name': '白色衬衫', 'description': '白色衣身与清楚可见的衬衫领口',
            'tag': 'white_shirt'}
@@ -103,7 +107,8 @@ class TagAuditTests(unittest.TestCase):
     def test_anomaly_rerun_reconciles_only_confirmed_pending_suggestions(self):
         first = self.check()
         solo, = [finding for finding in first if finding['tag'] == 'solo']
-        framing, = [finding for finding in first if finding['category'] == 'framing']
+        framing = [finding for finding in first if finding['category'] == 'framing']
+        self.assertEqual({(f['action'], f['tag']) for f in framing}, {('add', 'lower body'), ('remove', 'full body')})
         rule, = [finding for finding in first if finding['category'] == 'rule']
         caption = self.run.tag_file(self.candidate['tag'])
         original = caption.read_bytes()
@@ -130,7 +135,7 @@ class TagAuditTests(unittest.TestCase):
         audit = audit_view(saved)
         self.assertEqual(audit['samples'][0]['observation']['people'], 1)
         self.assertEqual({finding['id']: finding['status'] for finding in audit['findings']},
-                         {framing['id']: 'pending', rule['id']: 'applied'})
+                         {**{f['id']: 'pending' for f in framing}, rule['id']: 'applied'})
         with self.assertRaises(ValueError):
             edit_audit(saved, {'action': 'apply_audit', 'ids': [solo['id']]})
         self.assertEqual(caption.read_bytes(), applied)
@@ -177,14 +182,14 @@ class TagAuditTests(unittest.TestCase):
         self.assertEqual({s['source'] for s in audit['samples']}, set(self.run.data['sources']))
         self.assertEqual(sum(s['status'] == 'failed' for s in audit['samples']), 1)
         self.assertEqual(sum(f['category'] == 'rule' for f in audit['findings']), 4)
-        self.assertEqual(sum(f['category'] == 'framing' for f in audit['findings']), 3)
+        self.assertEqual(sum(f['category'] == 'framing' and f['action'] == 'remove' for f in audit['findings']), 3)
         self.assertEqual({path: path.read_bytes() for path in captions}, captions)
 
     def test_uncertain_observation_never_deletes_and_unknown_gender_is_not_guessed(self):
         observation = {**OBSERVATION, 'count_certain': False, 'framing_certain': False}
-        self.assertEqual(suggestions(['solo', '1girl', 'full body'], observation), [])
+        self.assertEqual(suggestions(['solo', '1girl', 'full body'], assess_composition(observation)), [])
         observation = {**OBSERVATION, 'girls': None, 'boys': None, 'framing_certain': False}
-        self.assertEqual([f[1] for f in suggestions(['solo', '1girl'], observation)], ['solo'])
+        self.assertEqual([f[1] for f in suggestions(['solo', '1girl'], assess_composition(observation))], ['solo'])
 
     def test_full_body_distinguishes_cropping_from_occlusion_and_uses_local_evidence(self):
         options = {**self.options, 'forbidden': []}
@@ -195,18 +200,147 @@ class TagAuditTests(unittest.TestCase):
             with patch('core.dataset_pipeline.tag_audit.observe', return_value=response):
                 self.assertEqual(audit_run(self.run, options, lambda *_: None), [])
             audit = audit_view(Run.load(self.run.directory))
-            return audit['samples'][0]['status'], [f['tag'] for f in audit['findings']]
+            return audit['samples'][0]['status'], sorted(f['tag'] for f in audit['findings'])
 
-        self.assertEqual(check('other', left_foot='occluded'), ('uncertain', []))
-        self.assertEqual(check('other', left_foot='partial'), ('complete', ['full body']))
-        self.assertEqual(check('calf_up', left_foot='out_of_frame', right_foot='out_of_frame'),
-                         ('complete', ['full body']))
-        self.assertEqual(check('full_body'), ('complete', []))
+        self.assertEqual(check(None, left_foot='occluded'), ('uncertain', []))
+        self.assertEqual(check(None, left_foot='partial'), ('uncertain', []))
+        self.assertEqual(check('foot out of frame', left_foot='partial', right_knee='occluded'), ('uncertain', []))
+        self.assertEqual(check('foot out of frame', left_foot='tip_cut', right_knee='occluded'), ('complete', []))
+        self.assertEqual(check('feet out of frame', left_foot='out_of_frame', right_foot='out_of_frame'),
+                         ('complete', ['feet out of frame', 'full body']))
+        self.geometry.return_value = ('feet_inside', '双脚关键点都在画内')
+        self.assertEqual(check('full body'), ('complete', []))
+        self.assertEqual(check('feet out of frame', left_foot='out_of_frame', right_foot='out_of_frame'), ('uncertain', []))
+        self.assertEqual(check('full body'), ('complete', []))
         self.geometry.return_value = ('review', '人物贴边，未确认双踝。')
-        self.assertEqual(check('full_body'), ('uncertain', []))
+        self.assertEqual(check('full body'), ('uncertain', []))
         self.geometry.return_value = ('conflict', '裁框截掉脚踝。')
-        self.assertEqual(check('full_body'), ('complete', ['full body']))
+        self.assertEqual(check('full body'), ('uncertain', ['full body']))
         self.assertIn('full body', self.candidate['tag']['tags'])
+
+    def test_shot_boundaries_and_coexisting_head_crop(self):
+        def decisions(frame, parts, **fields):
+            result = validate_observation({**OBSERVATION, 'framing': frame, 'face_visible': 'yes',
+                                           'body_parts': {**VISIBLE, **parts}, **fields})
+            return assess_composition(result)['composition']
+
+        feet_out = {'left_foot': 'out_of_frame', 'right_foot': 'out_of_frame'}
+        knee_cut = {**feet_out, 'left_knee': 'partial', 'right_knee': 'partial'}
+        above_knee = {**feet_out, 'left_knee': 'out_of_frame', 'right_knee': 'out_of_frame'}
+        with self.assertRaises(ValueError):
+            decisions('unlisted', above_knee)
+        for parts in (above_knee, knee_cut):
+            self.assertTrue(decisions('cowboy shot', parts)['cowboy shot'])
+            self.assertFalse(decisions('cowboy shot', parts, face_visible='no')['cowboy shot'])
+            self.assertNotIn('cowboy shot', decisions('cowboy shot', parts, face_visible='uncertain'))
+        self.assertNotIn('cowboy shot', decisions('cowboy shot', feet_out))
+        self.assertTrue(decisions('foot out of frame', {'left_foot': 'out_of_frame'})['foot out of frame'])
+        self.assertNotIn('feet out of frame', decisions('feet out of frame', {**feet_out, 'left_foot': 'occluded'}))
+        upper = decisions('upper body', {**above_knee, 'head': 'partial', 'hips': 'partial'},
+                          thigh_visible='no', face_visible='no', head_out_of_frame='yes')
+        self.assertEqual({tag for tag, present in upper.items() if present}, {'upper body', 'head out of frame'})
+        self.assertFalse(decisions('lower body', OBSERVATION['body_parts'])['head out of frame'])
+        portrait = decisions('portrait', {**above_knee, 'torso': 'partial', 'hips': 'out_of_frame'}, close_up='yes')
+        self.assertEqual({tag for tag, present in portrait.items() if present}, {'portrait', 'close-up'})
+        self.assertFalse(decisions('wide shot', {})['full body'])
+
+    def test_waist_crop_and_turned_head_require_independent_evidence(self):
+        response = {**OBSERVATION, 'framing': 'cowboy shot', 'face_visible': 'yes', 'from_side': 'yes',
+                    'torso_surface': 'back', 'thigh_visible': 'no',
+                    'body_parts': {**VISIBLE, 'left_knee': 'out_of_frame', 'right_knee': 'out_of_frame',
+                                   'left_foot': 'out_of_frame', 'right_foot': 'out_of_frame'}}
+        observed = assess_composition(validate_observation(response))
+        self.assertEqual(suggestions(['upper body', 'from behind'], observed), [])
+        self.assertEqual({tag for _, tag, _ in suggestions([], observed)}, {'upper body', 'from behind'})
+        # 即使模型坚持说看到了大腿，肩髋位置或双膝与构图矛盾时也不能建议互换标签。
+        for pose in ('waist_edge', 'legs_uncertain', 'knees_inside', 'knees_only'):
+            uncertain = assess_composition({**response, 'thigh_visible': 'yes'}, (pose, '构图与关键点冲突'))
+            self.assertNotIn('upper body', uncertain['composition'])
+            self.assertNotIn('cowboy shot', uncertain['composition'])
+        profile = assess_composition({**response, 'torso_surface': 'flank'})
+        self.assertEqual({tag for _, tag, _ in suggestions(['upper body', 'from behind'], profile)},
+                         {'from behind', 'from side'})
+
+    def test_recheck_retires_old_unsubstantiated_shot_swap_but_preserves_failed_review(self):
+        self.run.edit_tags([[self.source['id'], self.candidate['id']]], {'mode': 'set', 'tags': ['upper body']})
+        response = {**OBSERVATION, 'people': 1, 'girls': 1, 'framing': 'cowboy shot', 'face_visible': 'yes',
+                    'body_parts': {**VISIBLE, 'left_knee': 'out_of_frame', 'right_knee': 'out_of_frame',
+                                   'left_foot': 'out_of_frame', 'right_foot': 'out_of_frame'}}
+        with patch('core.dataset_pipeline.tag_audit.observe', return_value=response):
+            audit_run(self.run, self.options, lambda *_: None)
+        audit = self.run.data['tag_audit']
+        audit['executions'][audit['anomalyRunId']]['protocolVersion'] = 'count_framing_angle_v3'
+        with patch('core.dataset_pipeline.tag_audit.observe', side_effect=ValueError('timeout')):
+            audit_run(self.run, self.options, lambda *_: None)
+        self.assertEqual({f['tag'] for f in audit_view(self.run)['findings']}, {'upper body', 'cowboy shot'})
+        self.geometry.return_value = ('waist_edge', '下沿在髋部')
+        with patch('core.dataset_pipeline.tag_audit.observe', return_value=response):
+            self.assertEqual(audit_run(self.run, self.options, lambda *_: None), [])
+        self.assertFalse(audit_view(self.run)['findings'])
+        self.assertEqual(audit['samples'][0]['status'], 'uncertain')
+
+    def test_composition_both_directions_individual_apply_and_undo(self):
+        self.run.edit_tags([[self.source['id'], self.candidate['id']]],
+                           {'mode': 'set', 'tags': ['upper body', 'from below', 'blue hair']})
+        caption = self.run.tag_file(self.candidate['tag'])
+        original = caption.read_bytes()
+        response = validate_observation({
+            **OBSERVATION, 'framing': 'cowboy shot', 'face_visible': 'yes', 'vertical': 'from above', 'from_side': 'yes',
+            'framing_reason': '露脸，画面下沿截在大腿处', 'angle_reason': '从侧上方看向主体',
+            'body_parts': {**VISIBLE, 'left_knee': 'out_of_frame', 'right_knee': 'out_of_frame',
+                           'left_foot': 'out_of_frame', 'right_foot': 'out_of_frame'},
+        })
+        with patch('core.dataset_pipeline.tag_audit.observe', return_value=response):
+            self.assertEqual(audit_run(self.run, self.options, lambda *_: None), [])
+        self.assertEqual(caption.read_bytes(), original)
+        findings = audit_view(self.run)['findings']
+        self.assertEqual({(f['action'], f['tag']) for f in findings}, {
+            ('remove', 'upper body'), ('remove', 'from below'), ('add', 'from above'), ('add', 'from side'),
+            ('add', 'cowboy shot')})
+        for action in ('remove', 'add'):
+            ids = [f['id'] for f in findings if f['action'] == action]
+            edit_audit(self.run, {'action': 'apply_audit', 'ids': ids})
+        self.assertEqual(caption.read_text('utf-8').strip(), 'blue hair, cowboy shot, from above, from side')
+        for batch in reversed(self.run.data['tag_audit']['batches']):
+            edit_audit(self.run, {'action': 'undo_audit', 'batch': batch['id']})
+        self.assertEqual(caption.read_bytes(), original)
+        self.assertTrue(all(f['status'] == 'pending' for f in audit_view(self.run)['findings']))
+
+    def test_independent_angle_rerun_and_forbidden_supplements(self):
+        def scan(vertical, surface, side='no', forbidden=()):
+            response = validate_observation({**OBSERVATION, 'vertical': vertical, 'torso_surface': surface,
+                                             'from_side': side, 'from_behind': 'yes' if surface == 'back' else 'no',
+                                             'framing': 'full body', 'body_parts': VISIBLE})
+            with patch('core.dataset_pipeline.tag_audit.observe', return_value=response):
+                options = {**self.options, 'forbidden': list(forbidden)}
+                self.assertEqual(audit_run(self.run, options, lambda *_: None), [])
+            audit = audit_view(self.run)
+            return audit['samples'][0]['status'], {f['tag'] for f in audit['findings'] if f['action'] == 'add'}
+
+        self.assertEqual(scan('from below', 'back'), ('complete', {'from below', 'from behind'}))
+        self.assertEqual(scan('uncertain', 'front'), ('uncertain', {'from below'}))
+        self.assertEqual(scan('from above', 'back', 'yes', ['from side']), ('complete', {'from above', 'from behind'}))
+        self.assertEqual(scan('level', 'front'), ('complete', set()))
+        with self.assertRaises(ValueError):
+            validate_observation({**OBSERVATION, 'from_side': None})
+
+    def test_missing_full_body_respects_crop_evidence_and_manual_edits(self):
+        pair = [[self.source['id'], self.candidate['id']]]
+        self.run.edit_tags(pair, {'mode': 'set', 'tags': ['blue hair']})
+        self.source['detection'] = {'persons': [{'score': 1}]}
+        response = {**OBSERVATION, 'framing': 'full body', 'body_parts': VISIBLE}
+        with patch('core.dataset_pipeline.tag_audit.observe', return_value=response):
+            self.geometry.return_value = ('conflict', '裁框外有脚踝')
+            self.assertEqual(audit_run(self.run, self.options, lambda *_: None), [])
+            self.assertFalse(audit_view(self.run)['findings'])
+            self.geometry.return_value = ('neutral', '')
+            self.assertEqual(audit_run(self.run, self.options, lambda *_: None), [])
+        finding, = audit_view(self.run)['findings']
+        self.assertEqual((finding['tag'], finding['action']), ('full body', 'add'))
+        self.run.edit_tags(pair, {'mode': 'add', 'tags': ['full body']})
+        self.assertEqual(audit_view(self.run)['findings'][0]['status'], 'stale')
+        with self.assertRaises(ValueError):
+            edit_audit(self.run, {'action': 'apply_audit', 'ids': [finding['id']]})
 
     def test_write_failure_restores_caption_and_batch_record(self):
         finding = self.check()[0]
@@ -253,11 +387,12 @@ class TagAuditTests(unittest.TestCase):
         self.assertEqual(caption.read_bytes(), original)
         audit = session.get(url + '/api/state', timeout=5).json()['tag_audit']
         self.assertEqual(audit['options']['concurrency'], 2)
-        self.assertEqual({f['tag'] for f in audit['findings']}, {'1girl', 'solo', 'full body', 'virtual youtuber'})
+        self.assertEqual({f['tag'] for f in audit['findings']},
+                         {'1girl', 'solo', 'full body', 'lower body', 'virtual youtuber'})
         ids = [f['id'] for f in audit['findings']]
         response = session.post(url + '/api/edit', json={'action': 'apply_audit', 'ids': ids}, timeout=5)
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(caption.read_text(encoding='utf-8'), 'blue hair\n')
+        self.assertEqual(caption.read_text(encoding='utf-8'), 'blue hair, lower body\n')
         audit = session.get(url + '/api/state', timeout=5).json()['tag_audit']
         response = session.post(url + '/api/edit', json={'action': 'undo_audit', 'batch': audit['batches'][-1]['id']}, timeout=5)
         self.assertEqual(response.status_code, 200, response.text)
@@ -310,12 +445,17 @@ class TagAuditTests(unittest.TestCase):
                 self.assertTrue(response.ok, response.text)
                 self.assertEqual(call.call_args.args[1], external)
                 self.assertEqual(call.call_args.kwargs['proxy'], config['llm_proxy_url'])
-                rules = {'ratings': ['rating:g'], 'include': [], 'exclude': []}
+                rules = {'ratings': ['rating:g'], 'include': ['blue hair'], 'exclude': []}
+                changed = session.post(url + '/api/edit', json={'action': 'save_external_filter',
+                    'runDir': str(self.run.directory), 'externalFilter': rules}, timeout=5)
+                self.assertTrue(changed.ok, changed.text)
+                self.assertTrue(session.post(url + '/api/edit', json=remote, timeout=5).ok)
+                rules['exclude'] = ['solo']
                 changed = session.post(url + '/api/edit', json={'action': 'save_external_filter',
                     'runDir': str(self.run.directory), 'externalFilter': rules}, timeout=5)
                 self.assertTrue(changed.ok, changed.text)
                 self.assertEqual(session.post(url + '/api/edit', json=remote, timeout=5).status_code, 400)
-                self.assertEqual(call.call_count, 2)
+                self.assertEqual(call.call_count, 3)
             saved = session.post(url + '/api/settings', json={'model_settings': {**models, 'external': None}}, timeout=5)
             self.assertTrue(saved.ok, saved.text)
             audit = session.get(url + '/api/state', timeout=5).json()['tag_audit']
@@ -358,6 +498,7 @@ class TagAuditTests(unittest.TestCase):
             self.assertEqual(cleared('uncertain'), 1)
             self.assertEqual(cleared('pending', 'framing'), 1)
             self.assertEqual(cleared('stale', 'framing'), 0)
+            self.assertEqual(cleared('pending', 'composition'), 1)
             view = session.get(url + '/api/state', timeout=5).json()['tag_audit']
             self.assertEqual({(finding['category'], finding['status']) for finding in view['findings']},
                              {('count', 'stale'), ('rule', 'applied')})

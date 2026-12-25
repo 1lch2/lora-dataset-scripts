@@ -26,7 +26,7 @@ export type AuditConfirmation =
       action: 'clear';
       mode: AuditMode;
       status: AuditClearStatus;
-      category: AuditCategory;
+      category: AuditCategory | 'composition';
       count: number;
       runDir: string;
       auditRunId?: string;
