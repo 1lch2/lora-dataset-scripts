@@ -79,9 +79,16 @@ def _evidence(detection, size, crop):
         return 'neutral', ''
     bounds = crop or (0, 0, *size)
     points = person.get('points', [])[:24]
+    x0, y0, x1, y1 = bounds
+    margin = 0.02 * max(x1 - x0, y1 - y0)
+    knees_inside = len(points) >= 13 and all(
+        points[i][2] >= 0.5 and x0 + margin <= points[i][0] < x1 - margin
+        and y0 + margin <= points[i][1] < y1 - margin for i in (9, 12))
     # 四个独立关节一致时可拦截可疑的大腿构图，仍保留原有的高置信度删标门槛。
     waist_edge = person['score'] >= 0.7 and _waist_edge(points, bounds)
     if person['score'] < 0.8 and not waist_edge:
+        if person['score'] >= 0.7 and knees_inside:
+            return 'knees_inside', '双膝关键点均在画内，请核对膝下小腿与裁切边缘'
         return 'neutral', ''
     # 画面中可能有其他角色的头部特写，只比较人物框内唯一可归属的头部。
     left, top, right, bottom = person['box']
@@ -95,8 +102,6 @@ def _evidence(detection, size, crop):
         return 'waist_edge', '双侧肩髋关键点显示画面下沿接近髋部，请核对是否露出明显的大腿段'
 
     # 未检出脚踝也可能是裙摆或家具遮挡；只在人物贴边时提出复核。
-    x0, y0, x1, y1 = bounds
-    margin = 0.02 * max(x1 - x0, y1 - y0)
     near_edge = min(left - x0, top - y0, x1 - right, y1 - bottom) <= margin
     visible = {i: score for i, (x, y, score) in enumerate(points)
                if score >= 0.3 and x0 <= x < x1 and y0 <= y < y1}
@@ -108,7 +113,6 @@ def _evidence(detection, size, crop):
     if (near_edge and {2, 5}.issubset(visible)
             and not any(visible.get(i, 0) >= 0.4 for i in (8, 9, 10, 11, 12, 13))):
         return 'legs_uncertain', '人物贴边，检测到双肩但未可靠定位髋、膝或踝，需核对大腿是否入镜'
-    knees_inside = all(visible.get(i, 0) >= 0.5 and points[i][1] < y1 - margin for i in (9, 12))
     if near_edge and not {10, 13}.issubset(visible):
         if knees_inside:
             return 'knees_only', '双膝在画内，但人物贴边且未能确认双踝，请区分出框和遮挡'
@@ -120,18 +124,23 @@ def _evidence(detection, size, crop):
     return 'neutral', '检测到头部及双踝在画内'
 
 
-def framing_evidence(run, source, candidate, stop=None):
-    """用本地姿势关键点复核构图，检测故障不阻断视觉检查。"""
+def geometry_details(run, source, candidate, stop=None):
+    """同时返回判定、原始检测与坐标范围，供辅助标记图复用。"""
     if stop and stop.is_set():
-        return 'neutral', ''
+        return ('neutral', ''), None, None
     detection = source.get('detection')
     try:
         if detection and detection['persons']:
-            return _evidence(detection, source['working_size'], candidate['box'])
+            bounds = candidate['box'] or (0, 0, *source['working_size'])
+            return _evidence(detection, source['working_size'], candidate['box']), detection, bounds
         result = _DETECTOR.submit(_training_detection, run, source, candidate, stop).result()
         if result is None:
-            return 'neutral', ''
-        return _evidence(result['detection'], result['size'], None)
+            return ('neutral', ''), None, None
+        return _evidence(result['detection'], result['size'], None), result['detection'], None
     except Exception as error:
         logging.warning('本地构图检测失败：%s', error)
-        return 'neutral', '本地几何检测不可用，已沿用视觉判断'
+        return ('neutral', '本地几何检测不可用，已沿用视觉判断'), None, None
+
+
+def framing_evidence(run, source, candidate, stop=None):
+    return geometry_details(run, source, candidate, stop)[0]

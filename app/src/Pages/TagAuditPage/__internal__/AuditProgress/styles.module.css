@@ -1,0 +1,81 @@
+.panel {
+  display: grid;
+  flex: none;
+  gap: var(--review-space-3);
+  padding: var(--review-space-4) var(--review-space-4) 0;
+  overflow-wrap: anywhere;
+}
+.card {
+  display: grid;
+  gap: var(--review-space-2);
+  padding: var(--review-space-4);
+  border-radius: var(--review-panel-radius);
+  border: 1px solid var(--color-review-line);
+  background: var(--color-review-surface);
+  font-variant-numeric: tabular-nums;
+}
+.row,
+.card strong,
+.card li {
+  display: flex;
+  align-items: center;
+  gap: var(--review-space-2);
+}
+.row {
+  justify-content: space-between;
+}
+.card strong {
+  font-size: var(--review-text-md);
+}
+.card span {
+  color: var(--color-review-muted);
+}
+.card progress {
+  appearance: none;
+  height: var(--review-space-2);
+  width: 100%;
+  border: 0;
+  border-radius: var(--review-radius);
+  overflow: hidden;
+  background: var(--color-review-tint);
+}
+.card progress::-webkit-progress-bar {
+  background: var(--color-review-tint);
+}
+.card progress::-webkit-progress-value {
+  background: var(--color-review-toast-info);
+  border-radius: var(--review-radius);
+}
+.card progress::-moz-progress-bar {
+  background: var(--color-review-toast-info);
+}
+.card ol {
+  display: grid;
+  gap: var(--review-space-2);
+  list-style: none;
+  padding: var(--review-space-4) 0 0;
+  border-top: 1px solid var(--color-review-line);
+  margin: var(--review-space-2) 0 0;
+}
+.active {
+  color: var(--color-review-toast-info);
+}
+.done {
+  color: var(--color-review-toast-success);
+}
+.waiting {
+  width: var(--review-space-4);
+  height: var(--review-space-4);
+  border-radius: 50%;
+  background: var(--color-review-muted);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .active {
+    animation: spin 1s steps(8) infinite;
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}

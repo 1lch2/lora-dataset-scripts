@@ -21,6 +21,10 @@ export function getDatasetModels(
 ): SharedModels {
   const {
     visual: _visual,
+    sam3Enabled: _sam3Enabled,
+    actionAudit: _actionAudit,
+    sam3BatchSize: _sam3BatchSize,
+    manageLmStudio: _manageLmStudio,
     forbidden: _forbidden,
     externalConcurrency: _externalConcurrency,
     ...local

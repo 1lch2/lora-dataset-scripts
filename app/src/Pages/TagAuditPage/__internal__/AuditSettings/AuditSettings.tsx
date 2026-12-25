@@ -15,14 +15,15 @@ const CHECK_SCOPES = [
   { value: 'all', label: '全部启用' },
 ] as const;
 
-interface ConcurrencyFieldProps {
+interface RangeFieldProps {
   label: string;
   value: number;
+  max: number;
   disabled: boolean;
   onChange: (value: number) => void;
 }
 
-function ConcurrencyField({ label, value, disabled, onChange }: ConcurrencyFieldProps) {
+function RangeField({ label, value, max, disabled, onChange }: RangeFieldProps) {
   const id = useId();
   return (
     <div className='grid gap-1'>
@@ -31,7 +32,7 @@ function ConcurrencyField({ label, value, disabled, onChange }: ConcurrencyField
         <RangeInput
           id={id}
           min={1}
-          max={16}
+          max={max}
           step={1}
           value={value}
           disabled={disabled}
@@ -54,7 +55,6 @@ export function AuditSettings({
   disabled,
   unloadingForge,
   onOptionsChange,
-  onConcurrencyChange,
   onSaveFilter,
   onForbiddenChange,
   onUnloadForge,
@@ -104,11 +104,12 @@ export function AuditSettings({
               )}
             </div>
             <p>{options.model}</p>
-            <ConcurrencyField
+            <RangeField
               label='本地模型并发请求数'
+              max={16}
               value={options.concurrency}
               disabled={disabled}
-              onChange={(value) => onConcurrencyChange('concurrency', value)}
+              onChange={(concurrency) => onOptionsChange({ concurrency })}
             />
           </section>
           <fieldset
@@ -121,7 +122,7 @@ export function AuditSettings({
               <input
                 type='checkbox'
                 checked={options.visual}
-                onChange={(event) => onOptionsChange({ ...options, visual: event.target.checked })}
+                onChange={(event) => onOptionsChange({ visual: event.target.checked })}
               />
               使用视觉模型检查人数、构图和角度，同时查找构图和角度漏标
             </label>
@@ -135,6 +136,50 @@ export function AuditSettings({
                 onValueChange={onForbiddenChange}
               />
             </label>
+          </fieldset>
+          <fieldset
+            className={`${formStyles.fieldCard} ${styles.card}`}
+            aria-labelledby={`${sectionId}-sam3`}
+            disabled={disabled}
+          >
+            <h3 id={`${sectionId}-sam3`}>SAM 3 视觉证据</h3>
+            <label className={styles.check}>
+              <input
+                type='checkbox'
+                checked={options.sam3Enabled}
+                onChange={(event) => onOptionsChange({ sam3Enabled: event.target.checked })}
+              />
+              使用本地检测框辅助构图、角度、特征、换装和外套检查
+            </label>
+            {options.sam3Enabled && (
+              <>
+                <label className={styles.check}>
+                  <input
+                    type='checkbox'
+                    checked={options.actionAudit}
+                    disabled={!options.visual}
+                    onChange={(event) => onOptionsChange({ actionAudit: event.target.checked })}
+                  />
+                  动作专项 · 在错标视觉检查中同时检查姿势、手臂动作和手持物
+                </label>
+                <RangeField
+                  label='每批图片数'
+                  max={500}
+                  value={options.sam3BatchSize}
+                  disabled={disabled}
+                  onChange={(sam3BatchSize) => onOptionsChange({ sam3BatchSize })}
+                />
+                <label className={styles.check}>
+                  <input
+                    type='checkbox'
+                    checked={options.manageLmStudio}
+                    onChange={(event) => onOptionsChange({ manageLmStudio: event.target.checked })}
+                  />
+                  通过 LM Studio 自动卸载和加载本次指定的本地视觉模型
+                </label>
+                <p>整批命中缓存时跳过检测。错标检查停止后，用相同设置再次运行可继续未完成的检查。</p>
+              </>
+            )}
           </fieldset>
           <fieldset
             className={`${formStyles.fieldCard} ${styles.card}`}
@@ -164,11 +209,12 @@ export function AuditSettings({
               )}
             </div>
             <p>{costumeDescriptionModel?.model || '未启用外部模型，当前检查使用本地模型。'}</p>
-            <ConcurrencyField
+            <RangeField
               label='外部模型并发请求数'
-              value={options.externalConcurrency ?? 1}
+              max={16}
+              value={options.externalConcurrency}
               disabled={disabled || !costumeDescriptionModel}
-              onChange={(value) => onConcurrencyChange('externalConcurrency', value)}
+              onChange={(externalConcurrency) => onOptionsChange({ externalConcurrency })}
             />
           </section>
           <fieldset

@@ -26,6 +26,7 @@ import { SideTabLayout } from '../../components/SideTabLayout';
 import { useReviewContext } from '../../review/context';
 import { imageKey, imageUrl as getImageUrl, splitTags } from '../../review/utils';
 import { AuditSampleActions } from './__internal__/AuditSampleActions';
+import { AuditProgress } from './__internal__/AuditProgress';
 import { AuditSettings } from './__internal__/AuditSettings';
 import { AuditUploadDialog } from './__internal__/AuditUploadDialog';
 import { SpecialtyAudit } from './__internal__/SpecialtyAudit';
@@ -50,12 +51,14 @@ import styles from './styles.module.css';
 const CATEGORY_LABELS = {
   framing: '构图范围',
   angle: '拍摄角度',
-  composition: '构图与角度',
+  action: '动作',
+  composition: '构图、角度与动作',
   count: '人物数量',
   rule: '数据集规则',
   feature: '核心特征',
   costume: '换装',
 };
+const ACTION_STATES = { yes: '符合', no: '不符合', uncertain: '不确定', unobservable: '不可观察' };
 const SECTIONS = {
   anomaly: {
     section: 'anomaly',
@@ -523,20 +526,23 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
   const compositionMode = mode === 'feature' && !feature;
   const sharedAudit = anomalyMode || compositionMode;
   const costumeMode = mode === 'costume';
-  const [visual, setVisual] = useState(audit?.options?.visual ?? true);
   const sharedModels = v.settings.data?.values.model_settings;
-  const [concurrency, setConcurrency] = useState(() => ({
+  const [checks, setChecks] = useState(() => ({
+    visual: audit?.options?.visual ?? true,
+    sam3Enabled: audit?.options?.sam3Enabled ?? false,
+    actionAudit: audit?.options?.actionAudit ?? false,
+    sam3BatchSize: audit?.options?.sam3BatchSize ?? 50,
+    manageLmStudio: audit?.options?.manageLmStudio ?? true,
     concurrency: audit?.options?.concurrency ?? sharedModels?.local.concurrency ?? 1,
     externalConcurrency: audit?.options?.externalConcurrency ?? 1,
   }));
   const options = useMemo(
     () => ({
       ...(sharedModels ?? getDatasetModels(audit)).local,
-      ...concurrency,
-      visual,
+      ...checks,
       forbidden: audit?.options?.forbidden ?? [],
     }),
-    [sharedModels, audit, visual, concurrency],
+    [sharedModels, audit, checks],
   );
   const modelSection = compositionMode && !auxSection ? 'anomaly' : section;
   const modelSummary = useMemo(
@@ -611,10 +617,13 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
   const supplements = useMemo(
     () =>
       audit?.findings?.filter(
-        (finding) =>
-          finding.action === 'add' && (finding.category === 'framing' || finding.category === 'angle'),
+        (finding) => finding.action === 'add' && ['framing', 'angle', 'action'].includes(finding.category),
       ) ?? [],
     [audit?.findings],
+  );
+  const latestSamples = useMemo(
+    () => new Map(audit?.samples?.map((sample) => [`${sample.source}/${sample.candidate}`, sample])),
+    [audit?.samples],
   );
   const rows = useMemo<AuditRow[]>(() => {
     const findings = audit?.findings || [];
@@ -638,6 +647,11 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
                       sample.observation?.count_reason,
                       sample.observation?.framing_reason,
                       sample.observation?.angle_reason,
+                      ...Object.entries(sample.observation?.actions ?? {}).flatMap(([tag, { state }]) =>
+                        state === 'uncertain' || state === 'unobservable'
+                          ? [`${tag} · ${ACTION_STATES[state]}`]
+                          : [],
+                      ),
                     ]
                       .filter(Boolean)
                       .join('；'),
@@ -752,12 +766,17 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
     mutationFn: async (data: AuditEditRequest) => {
       const visualAudit = data.action === 'start_audit' && !data.featureIds && options.visual;
       const retryAudit = data.action === 'retry_audit_samples' && data.retryCategory === 'anomaly';
-      if ((visualAudit || retryAudit) && v.state) {
+      const samAudit =
+        options.sam3Enabled &&
+        ((data.action === 'start_audit' && !!data.featureIds) ||
+          data.action === 'start_costume_audit' ||
+          data.action === 'start_specialty_audit' ||
+          data.action === 'retry_audit_samples');
+      if ((visualAudit || retryAudit || samAudit) && v.state) {
         const ready = await v.ensureModels({
           scope: 'audit',
           runDir: v.state.config.run_dir,
-          retryStatus: data.retryStatus,
-          retrySample: data.retrySample,
+          ...(retryAudit && { retryStatus: data.retryStatus, retrySample: data.retrySample }),
         });
         if (!ready) return;
       }
@@ -1127,9 +1146,15 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
     ? (audit?.samples?.filter(
         (sample) =>
           sample.executionId &&
-          ['count_framing_angle_v3', 'count_framing_angle_v4'].includes(
-            audit.executions?.[sample.executionId]?.protocolVersion ?? '',
-          ),
+          [
+            'count_framing_angle_v3',
+            'count_framing_angle_v4',
+            'count_framing_angle_v4_sam3',
+            'count_framing_angle_v5',
+            'count_framing_angle_v5_sam3',
+            'count_framing_angle_v6',
+            'count_framing_angle_v6_sam3',
+          ].includes(audit.executions?.[sample.executionId]?.protocolVersion ?? ''),
       ) ?? [])
     : [];
   const reviewCount = compositionSamples.filter((sample) => sample.status !== 'complete').length;
@@ -1155,7 +1180,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
     if (!hasRun) {
       if (costumeMode) return '在右侧选择参考图，确认服装描述后运行检查。';
       if (featureMode) return '当前特征尚未检查。';
-      if (compositionMode) return '运行视觉检查后，这里会显示构图与角度的补标建议。';
+      if (compositionMode) return '运行视觉检查后，这里会显示构图、角度与动作的补标建议。';
       return '在右侧确认禁用标签和检查范围后，点击「运行检查，不改标签」。';
     }
     if (!defaultView || pending) return '当前筛选没有匹配项';
@@ -1207,7 +1232,11 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
         <div className={styles.toolbar}>
           <h2>{modeTitle}</h2>
           {anomalyMode ? <span>待处理 {pending} 项</span> : null}
-          {compositionMode ? <span>构图与角度 · 待补标 {pending} 项</span> : null}
+          {compositionMode ? (
+            <span>
+              {CATEGORY_LABELS.composition} · 待补标 {pending} 项
+            </span>
+          ) : null}
           {status !== 'uncertain' && uncertain.length ? (
             <button type='button' onClick={() => handleFilter('uncertain', 'all')}>
               不确定（{uncertain.length}）
@@ -1229,6 +1258,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
                   { value: 'all', label: '全部类型' },
                   { value: 'framing', label: CATEGORY_LABELS.framing },
                   { value: 'angle', label: CATEGORY_LABELS.angle },
+                  { value: 'action', label: CATEGORY_LABELS.action },
                   { value: 'count', label: CATEGORY_LABELS.count },
                   { value: 'rule', label: CATEGORY_LABELS.rule },
                 ]}
@@ -1316,13 +1346,19 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
         <div className={styles.list} key={JSON.stringify([mode, category, status, currentPage, feature?.id])}>
           {pageRows.map((row) => {
             const finding = row.finding;
+            const key = `${row.source}/${row.candidate}`;
+            const current = sharedAudit ? latestSamples.get(key) : undefined;
+            const earlier =
+              finding?.executionId && current?.executionId && finding.executionId !== current.executionId;
+            const actions =
+              current?.executionId === row.executionId ? current?.observation?.actions : undefined;
             const url = imageUrl(row);
             const sampleStatus =
               row.status === 'failed' || (anomalyMode && row.status === 'uncertain') ? row.status : undefined;
-            const sample = editableSamples.get(`${row.source}/${row.candidate}`);
+            const sample = editableSamples.get(key);
             const statusText = getResultStatus(row, mode);
             const model =
-              finding?.model ?? (row.executionId && audit?.executions?.[row.executionId]?.options.model);
+              finding?.model || (row.executionId && audit?.executions?.[row.executionId]?.options.model);
             const pendingItem = finding?.status === 'pending';
             const marked = pendingItem && selected.has(finding.id);
 
@@ -1359,6 +1395,13 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
                     <strong>{getResultTitle(row, mode, latest?.feature.tags)}</strong>
                     <span>{pendingItem ? '待确认' : statusText}</span>
                   </div>
+                  {earlier && (
+                    <p>
+                      <strong>此前检查</strong> ·{' '}
+                      {finding.category === 'rule' ? CATEGORY_LABELS.rule : model || '模型未知'}
+                      {current.status === 'failed' && ' · 本轮检查失败'}
+                    </p>
+                  )}
                   {row.reason && <p className={!sampleStatus ? styles.reason : undefined}>{row.reason}</p>}
                   <small className={styles.file} title={row.name}>
                     {row.name.replace(/^(.{10}).{12,}([^.]{5}\.[^.]+)$/, '$1…$2')}
@@ -1395,6 +1438,11 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
                       {finding && <p>检查类型　{CATEGORY_LABELS[finding.category]}</p>}
                       <p>当前标签　{sample ? sample.tag.tags.join(', ') || '无' : '当前标签已失效'}</p>
                       {row.reason && <p>原始依据　{row.reason}</p>}
+                      {Object.entries(actions ?? {}).map(([tag, { state, reason }]) => (
+                        <p key={tag}>
+                          {tag} · {ACTION_STATES[state]}　{reason}
+                        </p>
+                      ))}
                       {row.regions?.map((region) => (
                         <p key={region.region}>
                           {REGION_NAMES[region.region]}　参考图 · {region.reference}　当前图 · {region.target}
@@ -1485,6 +1533,21 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
         ) : null}
       </section>
       <aside className={`tagTools ${styles.controls}`} aria-label={`${modeTitle}操作`}>
+        {activeAudit && (
+          <AuditProgress
+            job={v.job}
+            task={
+              v.job.auditCostume
+                ? '正在检查换装'
+                : v.job.auditFeature
+                  ? `正在检查「${v.job.auditFeature.name}」`
+                  : options.visual
+                    ? '正在检查错标和漏标'
+                    : '正在检查禁用标签'
+            }
+            stopButton={stopButton}
+          />
+        )}
         <div className={`panelScroll ${styles.controlsBody}`}>
           {mode === 'feature' ? (
             <>
@@ -1686,7 +1749,9 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
           ) : null}
           {anomalyMode && (
             <div className={styles.detail}>
-              <p>视觉检查同时查找构图与角度的错标和漏标。这里审核删除建议，补标建议在「漏标补充」中审核。</p>
+              <p>
+                视觉检查同时查找构图与角度的错标和漏标，可在检查设置中加查动作。这里审核删除建议，补标建议在「漏标补充」中审核。
+              </p>
               <button
                 type='button'
                 disabled={disabled || !!form}
@@ -1695,7 +1760,8 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
                   handleSectionChange('feature');
                 }}
               >
-                查看构图与角度补标（{supplements.filter((item) => item.status === 'pending').length}）
+                查看{CATEGORY_LABELS.composition}补标（
+                {supplements.filter((item) => item.status === 'pending').length}）
               </button>
             </div>
           )}
@@ -1705,7 +1771,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
               <button type='button' disabled={disabled} onClick={() => handleSectionChange('anomaly')}>
                 查看错标、失败和不确定样本
               </button>
-              {!visual && <p role='status'>请先在「检查设置」中开启视觉检查。</p>}
+              {!options.visual && <p role='status'>请先在「检查设置」中开启视觉检查。</p>}
             </div>
           )}
           {costumeMode ? (
@@ -1724,9 +1790,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
               {featureMode ? '或修改特征的目标标签。' : '。'}
             </p>
           ) : null}
-          {activeAudit ? (
-            stopButton
-          ) : (
+          {!activeAudit && (
             <button
               className='primary'
               type={costumeMode ? 'submit' : 'button'}
@@ -1735,7 +1799,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
                 disabled ||
                 !eligible ||
                 !!conflict.length ||
-                (compositionMode && (!visual || !!form)) ||
+                (compositionMode && (!options.visual || !!form)) ||
                 (featureMode && (!checkedFeatures.length || !!form || !!blockedFeatures.length)) ||
                 (costumeMode && (!costumeSample || !!costumeReferenceError))
               }
@@ -1753,21 +1817,6 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
           {audit?.costumeDescriptionModel && audit.externalFilter && (!sharedAudit || options.visual) && (
             <p>启动前将预览符合条件的图片，可确认发送或全部使用本地模型。</p>
           )}
-          {activeAudit ? (
-            <div className={styles.detail} role='status'>
-              <p>
-                {v.job.auditCostume
-                  ? '正在检查换装'
-                  : v.job.auditFeature
-                    ? `正在检查「${v.job.auditFeature.name}」`
-                    : options.visual
-                      ? '正在检查错标和漏标'
-                      : '正在检查禁用标签'}{' '}
-                · {v.job.done} / {v.job.total} 份
-              </p>
-              <progress aria-label='标签检查进度' max={Math.max(v.job.total, 1)} value={v.job.done} />
-            </div>
-          ) : null}
           {anomalyMode && audit?.samples ? (
             <p>
               最近一轮：检查 {audit.samples.length} 份 · 部分不确定 {uncertain.length} 份。
@@ -1839,9 +1888,6 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
           ) : null}
           {item === 'settings' ? (
             <AuditSettings
-              onConcurrencyChange={(field, value) =>
-                setConcurrency((current) => ({ ...current, [field]: value }))
-              }
               options={options}
               costumeDescriptionModel={audit?.costumeDescriptionModel}
               externalFilter={audit?.externalFilter}
@@ -1849,7 +1895,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
               forbidden={forbidden}
               disabled={disabled}
               unloadingForge={unloadForgeMutation.isPending}
-              onOptionsChange={(next) => setVisual(next.visual)}
+              onOptionsChange={(changes) => setChecks((current) => ({ ...current, ...changes }))}
               onSaveFilter={(rules) =>
                 mutation.mutate({
                   action: 'save_external_filter',

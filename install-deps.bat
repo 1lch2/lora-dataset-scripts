@@ -58,6 +58,7 @@ if errorlevel 1 goto failed
 :done
 echo.
 echo Project dependencies installed. Run %START_SCRIPT% to open the WebUI.
+echo Optional SAM 3 visual evidence: run install-sam3.bat separately.
 echo Forge Neo, plugins and model weights are not installed by this script.
 pause
 exit /b 0

@@ -12,6 +12,16 @@
 - 超分和打标按需连接或启动 Forge Neo，默认 `http://127.0.0.1:7860`。未配置 Forge 时可以先保存模型设置。Forge 根目录应包含 `webui.bat`，填写目录后保存设置会检查已启用的 [WD14 Tagger 插件](https://github.com/1lch2/stable-diffusion-webui-wd14-tagger) 的 Git 来源。启动器读取 `webui-user.bat` 中的静态 `COMMANDLINE_ARGS` 并补充 API 和端口参数。依赖动态脚本时可手动启动带 `--api` 的 Forge。
 - 超分默认使用 `4x-UltraSharpV2` 和 `ScuNET`，混合比例 0.3。打标按选项检查 `wd-eva02-large-tagger-v3`、`pixai-tagger-v1.0` 或两者。连接成功但任务失败时，先核对所选模型是否由对应 API 列出。
 
+## 可选的 SAM 3 视觉证据
+
+要在标签检查中启用 SAM 3，请先安装 Git 和 uv，在项目根目录运行 [install-sam3.bat](install-sam3.bat)。需要支持原生 BF16 的 NVIDIA 显卡和兼容 CUDA 13 的驱动。脚本按 [requirements-sam3.txt](requirements-sam3.txt) 在 `.local/sam3-runtime` 安装独立的 Python 3.12 环境，预处理和 Forge 继续使用原有环境。
+
+脚本从 [KohakuGBC](https://github.com/KohakuBlueleaf/KohakuGBC/tree/3202d9b95c21760c338ef5278faa1eb8ecb93ae1/src/kohakugbc_models) 获取检测器和计算内核，从 [ModelScope](https://modelscope.cn/models/facebook/sam3/files) 下载 `facebook/sam3` 的配置、词表和约 3.44 GB 的 `model.safetensors` 到 `.local/sam3`。安装时需能访问 GitHub、PyPI、PyTorch 和 ModelScope。使用模型前请阅读模型许可。已手动下载时将这些文件直接放在 `.local/sam3` 下，再运行安装脚本。
+
+安装成功后在“标签检查 → 检查设置”启用。检测器离线读取待查训练图，每次处理一张图，每次最多并行处理四个检测目标，使用 BF16 和预测框。默认每批 50 张，每批补齐缺失目标后退出检测子进程。检测框、关键点和局部放大图仅供审核使用。检查动作时另勾选“动作专项”，删除建议在错标页，补标建议在“漏标补充”中审核。
+
+使用 LM Studio 时，通用设置中的本地接口填 OpenAI 兼容地址（例如 `http://127.0.0.1:1234/v1`），模型 ID 填原生 `/api/v1/models` 返回的模型键。自动管理只卸载同名实例，按 LM Studio 的模型默认配置重新加载。模型支持关闭思考时，本地增强请求会关闭思考以保留输出空间。其他兼容服务请取消自动管理并自行预留显存。停止后用相同配置重新开始可继续未完成的检查，失败项单独重试。详见[标签检查](docs/features/tag-audit.md)。
+
 ## 导入、同步和工作目录
 
 | 导入类型 | 默认扫描范围 | 初次导入 |

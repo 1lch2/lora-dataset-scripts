@@ -9,11 +9,12 @@ from functools import partial
 from urllib.parse import urlparse
 
 import requests
-from PIL import Image, ImageOps
-
+from .action_audit import ACTION_TAGS, action_suggestions, validate_actions
+from .audit_evidence import auxiliary_options, evidence_batches, resume_key, unfinished
 from .audit_geometry import framing_evidence
+from .composition_evidence import composition_content, image_part
 from .composition_audit import (ANGLES, ANGLE_GUIDE, FRAMING, FRAMING_GUIDE, HORIZONTAL, PROMPT, VERTICAL,
-                                assess_composition, validate_composition)
+                                assess_composition, horizontal_conflict, validate_composition)
 from .core import RATING_TAGS, apply_tag_operation, asset, caption_tags, digest, is_rating_tag, normalize
 from .costume_audit import (COSTUME_INPUT, COSTUME_PROMPT, COSTUME_TAG, DESCRIPTION_PROMPT, LEGACY_COSTUME_INPUT, SPECIALTY_PROMPTS,
                             SPECIALTY_PROTOCOLS, SPECIALTY_STATES, check_costume_reference, prepare_costume_reference,
@@ -21,11 +22,12 @@ from .costume_audit import (COSTUME_INPUT, COSTUME_PROMPT, COSTUME_TAG, DESCRIPT
                             validate_specialty_observation)
 from .feature_audit import (FEATURE_PROMPT, check_feature_conflict, check_reference, feature_tags,
                             get_feature, image_version, validate_feature_observation)
-from .forge import encode_image
 
 FEATURE_INPUT = 'target_only'
-OBSERVATION_PROTOCOLS = {'anomaly': 'count_framing_angle_v4', 'feature': 'target_only_v1', 'costume': COSTUME_INPUT}
+OBSERVATION_PROTOCOLS = {'anomaly': 'count_framing_angle_v6', 'feature': 'target_only_v1', 'costume': COSTUME_INPUT}
 COUNT = re.compile(r'^(?:[1-6](?:girl|boy)s?|multiple (?:girls|boys)|solo|no humans)$')
+SAM_SETTINGS = ('sam3Enabled', 'manageLmStudio', 'sam3BatchSize', 'actionAudit')
+OUTFIT_TARGETS = ('jacket', 'coat', 'dress', 'skirt', 'shirt', 'pants', 'hat', 'hair accessory', 'shoes')
 
 
 @dataclass(frozen=True)
@@ -37,10 +39,28 @@ class AuditRetry:
     round_id: str | None = None
 
 
-def migrate_feature_run(audit):
+def migrate_audit(audit):
     legacy = audit.pop('featureRun', None)
     if legacy:
         audit.setdefault('featureRuns', {}).setdefault(legacy['feature']['id'], legacy)
+    # 原始观察只保留到下一轮。更换或清理样本前标记失效，避免旧建议在观察丢失后重新可用。
+    observations = {(s['executionId'], s['source'], s['candidate']): s['observation']
+                    for s in audit.get('samples', [])
+                    if s.get('executionId') and s.get('observation') and 'waist_view' not in s['observation']}
+    if not observations:
+        return audit
+    for finding in audit.get('findings', []):
+        if finding['status'] != 'pending' or finding['category'] not in ('count', 'angle'):
+            continue
+        observation = observations.get((finding.get('executionId'), finding['source'], finding['candidate']))
+        if not observation:
+            continue
+        tag = finding['tag']
+        if finding['category'] == 'count':
+            if COUNT.fullmatch(tag) and observation.get('count_certain') and count_conflict(tag, observation) is None:
+                finding['status'] = 'stale'
+        elif tag in HORIZONTAL and 'composition' in observation and horizontal_conflict(finding['context'], observation):
+            finding['status'] = 'stale'
     return audit
 
 
@@ -88,7 +108,14 @@ def validate_options(value):
     forbidden = list(dict.fromkeys(normalize(t) for t in caption_tags(forbidden) if normalize(t)))
     if not visual and not forbidden:
         raise ValueError('请启用视觉检查或填写当前数据集禁用标签')
+    sam = value.get('sam3Enabled', False)
+    manage = value.get('manageLmStudio', True)
+    size = value.get('sam3BatchSize', 50)
+    if (type(sam) is not bool or type(manage) is not bool or type(value.get('actionAudit', False)) is not bool
+            or type(size) is not int or not 1 <= size <= 500):
+        raise ValueError('SAM 3 开关或批次大小无效，每批应为 1–500 张')
     return {'visual': visual, 'forbidden': forbidden, 'concurrency': concurrency,
+            **{k: value[k] for k in SAM_SETTINGS if k in value},
             'externalConcurrency': external_concurrency,
             **validate_model_options(value, visual)}
 
@@ -346,6 +373,8 @@ def prepare_external_batch(run, data, samples, reference, proxy, external_model,
 
 
 def context_tags(tags, category, name):
+    if category == 'action':
+        return sorted(t for t in tags if t in ACTION_TAGS)
     if category == 'count':
         return sorted(t for t in tags if COUNT.fullmatch(t))
     if category == 'framing':
@@ -361,7 +390,7 @@ def feature_context(tags, required):
     return [tag for tag in required if tag in present]
 
 
-def validate_observation(value):
+def validate_observation(value, *, actions=False):
     if not isinstance(value, dict):
         raise ValueError('模型未返回观察对象')
     for key in ('people', 'girls', 'boys'):
@@ -383,15 +412,10 @@ def validate_observation(value):
         raise ValueError('模型返回的人数互相矛盾')
     fields = ('people', 'girls', 'boys', 'count_certain', 'framing_certain', 'count_reason', 'framing_reason',
               'angle_reason')
-    return {**composition, **{key: value.get(key) for key in fields}}
-
-
-def image_part(path):
-    with Image.open(path) as image:
-        oriented = ImageOps.exif_transpose(image).convert('RGB')
-        oriented.thumbnail((1536, 1536), Image.Resampling.LANCZOS)
-        payload = encode_image(oriented)
-    return {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + payload}}
+    result = {**composition, **{key: value.get(key) for key in fields}}
+    if actions:
+        result['actions'] = validate_actions(value)
+    return result
 
 
 def observe(path, options, **transport):
@@ -409,7 +433,7 @@ def observe_feature(path, options, feature, **transport):
         if targets & ANGLES:
             prompt += '\n' + ANGLE_GUIDE
     content = [
-        {'type': 'text', 'text': prompt},
+        {'type': 'text', 'text': prompt + options.get('evidenceNote', '')},
         image_part(path),
     ]
     return request_observation(options, content, validate_feature_observation, **transport)
@@ -428,7 +452,7 @@ def observe_costume(path, options, reference_image, description, **transport):
     content = [
         {'type': 'text', 'text': f'{COSTUME_PROMPT}\nConfirmed outfit description: {description_input}\nImage 1:'},
         reference_image,
-        {'type': 'text', 'text': 'Image 2: target training image.'},
+        {'type': 'text', 'text': 'Image 2: target training image.' + options.get('evidenceNote', '')},
         image_part(path),
     ]
     return request_observation(options, content, validate_costume_observation, **transport)
@@ -443,7 +467,7 @@ def observe_specialty(path, options, reference_image, scope, *, external=False, 
               f'state 取值：{states}。只输出 JSON，例如 {{"observable":false,"state":"unknown","reason":"关键部位被裁出画面"}}。\n'
               f'确认描述：{definition}\n图1：参考图。')
     content = [{'type': 'text', 'text': prompt}, reference_image,
-               {'type': 'text', 'text': '图2：待查图。'}, image_part(path)]
+               {'type': 'text', 'text': '图2：待查图。' + options.get('evidenceNote', '')}, image_part(path)]
     return request_observation(options, content, partial(validate_specialty_observation, kind=kind),
                                use_generation_defaults=not external, api_key=api_key, proxy=proxy, stop=stop)
 
@@ -502,6 +526,14 @@ def request_observation(options, content, validate, *, use_generation_defaults=T
                                 json=payload, headers=headers)
     if response.status_code == 401:
         raise ValueError('视觉接口返回 HTTP 401，请检查 API Key 或接口鉴权设置')
+    if response.status_code == 400 and urlparse(options['endpoint']).hostname in ('127.0.0.1', 'localhost', '::1'):
+        detail = response.text.lower()
+        if 'context size has been exceeded' in detail:
+            raise ValueError('本地视觉模型上下文超限，请关闭思考模式或增大上下文后重试')
+        if 'speculative' in detail:
+            raise ValueError('本地推测解码失败，请关闭推测解码或 MTP，将并发设为 1 后重试')
+        if 'failed to process mtmd chunk' in detail:
+            raise ValueError('本地模型处理多模态输入失败，请检查视觉模型和运行时，降低并发后重试')
     if response.status_code != 200:
         raise ValueError(f'视觉接口返回 HTTP {response.status_code}')
     try:
@@ -520,26 +552,34 @@ def request_observation(options, content, validate, *, use_generation_defaults=T
         raise ValueError('模型未返回有效的观察 JSON；未更改标签') from error
 
 
+def count_conflict(tag, observation):
+    """返回明确的人数冲突。单靠性别划分才成立的少计留给人工复核。"""
+    people = observation['people']
+    if tag == 'solo':
+        return people != 1
+    if tag == 'no humans':
+        return people != 0
+    multiple = tag.startswith('multiple ')
+    required = 2 if multiple else int(tag[0])
+    if people < required:
+        return True
+    girls, boys = observation.get('girls'), observation.get('boys')
+    number = girls if 'girl' in tag else boys
+    if number is None or number < required or (girls is not None and boys is not None and girls + boys != people):
+        return None
+    return not multiple and number > required
+
+
 def suggestions(tags, observation):
     result = []
     if observation['count_certain']:
-        people = observation['people']
-        girls, boys = observation['girls'], observation['boys']
-        # 部分小模型把未知性别写成两个零；此时只使用总人数，不据此否定男女数量。
-        gender_counts_consistent = girls is None or boys is None or girls + boys == people
         for tag in tags:
-            wrong = (tag == 'solo' and people != 1) or (tag == 'no humans' and people != 0)
-            match = re.fullmatch(r'([1-6])(girl|boy)s?', tag)
-            if match:
-                number = observation['girls' if match[2] == 'girl' else 'boys']
-                wrong = gender_counts_consistent and number is not None and number != int(match[1])
-                wrong = wrong or people < int(match[1])
-            if tag in ('multiple girls', 'multiple boys'):
-                number = observation['girls' if tag == 'multiple girls' else 'boys']
-                wrong = (gender_counts_consistent and number is not None and number < 2) or people < 2
-            if wrong:
+            if COUNT.fullmatch(tag) and count_conflict(tag, observation):
                 result.append(('count', tag, observation['count_reason']))
+    defer_horizontal = horizontal_conflict(tags, observation)
     for tag, expected in sorted(observation['composition'].items()):
+        if defer_horizontal and tag in HORIZONTAL:
+            continue
         if (tag in tags) != expected:
             if tag in ANGLES:
                 result.append(('angle', tag, observation['angle_reason']))
@@ -639,7 +679,7 @@ def finding_status(run, finding, audit, versions, checked):
 
 
 def audit_view(run):
-    audit = migrate_feature_run(copy.deepcopy(run.data.get('tag_audit', {})))
+    audit = migrate_audit(copy.deepcopy(run.data.get('tag_audit', {})))
     if 'options' in audit:
         audit['options']['forbidden'] = caption_tags(audit['options'].get('forbidden', []))
     for key, field in (('features', None), ('featureRuns', 'feature')):
@@ -742,19 +782,19 @@ def clear_addition_results(run, audit, mode, status, audit_run_id):
 
 
 def clear_audit_results(run, status, category, audit_run_id=None):
-    audit = migrate_feature_run(run.data.get('tag_audit', {}))
+    audit = migrate_audit(run.data.get('tag_audit', {}))
     if category in ('feature', 'costume') and status in ('pending', 'stale', 'uncertain', 'failed'):
         return clear_addition_results(run, audit, category, status, audit_run_id)
     if status in ('uncertain', 'failed') and category == 'all':
         key = 'samples'
         remaining = [sample for sample in audit.get(key, []) if sample['status'] != status]
-    elif status in ('pending', 'stale') and category in ('all', 'count', 'framing', 'angle', 'rule', 'composition'):
+    elif status in ('pending', 'stale') and category in ('all', 'count', 'framing', 'angle', 'action', 'rule', 'composition'):
         key = 'findings'
         versions, checked = {}, {}
 
         def matches(finding):
             if category == 'composition':
-                return finding['category'] in ('framing', 'angle') and finding.get('action') == 'add'
+                return finding['category'] in ('framing', 'angle', 'action') and finding.get('action') == 'add'
             return finding.get('action') != 'add' and category in ('all', finding['category'])
 
         remaining = [finding for finding in audit.get(key, [])
@@ -769,7 +809,7 @@ def clear_audit_results(run, status, category, audit_run_id=None):
     return {'changed': changed}
 
 
-def inspect_sample(run, source, candidate, options, external=None, stop=None):
+def inspect_sample(run, source, candidate, options, external=None, stop=None, evidence=None):
     sample = {'source': source['id'], 'candidate': candidate['id'], 'name': source['relative'], 'status': 'complete'}
     findings = []
     try:
@@ -777,18 +817,41 @@ def inspect_sample(run, source, candidate, options, external=None, stop=None):
         tags = caption_tags(candidate['tag']['tags'])
         proposed = [('rule', tag, '命中当前数据集明确禁用的标签') for tag in tags if tag in options['forbidden']]
         if options['visual']:
-            geometry = framing_evidence(run, source, candidate, stop=stop)
+            geometry = evidence['geometry'][0] if evidence else framing_evidence(run, source, candidate, stop=stop)
             try:
                 if stop and stop.is_set():
                     raise CancelledError()
                 if external:
                     external.check_target(run, source, candidate)
                 transport = external.transport() if external else {}
-                observation = observe(asset(run.directory, candidate['tag']['image']), options, stop=stop, **transport)
+                path = asset(run.directory, candidate['tag']['image'])
+                if evidence:
+                    if version != evidence['version']:
+                        raise ValueError('检测后训练图已变化，请重新检查')
+                    if evidence.get('error'):
+                        raise ValueError(evidence['error'])
+                    _, detection, crop = evidence['geometry']
+                    actions = options.get('actionAudit', False)
+                    content = composition_content(path, evidence['boxes'], geometry, detection=detection,
+                                                  crop=crop, external=bool(external), actions=actions)
+                    if 'reasoning_effort' in evidence:
+                        # 多图输入下为结构化观察保留上下文，不修改 LM Studio 全局配置。
+                        options = {**options, 'reasoning_effort': evidence['reasoning_effort']}
+                        sample['reasoning_effort'] = options['reasoning_effort']
+                    observation = request_observation(options, content, partial(validate_observation, actions=actions),
+                                                      stop=stop, **transport)
+                else:
+                    observation = observe(path, options, stop=stop, **transport)
                 observation = assess_composition(observation, geometry)
                 sample['observation'] = observation
                 proposed.extend(suggestions(tags, observation))
-                if not observation['count_certain'] or observation['composition'].keys() != (FRAMING | ANGLES):
+                if 'actions' in observation:
+                    proposed.extend(action_suggestions(tags, observation['actions']))
+                    if any(a['state'] in ('uncertain', 'unobservable') for a in observation['actions'].values()):
+                        sample['status'] = 'uncertain'
+                if (not observation['count_certain'] or observation['composition'].keys() != (FRAMING | ANGLES)
+                        or horizontal_conflict(tags, observation)
+                        or any(count_conflict(t, observation) is None for t in tags if COUNT.fullmatch(t))):
                     sample['status'] = 'uncertain'
             except CancelledError:
                 raise
@@ -797,7 +860,7 @@ def inspect_sample(run, source, candidate, options, external=None, stop=None):
                     proposed.append(('framing', 'full body', geometry[1]))
                 sample.update(status='failed', error=str(error))
         for category, name, reason in proposed:
-            if category in ('framing', 'angle') and name in options['forbidden']:
+            if category in ('framing', 'angle', 'action') and name in options['forbidden']:
                 continue
             action = 'remove' if name in tags else 'add'
             context = context_tags(tags, category, name)
@@ -814,7 +877,8 @@ def inspect_sample(run, source, candidate, options, external=None, stop=None):
     return sample, findings
 
 
-def inspect_addition_sample(run, source, candidate, options, latest, category, reference_image, external=None, stop=None):
+def inspect_addition_sample(run, source, candidate, options, latest, category, reference_image, external=None, stop=None,
+                            evidence=None):
     required = addition_tags(latest, category)
     sample = {'source': source['id'], 'candidate': candidate['id'], 'name': source['relative']}
     try:
@@ -824,6 +888,7 @@ def inspect_addition_sample(run, source, candidate, options, latest, category, r
         if external:
             external.check_target(run, source, candidate)
         transport = external.transport() if external else {}
+        options = auxiliary_options(options, evidence, sample, path)
         if category == 'costume':
             reference = latest['reference']
             if (source['id'], candidate['id']) == (reference['source'], reference['candidate']):
@@ -880,7 +945,7 @@ def retry_sample_indices(result, retry):
 
 
 def clear_previous_audit_failures(run, category, feature_id=None):
-    audit = migrate_feature_run(run.data.get('tag_audit', {}))
+    audit = migrate_audit(run.data.get('tag_audit', {}))
     result = audit if category == 'anomaly' else addition_run(audit, category, feature_id)
     samples = result.get('samples', [])
     remaining = [sample for sample in samples if sample['status'] != 'failed']
@@ -893,6 +958,19 @@ def eligible_samples(run, indices=None):
     return [(s, c) for s in run.data['sources'].values() if s.get('active', True)
             for c in s['candidates'] if (indices is None or (s['id'], c['id']) in indices)
             and c['status'] == 'accepted' and run.current_tag(s, c)]
+
+
+def pending_audit(run, samples, options, feature_id=None, reference=None):
+    audit = run.data.get('tag_audit', {})
+    previous, scope = audit, None
+    if feature_id:
+        previous = addition_run(audit, 'feature', feature_id)
+        scope = get_feature(run, feature_id)['version']
+    elif reference:
+        previous = addition_run(audit, 'costume')
+        scope = reference
+    remaining, key = unfinished(run, samples, options, previous, scope)
+    return remaining, key, previous if previous.get('samResume') == key else None
 
 
 def specialty_scope(run, description):
@@ -1019,6 +1097,12 @@ def prepare_specialty_check(run, data, proxy, external_model):
         elif target is not None or data.get('retryStatus') is not None:
             raise ValueError('专项重试参数无效')
     samples = [(s, c) for s, c in eligible_samples(run, indices) if (s['id'], c['id']) != reference]
+    key = None
+    if indices is None and options.get('sam3Enabled'):
+        key = resume_key(run, samples, options, scope['id'])
+        if scope.get('samResume') == key:
+            done = {(s['source'], s['candidate']) for s in scope['samples'] if s.get('samDone') == key}
+            samples = [(s, c) for s, c in samples if (s['id'], c['id']) not in done]
     if not samples:
         raise ValueError('没有符合条件的待查训练图')
     routing = None
@@ -1030,12 +1114,15 @@ def prepare_specialty_check(run, data, proxy, external_model):
         sample = run.locate(*target)
         check_external_images(run, sample, run.locate(*reference))
         routing = ExternalBatch(options, {target: image_version(run, *sample)}, api_key, proxy)
-        options = None
+        local = data.get('audit')
+        options = (validate_options({**local, 'visual': True})
+                   if isinstance(local, dict) and local.get('sam3Enabled') else None)
     pairs = [(s['id'], c['id']) for s, c in samples]
-    return {'scope_id': scope['id'], 'options': options, 'pairs': pairs, 'routing': routing}
+    return {'scope_id': scope['id'], 'options': options, 'pairs': pairs, 'routing': routing,
+            'resume': key, 'full': indices is None}
 
 
-def inspect_specialty_sample(run, source, candidate, options, scope, reference_image, routing, stop):
+def inspect_specialty_sample(run, source, candidate, options, scope, reference_image, routing, stop, evidence):
     external = routing if routing and (source['id'], candidate['id']) in routing.versions else None
     if external:
         options = external.options
@@ -1045,6 +1132,7 @@ def inspect_specialty_sample(run, source, candidate, options, scope, reference_i
         if external:
             external.check_target(run, source, candidate)
         path = asset(run.directory, candidate['tag']['image'])
+        options = auxiliary_options(options, evidence.get((source['id'], candidate['id'])), result, path)
         result.update(observe_specialty(path, options, reference_image, scope, external=bool(external),
                                         api_key=external.api_key if external else None,
                                         proxy=external.proxy if external else None, stop=stop))
@@ -1055,7 +1143,9 @@ def inspect_specialty_sample(run, source, candidate, options, scope, reference_i
     return source, candidate, result, 'external' if external else 'local'
 
 
-def run_specialty_check(run, progress, report_failure, *, scope_id, options, pairs, routing, stop=None):
+def run_specialty_check(run, progress, report_failure, *, scope_id, options, pairs, routing, stop=None,
+                        resume=None, full=False,
+                        stage=lambda message, batch: None):
     scope = get_specialty_scope(run, scope_id)
     samples = eligible_samples(run, set(pairs))
     if len(samples) != len(pairs):
@@ -1081,15 +1171,29 @@ def run_specialty_check(run, progress, report_failure, *, scope_id, options, pai
     if options:
         saved = audit.get('options', {})
         audit['options'] = {**options, 'visual': saved.get('visual', True), 'forbidden': saved.get('forbidden', [])}
+    if full and scope.get('samResume') != resume:
+        scope['samResume'] = resume
+        for sample in scope['samples']:
+            sample.pop('samDone', None)
+        run.save()
     progress(0, len(samples))
     inspect = partial(inspect_specialty_sample, run, options=options, scope=scope,
                       reference_image=reference_image, routing=routing, stop=stop)
     previous = {(sample['source'], sample['candidate']): sample for sample in scope['samples']}
-    observations = observe_samples(samples, options or {}, routing, inspect, stop)
+    pages = (evidence_batches(run, samples, options, routing, stop, stage, extra=OUTFIT_TARGETS)
+             if options and options.get('sam3Enabled') else [(samples, {})])
+    observations = (row for page, evidence in pages
+                    for row in observe_samples(page, options or {}, routing, partial(inspect, evidence=evidence), stop))
     for index, (source, candidate, result, field) in enumerate(observations, 1):
         result['executionId'] = executions[field]
         sample = previous.get((source['id'], candidate['id'])) or add_specialty_sample(scope, source, candidate)
         sample[field] = result
+        if resume:
+            sample['samDone'] = resume
+            if index == len(samples):
+                scope.pop('samResume', None)
+                for saved in scope['samples']:
+                    saved.pop('samDone', None)
         if result.get('status') == 'failed':
             report_failure()
         run.save()
@@ -1120,10 +1224,16 @@ def superseded_visual_findings(sample, previous, findings, executions):
             continue
         if finding['category'] == 'count':
             confirmed = observation['count_certain']
+        elif finding['tag'] in HORIZONTAL and horizontal_conflict(finding['context'], observation):
+            confirmed = True
+        elif finding['category'] == 'action':
+            # 新一轮动作复核转为不可观察时，也要撤回此前的确定建议。
+            confirmed = finding['tag'] in observation.get('actions', {})
         else:
             # 新协议要求额外的可见性依据。复核后不能继续把旧协议的推断列作确定建议。
             protocol = executions.get(finding.get('executionId'), {}).get('protocolVersion')
-            confirmed = finding['tag'] in observation['composition'] or protocol == 'count_framing_angle_v3'
+            confirmed = finding['tag'] in observation['composition'] or protocol in (
+                'count_framing_angle_v3', 'count_framing_angle_v4', 'count_framing_angle_v4_sam3')
         if confirmed:
             obsolete.add(finding['id'])
     return obsolete
@@ -1165,8 +1275,8 @@ def observe_samples(samples, options, routing, inspect, stop):
 
 
 def audit_run(run, options, progress, feature_id=None, report_failure=None, retry=None, costume_reference=None,
-              routing=None, stop=None):
-    audit = migrate_feature_run(run.data.setdefault('tag_audit', {'findings': [], 'batches': []}))
+              routing=None, stop=None, stage=lambda message, batch: None):
+    audit = migrate_audit(run.data.setdefault('tag_audit', {'findings': [], 'batches': []}))
     result = retry_result(run, audit, retry) if retry else audit
     retry_indices = retry_sample_indices(result, retry) if retry else None
     samples = eligible_samples(run, retry_indices)
@@ -1175,6 +1285,10 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
     latest = None
     category = 'anomaly'
     reference_image = None
+    enhanced = options['visual'] and options.get('sam3Enabled')
+    resumed = None
+    if enhanced and not retry:
+        samples, key, resumed = pending_audit(run, samples, options, feature_id, costume_reference)
     if retry:
         category = retry.category
         if category != 'anomaly':
@@ -1190,7 +1304,12 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
         feature = copy.deepcopy(prepare_feature_check(run, feature_id, options))
         feature['reference'].pop('region', None)
         latest = {'feature': feature, 'input': FEATURE_INPUT}
+    elif enhanced:
+        if resumed is None:
+            audit['samples'] = []
+            audit['samResume'] = key
     else:
+        audit.pop('samResume', None)
         audit['samples'] = []
     if category == 'costume':
         reference = latest['reference']
@@ -1200,8 +1319,12 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
             check_external_images(run, (reference_source, candidate))
         reference_image = image_part(asset(run.directory, candidate['tag']['image']))
     execution_id = secrets.token_hex(12)
-    if latest is not None and not retry:
+    if latest is not None and resumed is not None:
+        latest = resumed
+    elif latest is not None and not retry:
         latest.update(id=execution_id, total=len(samples), samples=[])
+        if enhanced:
+            latest['samResume'] = key
         if category == 'feature':
             audit.setdefault('featureRuns', {})[feature_id] = latest
         else:
@@ -1211,15 +1334,20 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
         # 只替换当前特征或换装轮次的待处理记录。
         audit['findings'] = [f for f in audit['findings'] if f['category'] != category or f['status'] != 'pending'
                              or (category == 'feature' and f['feature']['id'] != feature_id)]
-    if category == 'anomaly' and not retry:
+    actions = enhanced and category == 'anomaly' and options.get('actionAudit', False)
+    if category == 'anomaly' and not retry and not audit['samples']:
         audit['anomalyRunId'] = execution_id
     round_id = latest['id'] if latest is not None else audit.get('anomalyRunId')
     snapshot = copy.deepcopy({'concurrency': 1, **options})
     snapshot.pop('externalConcurrency', None)
+    if not enhanced:
+        for key in SAM_SETTINGS:
+            snapshot.pop(key, None)
     audit.setdefault('executions', {})[execution_id] = {
         'roundId': round_id, 'category': category,
         'options': snapshot,
-        'protocolVersion': OBSERVATION_PROTOCOLS[category] if options['visual'] else None,
+        'protocolVersion': 'count_framing_angle_v6_sam3' if enhanced and category == 'anomaly' else (
+            OBSERVATION_PROTOCOLS[category] if options['visual'] else None),
     }
     if category == 'feature':
         audit['executions'][execution_id]['featureId'] = latest['feature']['id']
@@ -1228,6 +1356,8 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
         external_id = secrets.token_hex(12)
         external_options = {**routing.options, 'concurrency': options.get('externalConcurrency', 1),
                             'visual': True, 'forbidden': options['forbidden']}
+        if actions:
+            external_options['actionAudit'] = True
         execution = audit['executions'][local_id]
         execution['provider'] = 'local'
         audit['executions'][external_id] = {**execution, 'provider': 'external', 'options': external_options}
@@ -1235,7 +1365,7 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
     audit['options'] = ({**options, 'visual': audit.get('options', {}).get('visual', True)}
                         if latest or retry else options)
     # 换装参考图保留在审核记录中，不占用请求并发和进度。
-    if category == 'costume' and not retry:
+    if category == 'costume' and not retry and resumed is None:
         samples = [(s, c) for s, c in samples if (s['id'], c['id']) != (reference['source'], reference['candidate'])]
         reference_sample, _ = inspect_addition_sample(run, reference_source, candidate, options, latest,
                                                        category, reference_image)
@@ -1247,22 +1377,28 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
     pending_visual = {}
     if latest is None and options['visual']:
         for finding in existing.values():
-            if finding['status'] == 'pending' and finding['category'] in ('count', 'framing', 'angle'):
+            if finding['status'] == 'pending' and finding['category'] in ('count', 'framing', 'angle', 'action'):
                 pair = (finding['source'], finding['candidate'])
                 pending_visual.setdefault(pair, []).append(finding)
     ignored = {ignore_key(f): f for f in audit['findings']
                if f['category'] == category and f['status'] == 'ignored'} if latest else {}
 
-    def inspect(source, candidate):
+    def inspect(source, candidate, evidence):
         external = routing if routing and (source['id'], candidate['id']) in routing.versions else None
         model = external_options if external else options
+        item = evidence.get((source['id'], candidate['id']))
         if latest:
-            result = inspect_addition_sample(run, source, candidate, model, latest, category, reference_image, external, stop)
+            result = inspect_addition_sample(run, source, candidate, model, latest, category, reference_image,
+                                             external, stop, item)
         else:
-            result = inspect_sample(run, source, candidate, model, external, stop)
+            result = inspect_sample(run, source, candidate, model, external, stop, item)
         return (*result, external_id if external else local_id)
 
-    observations = observe_samples(samples, options, routing, inspect, stop)
+    extra = addition_tags(latest, category) if category == 'feature' else OUTFIT_TARGETS if category == 'costume' else ()
+    pages = (evidence_batches(run, samples, options, routing, stop, stage, extra=extra, actions=actions)
+             if enhanced else [(samples, {})])
+    observations = (result for page, evidence in pages
+                    for result in observe_samples(page, options, routing, partial(inspect, evidence=evidence), stop))
     for index, (sample, findings, execution_id) in enumerate(observations, 1):
         sample['executionId'] = execution_id
         if sample['status'] == 'failed':
@@ -1294,7 +1430,7 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
             if prior is not None:
                 if (prior['status'] in ('pending', 'ignored')
                         and prior['context'] == finding['context']):
-                    if prior['status'] == 'pending' and finding['category'] in ('count', 'framing', 'angle'):
+                    if prior['status'] == 'pending' and finding['category'] in ('count', 'framing', 'angle', 'action'):
                         prior.update(finding)
                     continue
                 audit['findings'].remove(prior)
@@ -1304,13 +1440,15 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
             result['samples'][retry_indices[sample['source'], sample['candidate']]] = sample
         else:
             (latest or audit)['samples'].append(sample)
+        if enhanced and not retry and index == len(samples):
+            (latest or audit).pop('samResume', None)
         run.save()
         progress(index, len(samples))
     return errors
 
 
 def edit_audit(run, data):
-    audit = migrate_feature_run(run.data.get('tag_audit', {}))
+    audit = migrate_audit(run.data.get('tag_audit', {}))
     # 保存批次前备份受影响记录与 TXT；写入失败时恢复，避免出现无法撤销的部分应用。
     snapshot = copy.deepcopy(run.data)
     captions = {}

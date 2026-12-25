@@ -2,10 +2,12 @@
 import base64
 import io
 import json
+import sys
 import tempfile
 import threading
 import time
 import unittest
+from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
@@ -13,6 +15,8 @@ from unittest.mock import patch
 import requests
 from PIL import Image
 
+from core.dataset_pipeline.action_audit import ACTION_TAGS, action_suggestions, validate_actions
+from core.dataset_pipeline.audit_geometry import framing_evidence
 from core.dataset_pipeline.composition_audit import assess_composition
 from core.dataset_pipeline.core import DEFAULTS, Run, asset
 from core.dataset_pipeline.costume_audit import prepare_costume_reference
@@ -29,9 +33,9 @@ VISIBLE = dict.fromkeys(('head', 'shoulders', 'torso', 'hips', 'left_knee', 'rig
 OBSERVATION = {'people': 2, 'girls': 2, 'boys': 0, 'count_certain': True,
                'body_parts': {**VISIBLE, 'head': 'out_of_frame', 'shoulders': 'out_of_frame', 'torso': 'partial'},
                'framing': 'lower body', 'framing_certain': True,
-               'thigh_visible': 'yes', 'torso_surface': 'front',
+               'thigh_visible': 'yes', 'torso_surface': 'front', 'shoulder_view': 'front_pair',
                'face_visible': 'no', 'head_out_of_frame': 'no', 'close_up': 'no',
-               'vertical': 'level', 'from_side': 'no', 'from_behind': 'no', 'angle_reason': '正面平视',
+               'vertical': 'level', 'pitch_basis': 'eye_level', 'from_side': 'no', 'from_behind': 'no', 'angle_reason': '正面平视',
                'count_reason': '两个人物', 'framing_reason': '只有下半身'}
 FEATURE = {'action': 'save_feature', 'name': '白色衬衫', 'description': '白色衣身与清楚可见的衬衫领口',
            'tag': 'white_shirt'}
@@ -66,6 +70,40 @@ class TagAuditTests(unittest.TestCase):
         with patch('core.dataset_pipeline.tag_audit.observe', return_value=OBSERVATION):
             self.assertEqual(audit_run(self.run, self.options, lambda *_: None), [])
         return self.run.data['tag_audit']['findings']
+
+    def test_sam_empty_boxes_survive_tag_edits_and_failed_targets_are_retried(self):
+        options = {**self.options, 'sam3Enabled': True, 'manageLmStudio': False}
+        tag = self.candidate['tag']
+        before = self.caption.read_bytes()
+        requests_seen = []
+
+        def detect(process, path, targets):
+            requests_seen.append(targets)
+            if len(requests_seen) == 2:
+                return {'boxes': {}, 'error': 'detector unavailable'}
+            return {'boxes': {t: [] for t in targets}}
+
+        with patch('core.dataset_pipeline.audit_evidence.worker_python', return_value=Path(sys.executable)), \
+                patch('core.dataset_pipeline.audit_evidence.detector', side_effect=lambda: nullcontext()), \
+                patch('core.dataset_pipeline.audit_evidence.detect_targets', side_effect=detect), \
+                patch('core.dataset_pipeline.audit_evidence.geometry_details', return_value=(('neutral', ''), None, None)), \
+                patch('core.dataset_pipeline.tag_audit.request_observation', return_value=OBSERVATION):
+            self.assertFalse(audit_run(self.run, options, lambda *_: None))
+            tag['tags'].append('boots')
+            self.assertTrue(audit_run(self.run, options, lambda *_: None))
+            self.assertFalse(audit_run(self.run, options, lambda *_: None))
+            self.assertFalse(audit_run(self.run, options, lambda *_: None))
+        self.assertEqual(requests_seen[1:], [['boot'], ['boot']])
+        self.assertEqual(self.caption.read_bytes(), before)
+
+    def test_cropped_feet_and_hidden_arms_do_not_justify_action_removals(self):
+        actions = {tag: {'state': 'no', 'reason': '未见该动作'} for tag in ACTION_TAGS}
+        actions['standing'] = {'state': 'yes', 'reason': '躯干直立'}
+        for tag in ('crossed arms', 'hand on own hip', 'hands on own hips'):
+            actions[tag] = {'state': 'unobservable', 'reason': '双手被衣服遮住'}
+        observed = validate_actions({'people': 1, 'count_certain': True, 'actions': actions,
+                                     'body_parts': {**VISIBLE, 'left_foot': 'uncertain', 'right_foot': 'out_of_frame'}})
+        self.assertEqual(action_suggestions(['sitting', 'holding'], observed), [])
 
     def test_undo_refuses_later_manual_edit(self):
         finding = self.check()[0]
@@ -190,6 +228,23 @@ class TagAuditTests(unittest.TestCase):
         self.assertEqual(suggestions(['solo', '1girl', 'full body'], assess_composition(observation)), [])
         observation = {**OBSERVATION, 'girls': None, 'boys': None, 'framing_certain': False}
         self.assertEqual([f[1] for f in suggestions(['solo', '1girl'], assess_composition(observation))], ['solo'])
+        single = assess_composition({**observation, 'people': 1, 'girls': 0, 'boys': 1, 'count_reason': '只见一人'})
+        self.assertEqual(suggestions(['solo', '1girl'], single), [])
+        self.assertEqual([f[1] for f in suggestions(['2girls', 'multiple boys'], single)], ['2girls', 'multiple boys'])
+
+    def test_old_gender_only_removal_cannot_be_applied_or_revived_by_failed_retry(self):
+        finding, = [f for f in self.check() if f['tag'] == '1girl']
+        sample = self.run.data['tag_audit']['samples'][0]
+        sample['observation'].update(people=1, girls=0, boys=1, count_reason='只见一人')
+        caption = self.run.tag_file(self.candidate['tag'])
+        original = caption.read_bytes()
+        with self.assertRaises(ValueError):
+            edit_audit(self.run, {'action': 'apply_audit', 'ids': [finding['id']]})
+        with patch('core.dataset_pipeline.tag_audit.observe', side_effect=OSError('vision unavailable')):
+            self.assertTrue(audit_run(self.run, self.options, lambda *_: None))
+        saved = audit_view(Run.load(self.run.directory))
+        self.assertEqual(next(f['status'] for f in saved['findings'] if f['id'] == finding['id']), 'stale')
+        self.assertEqual(caption.read_bytes(), original)
 
     def test_full_body_distinguishes_cropping_from_occlusion_and_uses_local_evidence(self):
         options = {**self.options, 'forbidden': []}
@@ -245,7 +300,8 @@ class TagAuditTests(unittest.TestCase):
         self.assertFalse(decisions('wide shot', {})['full body'])
 
     def test_waist_crop_and_turned_head_require_independent_evidence(self):
-        response = {**OBSERVATION, 'framing': 'cowboy shot', 'face_visible': 'yes', 'from_side': 'yes',
+        response = {**OBSERVATION, 'framing': 'cowboy shot', 'face_visible': 'yes', 'from_side': 'uncertain',
+                    'from_behind': 'yes', 'shoulder_view': 'rear_pair',
                     'torso_surface': 'back', 'thigh_visible': 'no',
                     'body_parts': {**VISIBLE, 'left_knee': 'out_of_frame', 'right_knee': 'out_of_frame',
                                    'left_foot': 'out_of_frame', 'right_foot': 'out_of_frame'}}
@@ -257,9 +313,37 @@ class TagAuditTests(unittest.TestCase):
             uncertain = assess_composition({**response, 'thigh_visible': 'yes'}, (pose, '构图与关键点冲突'))
             self.assertNotIn('upper body', uncertain['composition'])
             self.assertNotIn('cowboy shot', uncertain['composition'])
-        profile = assess_composition({**response, 'torso_surface': 'flank'})
+        profile = assess_composition({**response, 'torso_surface': 'flank', 'shoulder_view': 'profile',
+                                      'from_side': 'yes', 'from_behind': 'no'})
+        self.assertEqual(suggestions(['upper body', 'from behind'], profile), [])
+        rear = assess_composition(validate_observation({**response, 'from_side': 'no', 'waist_view': 'back',
+                                                        'body_parts': {**response['body_parts'], 'hips': 'partial'}}))
+        self.assertEqual(suggestions(['upper body', 'from side'], rear), [])
+        profile['waist_view'] = 'flank'
         self.assertEqual({tag for _, tag, _ in suggestions(['upper body', 'from behind'], profile)},
                          {'from behind', 'from side'})
+
+    def test_knees_inside_protect_seated_foot_crop_without_forcing_a_new_shot(self):
+        points = [[0, 0, 0]] * 14
+        points[9], points[12] = [27, 76, .68], [39, 82, .51]
+        source = {'working_size': [100, 100], 'detection': {'persons': [
+            {'score': .799989, 'box': [9, 2, 98, 100], 'points': points}], 'heads': []}}
+        geometry = framing_evidence(None, source, {'box': None})
+        response = {**OBSERVATION, 'framing': 'cowboy shot', 'face_visible': 'yes',
+                    'body_parts': {**VISIBLE, 'left_knee': 'partial', 'right_knee': 'partial',
+                                   'left_foot': 'out_of_frame', 'right_foot': 'out_of_frame'}}
+        self.assertEqual(suggestions(['feet out of frame'], assess_composition(response, geometry)), [])
+
+    def test_oblique_shoulders_and_portrait_with_visible_torso_do_not_swap_tags(self):
+        response = {**OBSERVATION, 'framing': 'portrait', 'face_visible': 'yes', 'close_up': 'yes',
+                    'vertical': 'from above', 'pitch_basis': 'uncertain',
+                    'torso_surface': 'back', 'shoulder_view': 'profile', 'from_behind': 'yes',
+                    'body_parts': {**VISIBLE, 'hips': 'out_of_frame', 'left_knee': 'out_of_frame',
+                                   'right_knee': 'out_of_frame', 'left_foot': 'out_of_frame', 'right_foot': 'out_of_frame'}}
+        self.assertEqual(suggestions(['from side', 'upper body'], assess_composition(response)), [])
+        turned = {**response, 'torso_surface': 'flank', 'shoulder_view': 'rear_oblique',
+                  'from_side': 'yes', 'from_behind': 'no'}
+        self.assertEqual(suggestions(['from behind', 'upper body'], assess_composition(turned)), [])
 
     def test_recheck_retires_old_unsubstantiated_shot_swap_but_preserves_failed_review(self):
         self.run.edit_tags([[self.source['id'], self.candidate['id']]], {'mode': 'set', 'tags': ['upper body']})
@@ -269,7 +353,7 @@ class TagAuditTests(unittest.TestCase):
         with patch('core.dataset_pipeline.tag_audit.observe', return_value=response):
             audit_run(self.run, self.options, lambda *_: None)
         audit = self.run.data['tag_audit']
-        audit['executions'][audit['anomalyRunId']]['protocolVersion'] = 'count_framing_angle_v3'
+        audit['executions'][audit['anomalyRunId']]['protocolVersion'] = 'count_framing_angle_v4'
         with patch('core.dataset_pipeline.tag_audit.observe', side_effect=ValueError('timeout')):
             audit_run(self.run, self.options, lambda *_: None)
         self.assertEqual({f['tag'] for f in audit_view(self.run)['findings']}, {'upper body', 'cowboy shot'})
@@ -286,6 +370,7 @@ class TagAuditTests(unittest.TestCase):
         original = caption.read_bytes()
         response = validate_observation({
             **OBSERVATION, 'framing': 'cowboy shot', 'face_visible': 'yes', 'vertical': 'from above', 'from_side': 'yes',
+            'torso_surface': 'flank', 'shoulder_view': 'profile', 'pitch_basis': 'top_planes',
             'framing_reason': '露脸，画面下沿截在大腿处', 'angle_reason': '从侧上方看向主体',
             'body_parts': {**VISIBLE, 'left_knee': 'out_of_frame', 'right_knee': 'out_of_frame',
                            'left_foot': 'out_of_frame', 'right_foot': 'out_of_frame'},
@@ -308,7 +393,10 @@ class TagAuditTests(unittest.TestCase):
 
     def test_independent_angle_rerun_and_forbidden_supplements(self):
         def scan(vertical, surface, side='no', forbidden=()):
+            shoulders = 'rear_oblique' if side == 'yes' else 'rear_pair' if surface == 'back' else 'front_pair'
+            pitch = {'from above': 'top_planes', 'from below': 'undersides', 'level': 'eye_level'}
             response = validate_observation({**OBSERVATION, 'vertical': vertical, 'torso_surface': surface,
+                                             'shoulder_view': shoulders, 'pitch_basis': pitch.get(vertical, 'uncertain'),
                                              'from_side': side, 'from_behind': 'yes' if surface == 'back' else 'no',
                                              'framing': 'full body', 'body_parts': VISIBLE})
             with patch('core.dataset_pipeline.tag_audit.observe', return_value=response):

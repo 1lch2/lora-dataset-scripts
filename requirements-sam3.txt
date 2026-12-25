@@ -1,0 +1,6 @@
+# Standalone detector only, Python 3.12. CUDA wheels come from the PyTorch index.
+torch==2.14.0+cu130
+torchvision==0.29.0+cu130
+transformers==5.27.1
+numpy>=2,<3
+Pillow>=10

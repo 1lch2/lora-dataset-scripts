@@ -17,6 +17,7 @@ import { matchesExternalFilter } from '../../externalFilter';
 import { confirmedExternalRequest } from '../../costumeDescriptionKey';
 import styles from '../../styles.module.css';
 import { AuditUploadDialog } from '../AuditUploadDialog';
+import { AuditProgress } from '../AuditProgress';
 import type { SpecialtyAuditProps, SpecialtyFilter, SpecialtyObservationProps } from './types';
 
 const PAGE_SIZE = 30;
@@ -121,10 +122,16 @@ export function SpecialtyAudit({
   const currentPage = Math.min(page, pageCount - 1);
   const running = v.job.status === 'running' && v.job.auditSpecialty === scope?.id && !!scope;
   const mutation = useMutation({
-    mutationFn: (data: EditRequest) =>
-      updateReview({ ...data, runDir: v.state?.config.run_dir }, v.session.token),
+    mutationFn: async (data: EditRequest) => {
+      const runDir = v.state?.config.run_dir;
+      if (data.action === 'start_specialty_audit' && options.sam3Enabled && runDir) {
+        if (!(await v.ensureModels({ scope: 'audit', runDir }))) return;
+      }
+      return updateReview({ ...data, runDir }, v.session.token);
+    },
     onMutate: () => v.setDatasetSwitching(true),
-    onSuccess: async (_, data) => {
+    onSuccess: async (response, data) => {
+      if (!response) return;
       if (data.action === 'start_specialty_audit') {
         await client.invalidateQueries({ queryKey: ['job'] });
       } else {
@@ -156,7 +163,8 @@ export function SpecialtyAudit({
       action: 'start_specialty_audit',
       auditRunId: upload.scopeId,
       specialtyTarget: { source: source.id, candidate: candidate.id },
-      ...(local ? { audit: options } : confirmedExternalRequest(upload.model)),
+      audit: options,
+      ...(!local && confirmedExternalRequest(upload.model)),
     });
   }
 
@@ -212,14 +220,6 @@ export function SpecialtyAudit({
             </button>
           ) : null}
         </div>
-        {running ? (
-          <div role='status'>
-            <p>
-              专项检查进度 {v.job.done} / {v.job.total} · 失败 {v.job.failedCount ?? 0}
-            </p>
-            <progress aria-label='专项检查进度' max={Math.max(v.job.total, 1)} value={v.job.done} />
-          </div>
-        ) : null}
         {v.job.auditSpecialty === scope?.id && v.job.status === 'failed' ? (
           <p role='alert'>{v.job.errors.join('；')}</p>
         ) : null}
@@ -346,6 +346,7 @@ export function SpecialtyAudit({
         ) : null}
       </section>
       <aside className={`tagTools ${styles.controls}`} aria-label='专项设置'>
+        {running && <AuditProgress job={v.job} task='正在检查外套' stopButton={stopButton} />}
         <div className={`panelScroll ${styles.controlsBody} ${styles.detail}`}>
           <h3>基准服装</h3>
           <button type='button' disabled={busy} onClick={onOpenCostumeReference}>
@@ -403,9 +404,7 @@ export function SpecialtyAudit({
               <p>已保存对象 · {scope.name}</p>
               <p>{scope.description}</p>
               <p>本地模型 · {options.model}</p>
-              {running ? (
-                stopButton
-              ) : (
+              {!running && (
                 <>
                   <button
                     type='button'

@@ -39,20 +39,33 @@ TagAuditPage 通过 `preview_external_audit` 预览错标、漏标、换装及�
 
 ### 构图与角度
 
-启用视觉检查后，“错标检查”和“漏标补充 → 构图与角度”从任一入口运行一次即可。两者都使用不带特征 ID 的 `start_audit`，无需参考图。每张训练图一次视觉模型请求。`count_framing_angle_v4` 要求模型分别报告人数、身体部位可见性、构图、大腿是否明显入镜、躯干朝向、俯仰及侧背方向。构图字段只接受下列主景别标签或空值，特写和头部出框另行判断。依据用中文描述可见部位和画面边缘。旧记录保留当时的原始判断，需重新运行才能使用新判据。
+#### 可选的 SAM 3 视觉证据
+
+在“检查设置”启用，默认关闭，安装与显卡要求见 [PREPROCESS.md](../../PREPROCESS.md)。错标及共用这一轮的构图、角度与动作检查使用 `count_framing_angle_v6_sam3`，沿用原有 Danbooru 规则、人工应用和撤销。特征、换装与外套专项共用检测缓存。
+
+- [audit_evidence.py](../../core/dataset_pipeline/audit_evidence.py) 的 `evidence_batches` 默认每批 50 张，按图像版本、模型权重与推理参数查询 `audit_sam`。按目标保留成功结果（含空列表），缺项和失败项再次检测。人物和 DWPose 复用 [audit_geometry.py](../../core/dataset_pipeline/audit_geometry.py) 的裁切记录或独立训练图缓存。
+- [sam_worker.py](../../core/dataset_pipeline/sam_worker.py) 从 [install-sam3.bat](../../install-sam3.bat) 准备的独立环境加载 KohakuGBC 的 Sam3Detector。LM Studio 自动管理只操作键名和实例 ID 均匹配的本地模型。需要检测时先卸载，子进程退出后恢复。缓存完整时直接复用已加载实例。关闭自动管理后由用户安排显存。
+- [composition_evidence.py](../../core/dataset_pipeline/composition_evidence.py) 的 `targets_for` 合并固定目标、构图部位、工作标签和 WD、PixAI 分数线索。`composition_content` 将关键点与局部框映射到训练图，保留遮挡与不确定判断。本地可附加一张内存标记图和图内局部放大区域，外部按原发送确认范围只附原有单图及文字证据。
+- [action_audit.py](../../core/dataset_pipeline/action_audit.py) 的可选动作专项与构图共用一次请求。按站、坐、跪、躺、交叉手臂、举手、扶腰、持物及常见物品返回逐项依据。多人归属不清、支撑不明或互相矛盾时保留不确定或不可观察。动作删除建议在错标页，补标建议在“漏标补充 → 构图、角度与动作”。重试后新动作判断不再支持的待处理建议会撤回。
+- 自定义特征加入目标标签，换装、外套加入服饰目标。`auxiliary_options` 和 `evidence_note` 只给待查图附定位文字，保持原参考图和请求图片数量。自动管理开启且 LM Studio 报告模型支持关闭思考时，本地增强请求使用 `reasoning_effort=none`，避免思考输出占满上下文。
+- [server.py](../../webui/server.py) 通过 `auditStage` 和 `auditProgress` 报告当前阶段、批次及本批完成量。[AuditProgress](../../app/src/Pages/TagAuditPage/__internal__/AuditProgress/AuditProgress.tsx) 在工作区右侧显示总进度、当前批次和缓存、检测、复核三步，外套专项复用同一张卡片。检测计数只含本批需要补测的图片，复核按已保存的样本计数，底部状态栏保留单行总进度。停止后以相同模型、图片和标签再次启动，`unfinished` 在外部预览和执行前筛除已保存的样本。已记录失败可用原重试入口。更换观察配置或输入后开始新一轮，仍复用有效检测。
+
+#### 标签判定
+
+启用视觉检查后，“错标检查”和“漏标补充 → 构图、角度与动作”从任一入口运行一次即可。两者都使用不带特征 ID 的 `start_audit`，无需参考图。每张训练图一次视觉模型请求。`count_framing_angle_v6` 要求模型分别报告人数、身体部位可见性、构图、大腿是否明显入镜、躯干朝向、俯仰及侧背方向。构图字段只接受下列主景别标签或空值，特写和头部出框另行判断。依据用中文描述可见部位和画面边缘。旧记录保留当时的原始判断。`migrate_audit` 用同一次执行、同一张图的已有观察复核旧版待处理建议，将仅依据性别少计或缺少腰胯证据的侧背冲突标为已过期。重新运行可补取新的观察字段。
 
 [composition_audit.py](../../core/dataset_pipeline/composition_audit.py) 按 [Danbooru 构图分组](https://danbooru.donmai.us/wiki_pages/tag_group%3Aimage_composition) 中的景别与视角释义组织提示词。按标签核对 `assess_composition` 的结果，不要求每图都有景别或角度标签。
 
-- [cowboy shot](https://danbooru.donmai.us/wiki_pages/cowboy_shot) 要求露脸，髋部以下能辨认出一段明显的大腿，画面下沿在大腿至膝盖处截断。只见衣摆、腰胯或大腿根一小部分时按上半身判断。双膝完整、其余符合全身构图时，按一只脚或两只脚出框区分 `foot out of frame` 与 [feet out of frame](https://danbooru.donmai.us/wiki_pages/feet_out_of_frame)。遮挡不算出框。
-- [upper body](https://danbooru.donmai.us/wiki_pages/upper_body) 约从腰部往上，可以同时有 [head out of frame](https://danbooru.donmai.us/wiki_pages/head_out_of_frame)。后者要求强调单个主体的躯干，头部被画面裁至双眼出框或完全出框。另核对 `portrait`、`lower body` 和 `close-up`。
+- [cowboy shot](https://danbooru.donmai.us/wiki_pages/cowboy_shot) 要求露脸，髋部以下能辨认出一段明显的大腿，画面下沿在大腿至膝盖处截断。只见衣摆、腰胯或大腿根一小部分时按上半身判断。双膝完整、其余符合全身构图时，按一只脚或两只脚出框区分 `foot out of frame` 与 [feet out of frame](https://danbooru.donmai.us/wiki_pages/feet_out_of_frame)。遮挡不算出框。单人检测置信度在 0.7 至 0.8 之间且双膝关键点明确在画内时，也可拦截与膝位矛盾的景别互换，不据此判定脚部出框。
+- [upper body](https://danbooru.donmai.us/wiki_pages/upper_body) 约从腰部往上，可以同时有 [head out of frame](https://danbooru.donmai.us/wiki_pages/head_out_of_frame)。后者要求强调单个主体的躯干，头部被画面裁至双眼出框或完全出框。完整躯干可见时，不依赖人像判断删除上半身或补特写。另核对 `portrait`、`lower body` 和 `close-up`。
 - [full body](https://danbooru.donmai.us/wiki_pages/full_body) 要求人物占画面大部分。项目审核允许发梢、附属物、脚尖、鞋边或手的一小部分轻微出框。脚部截断程度不清时转人工复核。远处完整的小人物按占比和缩略图可辨性区分 `wide shot` 与 `very wide shot`。
-- [from above](https://danbooru.donmai.us/wiki_pages/from_above) 和 [from below](https://danbooru.donmai.us/wiki_pages/from_below) 依据观察者的俯仰视角判断。[from side](https://danbooru.donmai.us/wiki_pages/from_side) 和 [from behind](https://danbooru.donmai.us/wiki_pages/from_behind) 看主体相对镜头的朝向。两轴独立。躯干背面清晰时保留背面视角，回头露出侧脸或只见一侧肩臂不足以认定侧面。抬眼、低头、单只抬起的脚或背景天空不能单独证明俯仰。
+- [from above](https://danbooru.donmai.us/wiki_pages/from_above) 和 [from below](https://danbooru.donmai.us/wiki_pages/from_below) 依据观察者的俯仰视角判断。[from side](https://danbooru.donmai.us/wiki_pages/from_side) 和 [from behind](https://danbooru.donmai.us/wiki_pages/from_behind) 看主体相对镜头的朝向。两轴独立。通过 `shoulder_view` 对照肩部重叠、成对双肩与躯干朝向。衣物背片或回头动作不能单独确定背面，侧后方须同时确认侧腰和背面才能同时补两项。v6 的 `horizontal_conflict` 在已有侧背标签与新方向不一致时，要求髋部完整可见且 `waist_view` 独立支持新方向。否则侧背删标和补标一起暂缓，俯仰仍单独检查。`pitch_basis` 核对俯仰与多个可见顶面、底面或平视透视是否一致。抬眼、低头、单只抬起的脚或背景天空不能单独证明俯仰。
 
 [审核几何检测](../../core/dataset_pipeline/audit_geometry.py) 的 `framing_evidence` 对共用视觉检查中的每张训练图复核构图，无需已有 `full body`。优先复用工作图裁切前的检测和裁框，否则读取按图片版本保存的 `audit_geometry/v1/`。缺缓存时先[检查模型并提示下载](launcher.md)，再由单个后台线程调用 [vision.detect](../../core/dataset_pipeline/vision.py) 在训练图上本地运行人物、头部和 DWPose 检测。检测失败后继续视觉检查。
 
 DWPose 使用 OpenPose 身体点位顺序。对单个人物，`_waist_edge` 按肩髋距离判断画面下沿是否靠近髋部。肩髋、膝部证据与模型的大腿取景冲突，或人物贴边且下肢定位不可靠时，暂缓给出这两种景别的互换建议。双踝、脚趾和脚跟均可靠入镜时，模型报告脚出框会转复核。仅脚尖在裁框外不触发几何删标。头部、脚踝或手腕等关键点明确在裁框外仍可作为全身错标证据。二维姿势点不单独判定背面和侧面。
 
-`assess_full_body` 和 `shot_decisions` 合并几何证据与视觉判断。人数、`solo` 和 `no humans` 仅生成删除建议。构图和角度分别使用 `framing` 和 `angle`，按工作标签生成单项删除或添加建议。禁用标签不补。重跑或重试按标签撤回已有明确新结论的待处理建议，仍成立的更新依据及执行记录。新协议成功复核的样本也会撤回未获支持的 v3 构图和角度待处理建议。失败与未执行的样本保留原建议。失败和不确定样本在错标页复核或重试，已应用批次仍可撤销。
+`assess_full_body` 和 `shot_decisions` 合并几何证据与视觉判断。人数、`solo` 和 `no humans` 仅生成删除建议。`count_conflict` 在总人数低于标签要求或明确检出的同类人数超过标签数量时才建议删除数字人数标签。总人数足够、仅性别分类导致少计时转为不确定。构图和角度分别使用 `framing` 和 `angle`，按工作标签生成单项删除或添加建议。禁用标签不补。重跑或重试按标签撤回已有明确新结论的待处理建议，仍成立的更新依据及执行记录。新协议成功复核的样本也会撤回未获支持的 v3、v4 构图和角度待处理建议。失败与未执行的样本保留原建议。卡片执行 ID 与本轮同图记录不同时显示此前检查的模型，并标明本轮是否失败。失败和不确定样本在错标页复核或重试，已应用批次仍可撤销。
 
 身份和来源类使用用户明确填写的当前数据集禁用标签，按规范化后的完整标签匹配。禁用列表默认空，可关闭异常检查中的视觉观察，只执行规则。视觉服务失败时仍保存本图规则结果。
 
@@ -60,11 +73,11 @@ DWPose 使用 OpenPose 身体点位顺序。对单个人物，`_waist_edge` 按�
 
 可重试单项，或筛选后重试该状态下的全部有效样本。漏标和换装也支持重试单个失败样本或当前轮次的全部失败样本。重试使用当前填写的模型、地址和并发数，沿用已保存的禁用规则和原轮次的特征定义或标准服装参考。重试只替换目标样本的观察记录，按新状态移动条目，其他样本的结果继续保留。重试过程保留工作 TXT。进度区显示任务进度和完成状态，整轮任务中断时报告任务级错误。
 
-错标检查、漏标补充和换装检查可从操作行右侧清空“不确定”“失败”及“待处理”或“待补标”筛选。错标检查和漏标补充还可按“已过期”筛选清空。确认后，`clear_audit_results` 校验当前数据集并清除当前检查符合筛选条件的所有分页记录。错标检查的建议还受类型筛选约束。内置构图与角度使用 `category=composition` 仅清空相应状态的补标建议。自定义特征和换装校验当前轮次 ID，按主清单显示的有效状态移除对应观察及其关联的补标建议。清空只写入检查记录，已应用批次的撤销依据保留在批次历史中。
+错标检查、漏标补充和换装检查可从操作行右侧清空“不确定”“失败”及“待处理”或“待补标”筛选。错标检查和漏标补充还可按“已过期”筛选清空。确认后，`clear_audit_results` 校验当前数据集并清除当前检查符合筛选条件的所有分页记录。错标检查的建议还受类型筛选约束。内置构图、角度与动作使用 `category=composition` 仅清空相应状态的补标建议。自定义特征和换装校验当前轮次 ID，按主清单显示的有效状态移除对应观察及其关联的补标建议。清空只写入检查记录，已应用批次的撤销依据保留在批次历史中。
 
 ## 漏标补充
 
-“查看特征”可选择内置“构图与角度”，或切换到自定义特征。自定义特征的目标标签包含上述构图或角度时，`observe_feature` 在特征描述后附上对应类别的 Wiki 判据，仍按组合判断。
+“查看特征”可选择内置“构图、角度与动作”，或切换到自定义特征。自定义特征的目标标签包含上述构图或角度时，`observe_feature` 在特征描述后附上对应类别的 Wiki 判据，仍按组合判断。
 
 数据集可保存多条特征。新增或编辑时，在双栏弹窗左侧选择一张已接受且标签有效的训练图。在右侧查看图片，并从工作标签中勾选一个或多个目标标签。换图会清空已选标签。确认后填写名称和可观察描述，说明标签组合指向的视觉特征。现有单标签定义可照常打开和使用。
 

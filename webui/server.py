@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlparse
 from PIL import Image, ImageOps
 
 from core.dataset_pipeline.audit_geometry import needs_detection
+from core.dataset_pipeline.audit_evidence import resume_key
 from core.dataset_pipeline.vision import model_cache
 from core.dataset_pipeline.core import DANBOORU_DATES, DEFAULTS, Run, asset, caption_tags, digest, is_rating_tag, run_lock
 from core.dataset_pipeline.costume_audit import prepare_costume_reference, validate_costume_description
@@ -28,7 +29,7 @@ from core.dataset_pipeline.tag_audit import (AuditRetry, audit_run, audit_view, 
                                              clear_previous_audit_failures, confirmed_external_model,
                                              check_external_images, prepare_external_batch, save_local_only,
                                              describe_costume, edit_audit, eligible_samples, image_part, list_audit_models,
-                                             migrate_feature_run, prepare_feature_check, prepare_specialty_check,
+                                             migrate_audit, pending_audit, prepare_feature_check, prepare_specialty_check,
                                              retry_result, retry_sample_indices, run_specialty_check,
                                              save_confirmed_costume_reference, save_costume_description_model, save_external_filter,
                                              save_specialty_review, save_specialty_scope,
@@ -134,7 +135,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
         models = system['model_settings']
         if models is None or not isinstance(options, dict):
             return options
-        limits = {key: options[key] for key in ('concurrency', 'externalConcurrency') if key in options}
+        limits = {key: options[key] for key in ('concurrency', 'externalConcurrency', 'sam3Enabled',
+                                                'sam3BatchSize', 'manageLmStudio', 'actionAudit') if key in options}
         return {**models['local'], **limits, 'visual': options.get('visual', True),
                 'forbidden': options.get('forbidden', [])}
 
@@ -198,7 +200,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 raise ValueError('已有任务正在运行，请等待完成')
             selected = {**DEFAULTS, **template}
             job.update(id=secrets.token_hex(8), status='running', action=action,
-                       errors=[], total=1, done=0, count=None)
+                       errors=[], total=1, done=0, count=None, auditStage='', auditProgress=None)
             denoise.update(id=job['id'], status='running', stage='connect', errors=[])
             if action == 'denoise':
                 denoise['result'] = None
@@ -284,7 +286,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
             selected = {**DEFAULTS, **template}
             total = 0 if directories else 1
             job.update(id=secrets.token_hex(8), status='running', action='scunet',
-                       errors=[], total=total, done=0, count=None)
+                       errors=[], total=total, done=0, count=None, auditStage='', auditProgress=None)
             scunet.update(id=job['id'], status='running', stage='scan' if directories else 'connect',
                           errors=[], done=0, total=total, saved=0, result=None,
                           preserveTexture=options['preserve_texture'], model=options['model'],
@@ -326,7 +328,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
         return Run.load(folder, config_overrides=overrides)
 
     def process_job(action, group=None, source_id=None, tagging=None, audit=None, audit_features=(), audit_retry=None,
-                    costume_reference=None, specialty=None, routing=None, export_options=None):
+                    costume_reference=None, specialty=None, routing=None, export_options=None, feature_batch=None):
         try:
             with run_lock(directory):
                 run = load_run(directory)
@@ -363,23 +365,41 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
 
                     def audit_progress(done, total):
                         with mutex:
-                            job.update(done=offset + done, total=offset + remaining * total)
+                            job.update(done=offset + done, total=job['total'] if feature_batch else offset + remaining * total)
+                            batch = job['auditProgress']
+                            if done and batch and batch['phase'] == 'review':
+                                job['auditProgress'] = {**batch, 'reviewed': batch['reviewed'] + 1}
+
+                    def audit_stage(message, batch):
+                        with mutex:
+                            job.update(auditStage=message, auditProgress=batch)
 
                     def report_failure():
                         with mutex:
                             job['failedCount'] += 1
 
                     if specialty:
-                        run_specialty_check(run, audit_progress, report_failure, stop=audit_stop, **specialty)
+                        run_specialty_check(run, audit_progress, report_failure, stop=audit_stop,
+                                            stage=audit_stage, **specialty)
                     else:
                         for feature in features:
                             with mutex:
                                 if audit_stop.is_set():
                                     break
-                                job['auditFeature'] = feature
+                                job.update(auditFeature=feature, auditStage='', auditProgress=None)
                             audit_run(run, audit, audit_progress, feature['id'] if feature else None, report_failure,
                                       retry=audit_retry, costume_reference=costume_reference, routing=routing,
-                                      stop=audit_stop)
+                                      stop=audit_stop, stage=audit_stage)
+                            if feature_batch:
+                                saved = run.data['tag_audit']
+                                current = saved['featureRuns'][feature['id']]
+                                if 'samResume' not in current:
+                                    feature_batch['done'].append(feature['id'])
+                                    if remaining == 1:
+                                        saved.pop('samFeatureBatch', None)
+                                    else:
+                                        saved['samFeatureBatch'] = feature_batch
+                                    run.save()
                             with mutex:
                                 offset = job['done']
                             remaining -= 1
@@ -428,6 +448,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
             with run_lock(directory):
                 run = load_run(directory)
                 audit_features, costume_reference, audit_total = [], None, 0
+                feature_batch = None
                 models = []
                 specialty = routing = None
                 export_options = None
@@ -464,12 +485,13 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     audit = validate_audit_options(audit_options(audit))
                     indices = None
                     if audit_retry:
-                        saved = migrate_feature_run(run.data.get('tag_audit', {}))
+                        saved = migrate_audit(run.data.get('tag_audit', {}))
                         result = retry_result(run, saved, audit_retry)
                         indices = retry_sample_indices(result, audit_retry)
                         if audit_retry.category == 'feature':
                             audit_features = [{key: result['feature'][key] for key in ('id', 'name')}]
                     samples = eligible_samples(run, indices)
+                    continuing = False
                     audit_total = len(samples) * max(1, len(selected_ids))
                     if not audit_total:
                         raise ValueError('没有符合条件的重试样本' if audit_retry else '没有可检查的有效标签')
@@ -481,6 +503,21 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         costume_reference = prepare_costume_reference(run, costume_selection)
                         costume_reference['description'] = validate_costume_description(costume_description)
                     reference = result['reference'] if audit_retry and audit_retry.category == 'costume' else costume_reference
+                    if not audit_retry and audit['visual'] and audit.get('sam3Enabled'):
+                        if len(selected_ids) > 1:
+                            saved = run.data['tag_audit']
+                            versions = [saved['features'][i]['version'] for i in selected_ids]
+                            key = resume_key(run, samples, audit, versions)
+                            feature_batch = saved.get('samFeatureBatch', {})
+                            if feature_batch.get('key') != key:
+                                feature_batch = {'key': key, 'done': []}
+                            audit_features = [f for f in audit_features if f['id'] not in feature_batch['done']]
+                        pending, _, previous = pending_audit(run, samples, audit,
+                                                              audit_features[0]['id'] if audit_features else None, reference)
+                        continuing = previous is not None
+                        audit_total = len(pending) + max(0, len(audit_features) - 1) * len(samples)
+                        if len(audit_features) <= 1:
+                            samples = pending
                     if batch_request:
                         requested = batch_request.get('runDir')
                         if not isinstance(requested, str) or Path(requested).resolve() != directory:
@@ -498,7 +535,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                                                 for s, c in samples)
                             audit_total = target_count
                         models = audit_models(audit, routing, target_count)
-                    if not audit_retry:
+                    if not audit_retry and not continuing:
                         category = 'costume' if costume else 'feature' if audit_features else 'anomaly'
                         # 返回任务已开始前清除上一轮失败，避免后台准备图片时页面读到旧记录。
                         first_feature = audit_features[0]['id'] if audit_features else None
@@ -527,11 +564,12 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
             job.update(id=secrets.token_hex(8), status="running", action=action, errors=[], count=None,
                        total=audit_total, done=0, explicitTagging=tagging is not None,
                        auditFeature=audit_features[0] if audit_features else None, auditModels=models,
+                       auditStage='', auditProgress=None,
                        auditCostume=costume or bool(audit_retry and audit_retry.category == 'costume'),
                        auditSpecialty=specialty['scope_id'] if specialty else None, failedCount=0)
         threading.Thread(target=process_job,
                          args=(action, group, source_id, tagging, audit, audit_features, audit_retry, costume_reference,
-                               specialty, routing, export_options),
+                               specialty, routing, export_options, feature_batch),
                          daemon=True).start()
 
     class Handler(BaseHTTPRequestHandler):
@@ -926,7 +964,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         cleared = directory is not None and directory.resolve() == Path(requested).resolve()
                         if cleared:
                             directory = None
-                            job.update(id=None, status='idle', action=None, errors=[], count=None)
+                            job.update(id=None, status='idle', action=None, errors=[], count=None, auditStage='', auditProgress=None)
                     self.reply(200, {'ok': True, 'currentDeleted': cleared})
                     return
                 if self.path in ('/api/datasets/import', '/api/datasets/open'):
@@ -957,7 +995,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             with run_lock(selected):
                                 load_run(selected).ensure_tag_files()
                         directory = selected
-                        job.update(id=None, status='idle', action=None, errors=[], count=None)
+                        job.update(id=None, status='idle', action=None, errors=[], count=None, auditStage='', auditProgress=None)
                         start_job('sync_sources')
                     self.reply(202, {'ok': True, 'runDir': str(directory)})
                     return

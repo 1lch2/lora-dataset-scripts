@@ -169,6 +169,16 @@ export interface JobInfo {
   auditFeature?: Pick<TagAuditFeature, 'id' | 'name'> | null;
   auditCostume?: boolean;
   auditSpecialty?: string | null;
+  auditStage?: string;
+  auditProgress?: {
+    batch: number;
+    batches: number;
+    phase: 'cache' | 'detect' | 'review';
+    batchSize: number;
+    detected: number;
+    detectTotal: number;
+    reviewed: number;
+  } | null;
   stopping?: boolean;
   auditModels?: AuditModelUsage[];
   failedCount?: number;
@@ -211,6 +221,10 @@ export interface SharedModels {
 }
 export interface TagAuditOptions extends TagAuditModelOptions {
   visual: boolean;
+  sam3Enabled?: boolean;
+  actionAudit?: boolean;
+  sam3BatchSize?: number;
+  manageLmStudio?: boolean;
   concurrency: number;
   externalConcurrency?: number;
   forbidden: string[];
@@ -220,7 +234,7 @@ export interface TagAuditFinding {
   source: string;
   candidate: string;
   name: string;
-  category: 'framing' | 'angle' | 'count' | 'rule' | 'feature' | 'costume';
+  category: 'framing' | 'angle' | 'action' | 'count' | 'rule' | 'feature' | 'costume';
   action?: 'add' | 'remove';
   tag?: string;
   tags?: string[];
@@ -231,6 +245,10 @@ export interface TagAuditFinding {
   executionId?: string;
 }
 export type TagAuditReference = Pick<TagAuditFinding, 'source' | 'candidate'>;
+export interface TagAuditActionObservation {
+  state: 'yes' | 'no' | 'uncertain' | 'unobservable';
+  reason: string;
+}
 export interface TagAuditCostumeReference extends TagAuditReference {
   name: string;
   description?: string;
@@ -353,7 +371,12 @@ export interface TagAuditInfo {
     name: string;
     status: 'complete' | 'uncertain' | 'failed';
     error?: string;
-    observation?: { count_reason: string; framing_reason: string; angle_reason?: string };
+    observation?: {
+      count_reason: string;
+      framing_reason: string;
+      angle_reason?: string;
+      actions?: Record<string, TagAuditActionObservation>;
+    };
     executionId?: string;
   }[];
   anomalyRunId?: string;
