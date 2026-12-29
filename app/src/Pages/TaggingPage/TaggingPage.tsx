@@ -1,16 +1,18 @@
 import { revealReviewImage, useReviewKeys } from '../../review/useReviewKeys';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
 import { useIsFetching, useMutation, useQueryClient } from '@tanstack/react-query';
 import formStyles from '../../components/FormControls/styles.module.css';
 import { RangeInput } from '../../components/RangeInput';
 import { Select } from '../../components/Select';
+import { TagResultList } from '../../components/TagResultList';
+import { scoreStyle, sortTags } from '../../components/TagResultList/tagResults';
+import type { PreviewTag, TagSort, TagSorting } from '../../components/TagResultList/types';
 import { getRunInfo, updateReview } from '../../api/client';
 import type { EditRequest, RatingTag, TaggingFilters, TaggingMode } from '../../api/types';
 import { useReviewContext } from '../../review/context';
 import { imageKey, imageUrl } from '../../review/utils';
 import { DEFAULT_FILTERS, previewSampleTags } from './taggingUtils';
-import type { TaggingSample, PreviewTag, TagSort, TagSorting } from './types';
+import type { TaggingSample } from './types';
 import styles from './styles.module.css';
 
 const SCORE_TICKS = [0, 0.2, 0.4, 0.6, 0.8, 1];
@@ -29,10 +31,6 @@ const RATING_OPTIONS = [
 function matchesRating(tags: RatingTag[], filter: RatingFilter) {
   if (filter === 'all') return true;
   return filter === 'unrated' ? !tags.length : tags.includes(filter);
-}
-
-function scoreStyle(score: number): CSSProperties {
-  return { '--score-tint': `${score * 100}%` } as CSSProperties;
 }
 
 interface ThresholdControlProps {
@@ -189,17 +187,7 @@ export function TaggingPage() {
     return { tags: [...tagsByName.values()], filtered: undefined };
   }, [selected, selectedSample, filters]);
   const sortedTags = useMemo(
-    () =>
-      [...preview.tags].sort((a, b) => {
-        const alphabetical = a.name.localeCompare(b.name, 'en');
-        let difference = tagSort === 'count' ? a.count - b.count : alphabetical;
-        if (tagSort === 'confidence' && a.score !== b.score) {
-          if (a.score === undefined) return 1;
-          if (b.score === undefined) return -1;
-          difference = a.score - b.score;
-        }
-        return (tagOrder === 'desc' ? -difference : difference) || alphabetical;
-      }),
+    () => sortTags(preview.tags, tagSort, tagOrder),
     [preview.tags, tagOrder, tagSort],
   );
 
@@ -620,27 +608,7 @@ export function TaggingPage() {
                 key={JSON.stringify([selectedSample?.key, tagSort, tagOrder])}
               >
                 {sortedTags.length ? (
-                  <ul className={styles.chips} role='list' aria-label='预览标签'>
-                    {sortedTags.map(({ name, score, count }) => (
-                      <li
-                        className={styles.result}
-                        key={name}
-                        data-scored={score !== undefined}
-                        style={score !== undefined ? scoreStyle(score) : undefined}
-                      >
-                        <span>
-                          <span className='reviewTagFont'>{name}</span>
-                          {!selectedSample && <span className={styles.chipScore}> [{count}]</span>}
-                        </span>
-                        {score !== undefined && (
-                          <span className={styles.chipScore}>
-                            <span className='sr-only'>置信度 </span>
-                            {score.toFixed(2)}
-                          </span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
+                  <TagResultList tags={sortedTags} showCount={!selectedSample} />
                 ) : (
                   <p>{hasScores ? '当前阈值下没有保留标签。' : '暂无工作标签。'}</p>
                 )}

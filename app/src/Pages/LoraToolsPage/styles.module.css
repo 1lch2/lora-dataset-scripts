@@ -1,58 +1,81 @@
-.view {
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--review-space-4);
   height: 100%;
   overflow: auto;
-  padding: 24px var(--review-page-gutter);
+  padding: var(--review-space-6) var(--review-page-gutter);
+  font-variant-numeric: tabular-nums;
 }
 
-.content {
-  max-width: 1000px;
-  margin: 0 auto;
+.page > * {
+  width: min(100%, 1464px);
 }
 
-.section {
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--review-space-3);
+  padding: var(--review-space-4) var(--review-space-6);
   background: var(--color-review-surface);
   border: 1px solid var(--color-review-line);
   border-radius: var(--review-panel-radius);
-  padding: var(--review-space-6);
-  margin-bottom: 16px;
+  overflow-wrap: anywhere;
 }
 
-.section h2 {
-  margin: 0 0 12px;
+.page h2 {
   font-size: var(--review-text-lg);
   font-weight: 600;
   letter-spacing: -0.02em;
+  margin-bottom: var(--review-space-1);
 }
 
-.hint {
+.page h3 {
+  font-size: var(--review-text-md);
+}
+
+.page p,
+.fileCount {
   color: var(--color-review-muted);
 }
 
-.directoryForm {
+.operations {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--review-space-6);
+}
+
+.directoryForm,
+.heading {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 16px 0;
+  gap: var(--review-space-3);
+}
+
+.directoryForm label {
+  margin: 0;
+  font-size: var(--review-text-md);
+  font-weight: 600;
 }
 
 .directoryForm input {
   flex: 1;
+  max-width: 720px;
 }
 
-.directoryForm button,
-.heading button {
-  white-space: nowrap;
+.heading {
+  justify-content: space-between;
 }
 
-.error {
+.page .error {
   color: var(--color-review-ink);
   font-weight: 600;
 }
 
 .tableWrap {
   overflow: auto;
-  max-height: 320px;
-  margin: 16px 0;
+  max-height: 480px;
 }
 
 .table {
@@ -64,25 +87,17 @@
 .table th,
 .table td {
   border-bottom: 1px solid var(--color-review-line);
-  padding: 8px;
-  overflow-wrap: anywhere;
+  padding: var(--review-space-2);
 }
 
-.heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
+.table th {
+  position: sticky;
+  top: 0;
+  background: var(--color-review-canvas);
 }
 
-.section textarea {
-  display: block;
+.panel textarea {
   width: 100%;
   resize: vertical;
-  margin: 12px 0;
   font-family: ui-monospace, monospace;
-}
-
-.section li {
-  overflow-wrap: anywhere;
 }

@@ -1,0 +1,58 @@
+.filePanel {
+  flex-direction: row;
+  align-items: center;
+  border-style: dashed;
+  border-color: var(--color-review-field-line);
+}
+
+.filePanel button,
+.filePanel p {
+  flex: none;
+}
+
+.filename {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filename + p {
+  margin-left: auto;
+}
+
+.results {
+  min-height: 0;
+}
+
+.toolbar,
+.toolbar label {
+  display: flex;
+  align-items: center;
+  gap: var(--review-space-2);
+}
+
+.toolbar {
+  gap: var(--review-space-4);
+  border-bottom: 1px solid var(--color-review-line);
+  padding-bottom: var(--review-space-3);
+}
+
+.toolbar label {
+  margin: 0;
+  flex-direction: row;
+}
+
+.toolbar .minimum {
+  margin-left: auto;
+}
+
+.minimum input,
+.toolbar [role='combobox'] {
+  width: 112px;
+}
+
+.tagScroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}

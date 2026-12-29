@@ -34,7 +34,7 @@ section_aliases:
 
 “全部结果”逐图汇总，方括号显示包含标签的图片数，取保留结果中最高的分数。默认按数量降序，同数按字母升序。点击缩略图或按左右方向键切到单图，默认按字母升序。两种视图分别保存排序，有分数时可按置信度排序。按空格打开[共享预览](review-app.md)，按当前分级筛选切图，不改变阈值应用对象。[App](../../app/src/App/App.tsx) 按运行目录为页面指定 `Activity` 的 key，切页保留浏览状态，切换数据集重建页面。
 
-[结果区样式](../../app/src/Pages/TaggingPage/styles.module.css) 让标签自动分列，蓝色细条的长度和深浅表示置信度，展开设置时右栏整体滚动。打标结果和分级标签与[标签编辑](review-app.md)共用[标签字体样式](../../app/src/App/styles.module.css) `reviewTagFont`。项目随附 Fontsource 的 [Fira Sans 400 拉丁字符 WOFF2](../../app/public/assets/fonts/fira-sans/fira-sans-latin-400-normal.woff2) 和 [OFL 许可证](../../app/public/assets/fonts/fira-sans/OFL.txt)，中文回退到系统字体。
+[sortTags](../../app/src/components/TagResultList/tagResults.ts) 排序后由 [TagResultList](../../app/src/components/TagResultList/TagResultList.tsx) 自动分列，[蓝色细条](../../app/src/components/TagResultList/styles.module.css)的长度和深浅表示置信度。[右栏](../../app/src/Pages/TaggingPage/styles.module.css)展开设置后整体滚动。打标结果和分级标签与[标签编辑](review-app.md)共用[标签字体样式](../../app/src/App/styles.module.css) `reviewTagFont`。项目随附 Fontsource 的 [Fira Sans 400 拉丁字符 WOFF2](../../app/public/assets/fonts/fira-sans/fira-sans-latin-400-normal.woff2) 和 [OFL 许可证](../../app/public/assets/fonts/fira-sans/OFL.txt)，中文回退到系统字体。
 
 ## 阈值调整与写入范围
 

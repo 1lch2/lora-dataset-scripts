@@ -1,5 +1,6 @@
 import type { TaggingFilters } from '../../api/types';
-import type { TaggingSample, PreviewTag } from './types';
+import type { PreviewTag } from '../../components/TagResultList/types';
+import type { TaggingSample } from './types';
 
 export const DEFAULT_FILTERS: TaggingFilters = { wd: 0.3, pixai: 0.4, commonWd: 0.2, commonPixai: 0.2 };
 

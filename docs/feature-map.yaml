@@ -81,11 +81,12 @@ features:
       - tools/analysis/job.py
       - tools/analysis/analysis.py
   - id: lora-files
-    name: LoRA 文件重命名与效果对比提示词
-    keywords: [LoRA, 文件工具]
+    name: LoRA 文件重命名、效果对比提示词与触发词提取
+    keywords: [LoRA, 文件工具, LoRA 元数据]
     doc: docs/features/lora-files.md
     entrypoints:
       - app/src/Pages/LoraToolsPage/LoraToolsPage.tsx
+      - app/src/Pages/LoraToolsPage/TagExtractionPage/TagExtractionPage.tsx
       - tools/lora/rename.py
       - tools/lora/prompts.py
   - id: launcher
