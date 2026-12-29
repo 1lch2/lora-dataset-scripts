@@ -6,13 +6,15 @@
 
 以下步骤适用于包含 `app/dist/` 的完整程序包。直接下载或克隆了仓库源码？请先看文末的[开发与构建](#开发与构建)。
 
-1. **[前往 uv 官网安装](https://docs.astral.sh/uv/getting-started/installation/)**。已安装可跳过。
-2. **首次安装**。在项目根目录双击 [install-deps.bat](install-deps.bat)，等待脚本自动安装 Python 和项目依赖。无需安装 Node.js。
+1. **安装 uv**。已安装可跳过。在 PowerShell 运行 `winget install --id=astral-sh.uv -e`，或按 [uv 官网说明](https://docs.astral.sh/uv/getting-started/installation/)安装。安装后重新打开终端，运行 `uv --version` 确认可用。
+2. **安装工作台依赖**。在项目根目录双击 [install-deps.bat](install-deps.bat)。uv 会准备独立的 Python 3.10 环境，无需手动安装 Python 或 Node.js。
 3. **启动工作台**。双击 [start-webui.bat](start-webui.bat)，浏览器会自动打开[工作台](http://127.0.0.1:8765/)。以后直接运行这个脚本即可。
 
-主体识别、需要补做本地检测的全身构图检查和人物姿势分析会先检查模型缓存。缺少文件时，弹窗会列出[模型来源](docs/model-sources.md)、下载量和当前代理状态。确认后从 Hugging Face 下载，校验通过后自动继续。网络代理可在“设置 → 网络代理”中配置。
+首次打开时，跟随新手引导了解导入、裁切、打标、编辑和导出。可以随时跳过，之后在顶栏点击 **新手引导** 重看。整理已有 TXT 无需配置 Forge。使用期间请保持启动窗口打开，结束时在窗口中按 `Ctrl+C`。
 
-首次弹出“设置”时，如果只想整理已有标签，可以先取消。使用期间请保持启动窗口打开，结束时在窗口中按 `Ctrl+C`。
+安装中断或启动时提示 `ModuleNotFoundError`，请重新运行对应的依赖安装脚本。遇到 Python 版本不符或环境损坏，按[环境与设置](PREPROCESS.md#环境与设置)处理。
+
+主体识别、需要补做本地检测的全身构图检查和人物姿势分析会先检查模型缓存。缺少文件时，弹窗会列出[模型来源](docs/model-sources.md)、下载量和当前代理状态。确认后从 Hugging Face 下载，校验通过后自动继续。网络代理可在“设置 → 网络代理”中配置。
 
 ## 从 Danbooru 下载图片（可选）
 
@@ -53,8 +55,9 @@
 
 ### 哪些功能需要额外准备？
 
-- **超分、打标、降噪和去水印**需要 Forge Neo。安装并启用 [WD14 Tagger 插件](https://github.com/1lch2/stable-diffusion-webui-wd14-tagger)，准备所需模型，在顶部“设置”中填写 Forge Neo 根目录。
+- **超分、打标、降噪和去水印**需要 Forge Neo。使用 Git 将 [1lch2 维护的 WD14 Tagger 插件](https://github.com/1lch2/stable-diffusion-webui-wd14-tagger) 克隆到 Forge 的 `extensions` 目录，启用插件并准备所需模型。在顶栏“设置”中填写 Forge Neo 根目录，保存时会核对插件的 Git 来源和启用状态。
 - **视觉标签检查**默认使用本机视觉模型。先启动本机服务，再到顶部“设置”中的“本地模型”或“外部模型”配置。标签检查和角色触发词共用模型参数，禁用标签与外部检查范围仍在“标签检查 → 检查设置”中按数据集设置。使用外部模型时，发送前请核对图片和文字范围。
+- **[SAM 3 视觉证据](PREPROCESS.md#可选的-sam-3-视觉证据)** 默认关闭。需要 Git、支持原生 BF16 的 NVIDIA 显卡和兼容 CUDA 13 的驱动。双击 [install-sam3.bat](install-sam3.bat)，uv 会单独准备 Python 3.12 并安装依赖，脚本会下载约 3.44 GB 的模型。安装成功后在“标签检查 → 检查设置”中启用。
 
 ## 其他工具
 

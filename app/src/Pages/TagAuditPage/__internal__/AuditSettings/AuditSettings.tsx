@@ -143,6 +143,10 @@ export function AuditSettings({
             disabled={disabled}
           >
             <h3 id={`${sectionId}-sam3`}>SAM 3 视觉证据</h3>
+            <p>
+              可选。安装 Git 和 uv 后，在项目根目录运行 <code>install-sam3.bat</code>，单独准备 Python 3.12
+              环境。需要支持原生 BF16 的 NVIDIA 显卡和兼容 CUDA 13 的驱动。
+            </p>
             <label className={styles.check}>
               <input
                 type='checkbox'

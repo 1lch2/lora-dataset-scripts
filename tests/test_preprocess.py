@@ -10,9 +10,9 @@ from unittest.mock import patch
 import requests
 from PIL import Image
 
-from core.dataset_pipeline.core import DEFAULTS, Run, asset, file_digest, prepare
-from core.dataset_pipeline.geometry import MIN_AREA, TARGET_AREA, area, expand_box, full_body_conflict, propose
-from core.dataset_pipeline.tagging import DEFAULT_FILTERS, MODELS
+from dataset_pipeline.core import DEFAULTS, Run, asset, file_digest, prepare
+from dataset_pipeline.geometry import MIN_AREA, TARGET_AREA, area, expand_box, full_body_conflict, propose
+from dataset_pipeline.tagging import DEFAULT_FILTERS, MODELS
 from webui.server import make_server
 
 
@@ -185,7 +185,7 @@ class PipelineTests(unittest.TestCase):
                 raise OSError("simulated interruption")
             return original_copy(src, dst)
 
-        with patch("core.dataset_pipeline.core.shutil.copyfile", side_effect=interrupted):
+        with patch("dataset_pipeline.core.shutil.copyfile", side_effect=interrupted):
             with self.assertRaises(OSError):
                 run.export()
         recovered = Run.load(run.directory, client=self.client, analyzer=analyze)
@@ -237,7 +237,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(post('start_tag').status_code, 400)
         self.accept(run, source)
         self.assertEqual(post('export').status_code, 400)
-        with patch('core.dataset_pipeline.core.ForgeClient', return_value=self.client):
+        with patch('dataset_pipeline.core.ForgeClient', return_value=self.client):
             with patch.object(self.client, 'check', side_effect=RuntimeError('Forge unavailable')):
                 self.assertEqual(post('start_tag').status_code, 202)
                 self.assertEqual(finished()['status'], 'failed')
@@ -293,7 +293,7 @@ class PipelineTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
         url = f'http://127.0.0.1:{server.server_port}'
 
-        with requests.Session() as session, patch('core.dataset_pipeline.forge.ForgeClient.request', side_effect=forge_request):
+        with requests.Session() as session, patch('dataset_pipeline.forge.ForgeClient.request', side_effect=forge_request):
             session.trust_env = False
             session.headers['X-Review-Token'] = session.get(url + '/api/session', timeout=5).json()['token']
 

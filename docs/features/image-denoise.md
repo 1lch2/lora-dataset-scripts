@@ -24,7 +24,7 @@ section_aliases:
 
 ## 预缩放与 L0 去噪
 
-[denoise.py](../../tools/denoise.py) 处理 EXIF 转向、分离 Alpha，按预设或自选比例用 BOX 缩小。根据 `/sdapi/v1/upscalers` 检查所选模型，拒绝 HTTP(S) 的 `model_path`、无效原生倍率及预计超过 3600 万像素的结果。[ForgeClient.upscale](../../core/dataset_pipeline/forge.py) 传入单模型和原生倍率，关闭辅助混合并限制返回像素数。按实际返回图用 LANCZOS 恢复原尺寸，最后恢复透明通道并编码 PNG。
+[denoise.py](../../tools/denoise.py) 处理 EXIF 转向、分离 Alpha，按预设或自选比例用 BOX 缩小。根据 `/sdapi/v1/upscalers` 检查所选模型，拒绝 HTTP(S) 的 `model_path`、无效原生倍率及预计超过 3600 万像素的结果。[ForgeClient.upscale](../../dataset_pipeline/forge.py) 传入单模型和原生倍率，关闭辅助混合并限制返回像素数。按实际返回图用 LANCZOS 恢复原尺寸，最后恢复透明通道并编码 PNG。
 
 开启 L0 时，`l0_smooth` 在 CPU 上对 RGB 联合梯度做阈值处理，迭代复用输入 FFT 和差分频谱。改编来源见 [gpt-anime-denoise/denoise.py](https://github.com/CXP-2024/gpt-anime-denoise/blob/main/denoise.py) 与[上游 MIT 许可](../../third_party/gpt-anime-denoise-LICENSE)。
 

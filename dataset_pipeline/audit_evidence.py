@@ -2,12 +2,12 @@
 import json
 import subprocess
 from contextlib import contextmanager
-from pathlib import Path
 from urllib.parse import urlsplit
 
 import requests
 from PIL import Image
 
+from . import ROOT
 from .audit_geometry import geometry_details, needs_detection
 from .composition_evidence import evidence_note, targets_for
 from .core import asset, atomic_json, digest
@@ -74,8 +74,8 @@ class LMStudio:
 
 @contextmanager
 def detector():
-    with subprocess.Popen([str(worker_python()), '-X', 'utf8', '-m', 'core.dataset_pipeline.sam_worker'],
-                          cwd=Path(__file__).resolve().parents[2], stdin=subprocess.PIPE,
+    with subprocess.Popen([str(worker_python()), '-X', 'utf8', '-m', 'dataset_pipeline.sam_worker'],
+                          cwd=ROOT, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, encoding='utf-8') as process:
         try:
             yield process

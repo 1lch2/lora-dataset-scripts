@@ -7,13 +7,14 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
+from . import ROOT
 from .core import RATING_TAGS, asset, file_digest, is_rating_tag, normalize, parse_caption_tags
 from .geometry import full_body_conflict
 
 MODELS = {'wd': 'wd-eva02-large-tagger-v3', 'pixai': 'pixai-tagger-v1.0'}
 FLOOR = 0.01
 DEFAULT_FILTERS = {'wd': 0.3, 'pixai': 0.4, 'commonWd': 0.2, 'commonPixai': 0.2}
-META_PATH = Path(__file__).resolve().parents[2] / 'data/tags/pixai-tagger-v1.0/meta.json'
+META_PATH = ROOT / 'data/tags/pixai-tagger-v1.0/meta.json'
 RATING_THRESHOLD = 0.41
 RATING_CLASSES = {'general': 'g', 'sensitive': 's', 'questionable': 'q', 'explicit': 'e'}
 

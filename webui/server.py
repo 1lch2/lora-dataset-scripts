@@ -13,29 +13,29 @@ from urllib.parse import parse_qs, urlparse
 
 from PIL import Image, ImageOps
 
-from core.dataset_pipeline.audit_geometry import needs_detection
-from core.dataset_pipeline.audit_evidence import resume_key
-from core.dataset_pipeline.vision import model_cache
-from core.dataset_pipeline.core import DANBOORU_DATES, DEFAULTS, Run, asset, caption_tags, digest, is_rating_tag, run_lock
-from core.dataset_pipeline.costume_audit import prepare_costume_reference, validate_costume_description
-from core.dataset_pipeline.datasets import (
+from dataset_pipeline.audit_geometry import needs_detection
+from dataset_pipeline.audit_evidence import resume_key
+from dataset_pipeline.vision import model_cache
+from dataset_pipeline.core import DANBOORU_DATES, DEFAULTS, Run, asset, caption_tags, digest, is_rating_tag, run_lock
+from dataset_pipeline.costume_audit import prepare_costume_reference, validate_costume_description
+from dataset_pipeline.datasets import (
     dataset_thumbnail_options, delete_dataset, detect_source, export_detail, import_config, import_sources,
     list_datasets, list_exports, replace_source_image, update_dataset_copyright, upscale_source,
 )
-from core.dataset_pipeline.forge import ForgeClient
-from core.dataset_pipeline.geometry import default_scale, validate_box
-from core.dataset_pipeline.feature_audit import edit_feature
-from core.dataset_pipeline.tag_audit import (AuditRetry, audit_run, audit_view, check_costume_conflict, clear_audit_results,
-                                             clear_previous_audit_failures, confirmed_external_model,
-                                             check_external_images, prepare_external_batch, save_local_only,
-                                             describe_costume, edit_audit, eligible_samples, image_part, list_audit_models,
-                                             migrate_audit, pending_audit, prepare_feature_check, prepare_specialty_check,
-                                             retry_result, retry_sample_indices, run_specialty_check,
-                                             save_confirmed_costume_reference, save_costume_description_model, save_external_filter,
-                                             save_specialty_review, save_specialty_scope,
-                                             validate_model_options,
-                                             validate_options as validate_audit_options)
-from core.dataset_pipeline.tagging import apply_filters, restore_captions, tag_run, validate_options
+from dataset_pipeline.forge import ForgeClient
+from dataset_pipeline.geometry import default_scale, validate_box
+from dataset_pipeline.feature_audit import edit_feature
+from dataset_pipeline.tag_audit import (AuditRetry, audit_run, audit_view, check_costume_conflict, clear_audit_results,
+                                        clear_previous_audit_failures, confirmed_external_model,
+                                        check_external_images, prepare_external_batch, save_local_only,
+                                        describe_costume, edit_audit, eligible_samples, image_part, list_audit_models,
+                                        migrate_audit, pending_audit, prepare_feature_check, prepare_specialty_check,
+                                        retry_result, retry_sample_indices, run_specialty_check,
+                                        save_confirmed_costume_reference, save_costume_description_model, save_external_filter,
+                                        save_specialty_review, save_specialty_scope,
+                                        validate_model_options,
+                                        validate_options as validate_audit_options)
+from dataset_pipeline.tagging import apply_filters, restore_captions, tag_run, validate_options
 from tools.analysis.job import AnalysisJob
 from tools.danbooru.client import DanbooruError
 from tools.dataset import DatasetToolsJob, ordinary_path, scan_files, scan_training

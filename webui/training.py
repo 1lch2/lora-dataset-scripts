@@ -2,8 +2,8 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from core.dataset_pipeline.core import caption_tags, digest
-from core.dataset_pipeline.datasets import list_datasets
+from dataset_pipeline.core import caption_tags, digest
+from dataset_pipeline.datasets import list_datasets
 from tools.dataset import ordinary_path
 from tools.training_tags import collect_tags
 from tools.training_prompts import analyze_triggers, describe_reference, external_image_block

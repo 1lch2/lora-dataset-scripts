@@ -5,7 +5,7 @@ import secrets
 import threading
 from collections import OrderedDict
 
-from core.dataset_pipeline.core import DANBOORU_DATES, atomic_json
+from dataset_pipeline.core import DANBOORU_DATES, atomic_json
 from tools.danbooru.client import DanbooruClient, DanbooruError, blocked, validate_blacklist
 from tools.danbooru.tasks import DownloadTasks, download_filename, validate_image
 

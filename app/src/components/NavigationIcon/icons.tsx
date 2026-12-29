@@ -1,4 +1,10 @@
 export const NAVIGATION_ICONS = {
+  help: (
+    <>
+      <circle cx='12' cy='12' r='9' />
+      <path d='M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1-1.5 2.4M12 17h.01' />
+    </>
+  ),
   close: <path d='M6 6l12 12M18 6 6 18' />,
   reset: <path d='M3 12a9 9 0 1 1 2.6 6.4M3 5v7h7' />,
   squareCheck: (

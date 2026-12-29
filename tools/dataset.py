@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from core.dataset_pipeline.core import EXTENSIONS, file_digest
+from dataset_pipeline.core import EXTENSIONS, file_digest
 
 # sd-scripts 默认支持的格式，不假设训练环境安装了 AVIF 或 JPEG XL 插件。
 TRAINING_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.webp', '.bmp'}

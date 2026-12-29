@@ -6,8 +6,10 @@ import sys
 from contextlib import redirect_stdout
 from pathlib import Path
 
+from . import ROOT
 
-LOCAL = Path(__file__).resolve().parents[2] / '.local'
+
+LOCAL = ROOT / '.local'
 MODEL = LOCAL / 'sam3'
 SOURCE = LOCAL / 'KohakuGBC' / 'src'
 THRESHOLD = 0.3

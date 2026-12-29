@@ -329,17 +329,12 @@ function SettingsForm({ info, onClose }: SettingsFormProps) {
 export function Settings({ icon }: SettingsProps) {
   const v = useReviewContext();
   const { settings } = v;
-  const [dismissed, setDismissed] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  const visible = !!v.settingsPanel || (!!settings.data && !settings.data.configured && !dismissed);
+  const visible = !!v.settingsPanel;
   useEffect(() => {
     if (visible) dialog.current?.showModal();
     else dialog.current?.close();
   }, [visible]);
-  function handleClose() {
-    v.closeSettings();
-    setDismissed(true);
-  }
   return (
     <>
       <button type='button' className={styles.trigger} onClick={() => v.openSettings('forge')}>
@@ -350,19 +345,19 @@ export function Settings({ icon }: SettingsProps) {
         className={styles.dialog}
         aria-labelledby='settingsTitle'
         onCancel={(event) => {
-          if (event.target === event.currentTarget) handleClose();
+          if (event.target === event.currentTarget) v.closeSettings();
         }}
       >
         {visible &&
           (settings.data &&
           (settings.data.values.model_settings || v.settingsPanel?.seed || !v.loadingDataset) ? (
-            <SettingsForm info={settings.data} onClose={handleClose} />
+            <SettingsForm info={settings.data} onClose={v.closeSettings} />
           ) : (
             <div className={styles.loading}>
               <h2 id='settingsTitle'>通用设置</h2>
               <p role='status'>{settings.error?.message || '读取设置…'}</p>
               {settings.error && <button onClick={() => void settings.refetch()}>重试</button>}
-              <button onClick={handleClose}>关闭</button>
+              <button onClick={v.closeSettings}>关闭</button>
             </div>
           ))}
       </dialog>

@@ -10,11 +10,10 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
+from . import ROOT
 from .core import (DANBOORU_DATES, DEFAULTS, EXTENSIONS, Run, asset, digest, file_digest, inside,
                    parse_caption_tags, run_lock, validate_config)
 from .geometry import area, iou, validate_box
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 def _read_dataset(manifest):

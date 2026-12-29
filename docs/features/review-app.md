@@ -1,6 +1,7 @@
 ---
 section_aliases:
   工作台入口与页签切换: [React, app/src, 导出, ReviewStage]
+  首次打开与新手引导: [onboarding, tour, 跳过引导, 重看引导, 裁切打标]
   未保存的草稿与快捷键: [useReviewKeys, guardDraft, 切图, beforeunload]
   状态栏、任务进度与错误详情: [Toast, 通知, 浮动提示, 任务失败, /api/job]
   打开或切换数据集: [已有数据集, 全部分组, 继续工作, /api/datasets/open, handleDatasetChange]
@@ -39,10 +40,15 @@ section_aliases:
 - [Header](../../app/src/App/__internal__/Header/Header.tsx) 在加载数据集前或独立分析模式下禁用裁切、打标、标签编辑和标签检查。普通会话从主页进入，顶栏“标签编辑”对应 `tag`。顶栏按样本标签记录显示[导出入口](dataset-utilities.md#训练集导出入口和草稿确认)，是否可导出仍由服务端校验。
 - [app/src/main.tsx](../../app/src/main.tsx) 挂载 React StrictMode 与 TanStack Query Provider。
 - `app/src/Pages/` 按顶栏一级页签组织，工具的二级页面位于 [DatasetToolsPage](../../app/src/Pages/DatasetToolsPage/DatasetToolsPage.tsx) 下。页面专属组件随页面放在 `__internal__/` 中，可复用组件在平级的 `app/src/components/` 中按组件名分目录，通过各自的 `index.ts` 导出。
-- 页头“设置”由 [Settings](../../app/src/App/__internal__/Settings/Settings.tsx) 管理 Forge 目录、网络代理和处理参数，首次未配置时自动打开。持久化、共享设置与代理范围见[启动链的配置说明](launcher.md#通用设置与数据集配置)。
+- 顶栏“设置”打开 [Settings](../../app/src/App/__internal__/Settings/Settings.tsx)，可管理 Forge 目录、网络代理和处理参数。持久化、共享设置与代理范围见[启动链的配置说明](launcher.md#通用设置与数据集配置)。
 - 打标与标签检查使用各自带数据集标识的 React key。打标、标签编辑与检查页通过 `Activity` 保留筛选和选择，隐藏时以较低优先级更新。
 - [图片爬取](danbooru.md)在普通会话下独立于数据集使用，隐藏审核工作区和底部状态，切换页面不停止已启动的下载任务。
 - 已导入数据集后可进入独立[打标页](tagging.md)，在右侧工作区设置模型和重新打标。支持 WD / PixAI 单模型与混合打标，完成后可按阈值合并与过滤，从左侧缩略图查看单图标签色阶。完整数据集重新导入源 TXT 的恢复行为见该专题。打标完成时，主页、LoRA 文件、数据集、图片爬取和标签检查页保持原页，其余页面进入打标页。
+
+## 首次打开与新手引导
+
+- 首次从主页进入时，[OnboardingTour](../../app/src/App/__internal__/OnboardingTour/OnboardingTour.tsx) 依次标出导入、裁切、打标、单图与批量编辑、标签检查、导出结果的顶栏入口。引导只展示操作说明，不切换工作区、提交编辑或启动任务。直接进入 `?analysis` 时不自动播放，纯分析会话不显示引导入口。
+- 点击“跳过引导”、按 Esc 或完成最后一步后，当前站点的 `localStorage` 记录 `workspace:tourDismissed`。之后可从顶栏“新手引导”重看。浏览器禁止存储时仍可关闭，刷新后可能再次出现。
 
 ## 未保存的草稿与快捷键
 
@@ -70,20 +76,20 @@ section_aliases:
 ## 导入类型与包含子目录
 
 - [HomePage](../../app/src/Pages/HomePage/HomePage.tsx) 的“图片 + TXT”使用 `prepared`，保留原格式和尺寸，缺少同名 TXT 时以空标签接入并提示。“原始素材”使用 `manual`，只接入图片。两种模式都不在导入时运行模型。
-- [datasets.import_config](../../core/dataset_pipeline/datasets.py) 按目录、角色和模式生成独立运行路径。旧请求省略 `cropMode` 或传 `auto` 时，由扫描范围内是否有 TXT 决定模式。
+- [datasets.import_config](../../dataset_pipeline/datasets.py) 按目录、角色和模式生成独立运行路径。旧请求省略 `cropMode` 或传 `auto` 时，由扫描范围内是否有 TXT 决定模式。
 - 导入表单提供“包含子目录”，选择完整打标类型时默认开启，选择待处理类型时默认关闭，可手动调整。`DatasetImportRequest.recursive` 经 `/api/datasets/import` 保存到运行配置。`import_config` 的图片校验、旧请求的自动类型判断与 `import_sources` 的实际同步使用相同扫描范围，关闭时仅扫描所选目录的直接文件。重新导入会更新该范围，打开与数据集栏同步沿用已保存的值，主页“刷新列表”只更新运行列表。历史记录缺少此字段时继续递归扫描。
 
 ## 数据集栏与同步
 
 - [DatasetToolbar](../../app/src/App/__internal__/DatasetToolbar/DatasetToolbar.tsx) 在裁切、打标、标签编辑和标签检查页显示单行数据集栏，含目录名、导入类型、样本和标签进度、打开工作目录及同步。悬停目录名查看输入路径。主页与数据集栏统一使用「原始素材」和「图片 + TXT」。待处理模式的裁切页提供超分和主体识别按钮，范围见[按尺寸超分与识别](crop-processing.md)。
 - [server.py](../../webui/server.py) 对导入、打开和数据集栏同步启动 `sync_sources`，任务运行期间再次请求同步不会另开任务。主页刷新列表只重读运行列表。
-- [datasets.import_sources](../../core/dataset_pipeline/datasets.py) 按相对路径识别源图，未再扫描到的记录标为非活跃。文件指纹不变且底图和工作图仍在时保留审核及编辑。已有工作标签不会仅因源 TXT 改动而重置，主动替换见[重新导入源 TXT](tagging.md#重新导入源-txt)。
+- [datasets.import_sources](../../dataset_pipeline/datasets.py) 按相对路径识别源图，未再扫描到的记录标为非活跃。文件指纹不变且底图和工作图仍在时保留审核及编辑。已有工作标签不会仅因源 TXT 改动而重置，主动替换见[重新导入源 TXT](tagging.md#重新导入源-txt)。
 - `import_sources` 用 `preserve_filename` 标记导入素材，并在版本父目录中保留 `relative` 记录的名称、扩展名大小写与层级。`caption_name` 和标签的 `caption` 路径记录原 TXT 名称。旧记录同步时更新存储路径并保留当前编辑。`Run.tag_file` 统一读写已登记的标签路径。完整图和裁片的输出路径及覆盖规则见[训练集导出](dataset-utilities.md)。
 
 ## 数据集缩略图与选择裁切图
 
-- [datasets.py](../../core/dataset_pipeline/datasets.py) 的 `_head_crops` 按固定顺序选出活跃源图中已接受且打标有效的头部裁片，含 `head` 别名。[server.py](../../webui/server.py) 通过 `/api/datasets` 登记候选并返回缩略图标识。`/api/datasets/thumbnail` 只读取已登记的裁片或按已登记裁框从工作图生成缩略图，遇到缺失或损坏文件时顺延，复用 `thumbnail_bytes` 缓存。无需切换或同步数据集。
-- 主页[数据集设置](../../app/src/Pages/HomePage/__internal__/CopyrightDialog/CopyrightDialog.tsx)中的“选择裁切图”通过 [getDatasetThumbnailList](../../app/src/api/client.ts) 请求 `/api/datasets/thumbnail-options`。[datasets.py](../../core/dataset_pipeline/datasets.py) 的 `_thumbnail_crops` 枚举已接受的非完整裁框，无需先打标，由 [server.py](../../webui/server.py) 从工作图生成预览。保存时 `thumbnailChoice` 写入运行记录的 `thumbnail_choice`，空串恢复自动。手选裁片优先，失效回退自动规则。
+- [datasets.py](../../dataset_pipeline/datasets.py) 的 `_head_crops` 按固定顺序选出活跃源图中已接受且打标有效的头部裁片，含 `head` 别名。[server.py](../../webui/server.py) 通过 `/api/datasets` 登记候选并返回缩略图标识。`/api/datasets/thumbnail` 只读取已登记的裁片或按已登记裁框从工作图生成缩略图，遇到缺失或损坏文件时顺延，复用 `thumbnail_bytes` 缓存。无需切换或同步数据集。
+- 主页[数据集设置](../../app/src/Pages/HomePage/__internal__/CopyrightDialog/CopyrightDialog.tsx)中的“选择裁切图”通过 [getDatasetThumbnailList](../../app/src/api/client.ts) 请求 `/api/datasets/thumbnail-options`。[datasets.py](../../dataset_pipeline/datasets.py) 的 `_thumbnail_crops` 枚举已接受的非完整裁框，无需先打标，由 [server.py](../../webui/server.py) 从工作图生成预览。保存时 `thumbnailChoice` 写入运行记录的 `thumbnail_choice`，空串恢复自动。手选裁片优先，失效回退自动规则。
 
 ## 刷新列表与缩略图重试
 
@@ -92,13 +98,13 @@ section_aliases:
 
 ## 数据集设置与原始导入来源
 
-- 作品名（版权名）由 `HomePage` 通过 `DatasetImportRequest.copyright` 传入。[datasets.py](../../core/dataset_pipeline/datasets.py) 的 `import_config` 为新数据集设置默认值 `arknights`。重复导入仅在显式传值时更新。主页“管理数据集”中的 [CopyrightDialog](../../app/src/Pages/HomePage/__internal__/CopyrightDialog/CopyrightDialog.tsx) 从列表预填作品名和 Danbooru 词表版本，通过 `/api/datasets/copyright` 提交选中条目的运行目录和新值。[server.py](../../webui/server.py) 检查任务互斥，`update_dataset_copyright` 核对数据集列表并在运行锁内更新 `manifest.json` 的 `config.copyright`，供[导出](dataset-utilities.md)使用。保存不会切换数据集或同步素材。保存后刷新列表，若改的是当前数据集则一并刷新工作记录。
-- 数据集设置通过 [updateDatasetSettings](../../app/src/api/client.ts) 同时提交 `config.danbooru_date` 对应的日期。[core.py](../../core/dataset_pipeline/core.py) 定义 `DANBOORU_DATES` 和默认版本。列表返回可选日期和每条记录的当前版本，`/api/state` 返回当前数据集配置。`/api/danbooru/<日期>.csv` 只提供登记的[内置词表](../../data/tags/danbooru/README.md)。
+- 作品名（版权名）由 `HomePage` 通过 `DatasetImportRequest.copyright` 传入。[datasets.py](../../dataset_pipeline/datasets.py) 的 `import_config` 为新数据集设置默认值 `arknights`。重复导入仅在显式传值时更新。主页“管理数据集”中的 [CopyrightDialog](../../app/src/Pages/HomePage/__internal__/CopyrightDialog/CopyrightDialog.tsx) 从列表预填作品名和 Danbooru 词表版本，通过 `/api/datasets/copyright` 提交选中条目的运行目录和新值。[server.py](../../webui/server.py) 检查任务互斥，`update_dataset_copyright` 核对数据集列表并在运行锁内更新 `manifest.json` 的 `config.copyright`，供[导出](dataset-utilities.md)使用。保存不会切换数据集或同步素材。保存后刷新列表，若改的是当前数据集则一并刷新工作记录。
+- 数据集设置通过 [updateDatasetSettings](../../app/src/api/client.ts) 同时提交 `config.danbooru_date` 对应的日期。[core.py](../../dataset_pipeline/core.py) 定义 `DANBOORU_DATES` 和默认版本。列表返回可选日期和每条记录的当前版本，`/api/state` 返回当前数据集配置。`/api/danbooru/<日期>.csv` 只提供登记的[内置词表](../../data/tags/danbooru/README.md)。
 - 数据集设置还允许修改“原始导入来源”，复用 `selectDatasetDirectory` 回填目录，通过原设置接口的可选 `input_dir` 提交。`update_dataset_copyright` 校验新目录存在、目录不与工作或输出路径重叠，以及当前递归范围内有支持的图片，再更新 `config.input_dir` 和各源图按 `relative` 映射的 `source_path`。保存不触发同步，保留工作和输出目录、审核及标签记录。`import_sources` 同步时也刷新已有源图的 `source_path`。路径未变化时不因旧目录缺失阻止修改其他设置。迁移后同步和失败不写入由 [test_datasets.py](../../tests/test_datasets.py) 覆盖。
 
 ## 删除数据集
 
-[主页](../../app/src/Pages/HomePage/HomePage.tsx)“管理数据集”显示逐项删除操作，确认框列出工作目录和导出目录。[server.py](../../webui/server.py) 的 `/api/datasets/delete` 校验会话 token、任务互斥和运行锁，通过 [datasets.delete_dataset](../../core/dataset_pipeline/datasets.py) 清理项目 `runs/<名称>` 与同名 `dataset-ready/<名称>`，保留输入素材及共享模型。项目外、非独立目录、链接或与其他运行/输入目录重叠的目标拒绝删除。清理成功后刷新首页列表。删除当前运行时清空后端会话及前端审核选择，停留首页。删除过程中出错会报告错误，不承诺已删除文件可回滚。
+[主页](../../app/src/Pages/HomePage/HomePage.tsx)“管理数据集”显示逐项删除操作，确认框列出工作目录和导出目录。[server.py](../../webui/server.py) 的 `/api/datasets/delete` 校验会话 token、任务互斥和运行锁，通过 [datasets.delete_dataset](../../dataset_pipeline/datasets.py) 清理项目 `runs/<名称>` 与同名 `dataset-ready/<名称>`，保留输入素材及共享模型。项目外、非独立目录、链接或与其他运行/输入目录重叠的目标拒绝删除。清理成功后刷新首页列表。删除当前运行时清空后端会话及前端审核选择，停留首页。删除过程中出错会报告错误，不承诺已删除文件可回滚。
 
 ## Danbooru 词表查询与标签自动补全
 
@@ -128,14 +134,14 @@ section_aliases:
 
 ## 保存为待审、保存并接受与删除裁切
 
-- [CropEditor](../../app/src/Pages/CropPage/__internal__/CropEditor/CropEditor.tsx) 仅允许对修改过的普通裁框“保存为待审”。达到最低面积后可“保存并接受”，[Run.change_crop](../../core/dataset_pipeline/core.py) 还会校验重复范围。“接受本图全部待审裁框”由 [server.py](../../webui/server.py) 的 `accept_source` 逐框校验和保存，后续候选失败时之前接受的裁框已写入。
+- [CropEditor](../../app/src/Pages/CropPage/__internal__/CropEditor/CropEditor.tsx) 仅允许对修改过的普通裁框“保存为待审”。达到最低面积后可“保存并接受”，[Run.change_crop](../../dataset_pipeline/core.py) 还会校验重复范围。“接受本图全部待审裁框”由 [server.py](../../webui/server.py) 的 `accept_source` 逐框校验和保存，后续候选失败时之前接受的裁框已写入。
 - “删除裁切”对未保存画框丢弃草稿，对已保存候选调用 `delete_crop`。`Run.delete_crop` 保留删除历史并从活动候选数组移除对应项，同时清除该候选的导出分档。完整图禁止删除。`advanceReview` 从删除项原位置继续定位待审候选。`/api/state` 隐藏旧版 `rejected` 记录，前端只展示待审/已接受状态。源图和工作文件未变化时，同步保留删除后的候选清单。
 - [useReview.advanceReview](../../app/src/review/useReview.ts) 先找本图的待审框，再查筛选范围内的下一张。筛选内已审完但全局还有待审或错误时提示用户。全部活跃图片无待审裁框且无处理错误时，App 弹窗询问是否前往打标页，确认仅切换页面。
 
 ## 裁切主体与恢复原始图
 
 - [CropEditor](../../app/src/Pages/CropPage/__internal__/CropEditor/CropEditor.tsx) 的完整图按钮右侧提供“裁切主体”，画布切换为当前完整底图，在原图坐标内手动画框后应用。恢复入口在存在 `original_backup` 时显示。取消只放弃草稿，应用及恢复调用 [useReview.replaceSourceImage](../../app/src/review/useReview.ts) 并清理本图的编辑选择。
-- [datasets.replace_source_image](../../core/dataset_pipeline/datasets.py) 负责 `crop_subject` / `restore_original`，新底图保存于工作目录，首轮主体裁切保存可恢复的 `original_backup`。每次替换重置倍率、全部裁框、检测结果和活动标签，完整图重新登记为已接受。输入目录不被覆盖，多次主体裁切仍可恢复首轮裁切前原图。`manual_processing` 阻止同步重新导入旧 TXT，并允许成品数据集中重置后的单图重新识别和超分。源文件内容变化后同步会丢弃旧底图替换状态。
+- [datasets.replace_source_image](../../dataset_pipeline/datasets.py) 负责 `crop_subject` / `restore_original`，新底图保存于工作目录，首轮主体裁切保存可恢复的 `original_backup`。每次替换重置倍率、全部裁框、检测结果和活动标签，完整图重新登记为已接受。输入目录不被覆盖，多次主体裁切仍可恢复首轮裁切前原图。`manual_processing` 阻止同步重新导入旧 TXT，并允许成品数据集中重置后的单图重新识别和超分。源文件内容变化后同步会丢弃旧底图替换状态。
 - 主体裁切后的 `original` 指向新底图，`original_size` 与倍率选项同步更新。完整图打标和导出改为读取该底图，保留原相对文件名与扩展名，恢复后重新使用原始输入。`tag_key` 与超分缓存键包含主体底图身份，避免复用未裁切时的结果。刷新/重新打开保留未变化图片的主体底图及备份，历史标签不会自动回填为当前结果。
 
 ## 图片筛选、勾选与操作范围
@@ -159,21 +165,21 @@ section_aliases:
 
 - [TagEditorPage](../../app/src/Pages/TagEditorPage/TagEditorPage.tsx) 组合标签工具页。[BatchEditor](../../app/src/Pages/TagEditorPage/__internal__/BatchEditor/BatchEditor.tsx) 提供批量添加、搜索替换、删除和标签列表，由 [TagChoices](../../app/src/Pages/TagEditorPage/__internal__/TagChoices/TagChoices.tsx) 渲染标签筛选与次级操作按钮。[批量编辑样式](../../app/src/Pages/TagEditorPage/__internal__/BatchEditor/styles.module.css) 将范围、输入与底部操作固定在标签库两端，`#frequencies` 独立滚动。预览和恢复清理面板替换中间区域，可返回选标。
 - 删除模式点击标签切换待删除项，收起时可逐个移除，展开可粘贴多行，不更改图片筛选、焦点或勾选。应用删除成功后，从待删除输入框清除本次提交的标签。失败时保留选择，保存期间新增的待删除项继续保留。
-- [useReview](../../app/src/review/useReview.ts) 将添加、删除和搜索替换的输入分开管理。操作或目标变化后隐藏旧预览，忽略迟到的旧结果。[Run.edit_tags](../../core/dataset_pipeline/core.py) 在 `preview_tags` 时只计算差异，提交 `tags` 时再写工作标签。搜索替换支持完整标签、包含、前缀、后缀及正则匹配，替换内容留空会删除命中的标签，逗号可拆出多个标签。
+- [useReview](../../app/src/review/useReview.ts) 将添加、删除和搜索替换的输入分开管理。操作或目标变化后隐藏旧预览，忽略迟到的旧结果。[Run.edit_tags](../../dataset_pipeline/core.py) 在 `preview_tags` 时只计算差异，提交 `tags` 时再写工作标签。搜索替换支持完整标签、包含、前缀、后缀及正则匹配，替换内容留空会删除命中的标签，逗号可拆出多个标签。
 
 ## 标签去重与恢复原始打标
 
 - [BatchEditor](../../app/src/Pages/TagEditorPage/__internal__/BatchEditor/BatchEditor.tsx) 的去重按钮使用 [useTags.allTargets](../../app/src/review/useTags.ts)，覆盖全部已接受且标签有效的样本，不受筛选、勾选和操作范围影响。
-- [Run.edit_tags](../../core/dataset_pipeline/core.py) 按当前操作范围恢复原始打标，清空当前编辑操作并设置 `restore_raw`，恢复构图规则自动移除的标签。[重新导入源 TXT](tagging.md#重新导入源-txt)使用输入目录中的文件。
+- [Run.edit_tags](../../dataset_pipeline/core.py) 按当前操作范围恢复原始打标，清空当前编辑操作并设置 `restore_raw`，恢复构图规则自动移除的标签。[重新导入源 TXT](tagging.md#重新导入源-txt)使用输入目录中的文件。
 
 ## 标签撤销
 
-- [Run.edit_tags](../../core/dataset_pipeline/core.py) 只为实际改变标签的删除或替换保存最近一份 `tag_edit_undo`，记录批次样本、操作索引与签名。[BatchEditor](../../app/src/Pages/TagEditorPage/__internal__/BatchEditor/BatchEditor.tsx) 根据 `/api/state` 返回的摘要显示撤销按钮和图片数，撤销范围由原批次决定。[标签检查的批次撤销](tag-audit.md#工作标签写入与批次撤销)使用独立的应用历史。
+- [Run.edit_tags](../../dataset_pipeline/core.py) 只为实际改变标签的删除或替换保存最近一份 `tag_edit_undo`，记录批次样本、操作索引与签名。[BatchEditor](../../app/src/Pages/TagEditorPage/__internal__/BatchEditor/BatchEditor.tsx) 根据 `/api/state` 返回的摘要显示撤销按钮和图片数，撤销范围由原批次决定。[标签检查的批次撤销](tag-audit.md#工作标签写入与批次撤销)使用独立的应用历史。
 - [useReview 中的 undoTagEdit](../../app/src/review/useReview.ts) 将运行目录和批次 ID 交给 [server.py](../../webui/server.py) 的 `/api/edit`。服务端先校验目录，`Run.undo_tag_edit` 再核对批次、全部样本、操作签名和工作 TXT。允许保留后续添加和去重，其余修改或外部 TXT 冲突会整批拒绝。写入中断时尝试恢复本次已写入的工作标签。
 
 ## 工作记录与文件写入
 
-- [core/dataset_pipeline/core.py](../../core/dataset_pipeline/core.py) 的 `Run.load` 加载工作记录并通过 `read_tag_files` 读取已登记的工作 TXT。
+- [dataset_pipeline/core.py](../../dataset_pipeline/core.py) 的 `Run.load` 加载工作记录并通过 `read_tag_files` 读取已登记的工作 TXT。
 - `atomic_json` 先写入并刷盘临时文件，再原子替换记录。Windows 访问/共享冲突（5/32/33）最多重试两秒，兼容页面轮询短暂读取 manifest。不会先删除旧记录。持续占用、权限不足及其他写入错误仍报告失败。
 - [app/src/api/client.ts](../../app/src/api/client.ts) 封装同源请求，写入操作携带会话令牌。
 - [webui/server.py](../../webui/server.py) 处理会话、图片、编辑请求和后台任务，普通模式还提供 `app/dist` 静态资源。

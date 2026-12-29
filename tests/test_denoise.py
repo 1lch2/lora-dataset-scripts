@@ -11,9 +11,9 @@ import numpy as np
 import requests
 from PIL import Image
 
-from core.dataset_pipeline.core import DEFAULTS
+from dataset_pipeline.core import DEFAULTS
 from tools.denoise import denoise_image, l0_smooth, open_image, validate_options
-from core.dataset_pipeline.forge import encode_image
+from dataset_pipeline.forge import encode_image
 from webui.server import make_server
 
 

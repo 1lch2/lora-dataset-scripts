@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 
 from PIL import Image, ImageOps
 
+from . import ROOT
 from .edit_caption import process_text_files_in_dataset
 from .forge import ForgeClient
 from .geometry import MIN_AREA, TARGET_AREA, area, default_scale, full_body_conflict, iou, propose, tag_suggestions, validate_box
@@ -30,7 +31,7 @@ DEFAULTS = {
     "blend": 0.3, "tagger_model": "wd-eva02-large-tagger-v3", "tag_threshold": 0.3,
     "target_area": TARGET_AREA, "min_area": MIN_AREA, "duplicate_iou": 0.95,
     "copyright": "arknights", "danbooru_date": DANBOORU_DATES[0], "drop_tags": [],
-    "tags_csv": str(Path(__file__).resolve().parents[2] / 'data/tags/wd-eva02-large-tagger-v3/selected_tags.csv'),
+    "tags_csv": str(ROOT / 'data/tags/wd-eva02-large-tagger-v3/selected_tags.csv'),
     "identity": "",
     "crop_mode": "auto",
     "import_captions": False,

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core.dataset_pipeline.core import Run, apply_tag_operation
+from dataset_pipeline.core import Run, apply_tag_operation
 
 
 class TagEditingTests(unittest.TestCase):

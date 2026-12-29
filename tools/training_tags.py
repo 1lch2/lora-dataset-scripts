@@ -1,8 +1,8 @@
 """从已导入的工作样本或训练目录只读统计角色标签。"""
 from collections import Counter
 
-from core.dataset_pipeline.core import EXTENSIONS, Run, asset, caption_tags, normalize, parse_caption_tags
-from core.dataset_pipeline.tag_audit import local_only_pairs
+from dataset_pipeline.core import EXTENSIONS, Run, asset, caption_tags, normalize, parse_caption_tags
+from dataset_pipeline.tag_audit import local_only_pairs
 from tools.dataset import TRAINING_EXTENSIONS, input_directory, ordinary_path, scan_training
 
 

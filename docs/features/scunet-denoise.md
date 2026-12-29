@@ -34,4 +34,4 @@ section_aliases:
 
 [scunet_texture.py](../../tools/scunet_texture.py) 的 `fuse_denoised_images` 将两个模型的亮度和色度组合，再以原图差异的低频部分校色。单模型“保留排线”使用 `blend_denoised_chroma`，按原图与模型各 50% 混合亮度并限幅，保留模型色度。两种模式互斥。单图保留排线下载名附加 `_texture`，批量沿用单模型命名。
 
-[scunet_image](../../tools/scunet.py) 复制边缘补齐到 8 的倍数，通过 [ForgeClient.upscale](../../core/dataset_pipeline/forge.py) 对同一输入分别调用所选模型，倍率固定为 1×。返回尺寸须与补齐后的图片一致，裁回原尺寸后恢复透明通道。
+[scunet_image](../../tools/scunet.py) 复制边缘补齐到 8 的倍数，通过 [ForgeClient.upscale](../../dataset_pipeline/forge.py) 对同一输入分别调用所选模型，倍率固定为 1×。返回尺寸须与补齐后的图片一致，裁回原尺寸后恢复透明通道。

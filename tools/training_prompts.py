@@ -3,8 +3,8 @@ import json
 import re
 from pathlib import Path
 
-from core.dataset_pipeline import tag_audit
-from core.dataset_pipeline.core import caption_tags, is_rating_tag, normalize
+from dataset_pipeline import tag_audit
+from dataset_pipeline.core import caption_tags, is_rating_tag, normalize
 
 
 REFERENCE_PROMPT = """观察标准参考图的主要角色，用简短中文描述可用于复现角色的稳定视觉特征：

@@ -1,0 +1,95 @@
+.dialog {
+  position: fixed;
+  inset: auto;
+  width: 540px;
+  height: fit-content;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--review-panel-radius);
+  background: transparent;
+  color: var(--color-review-ink);
+  overflow: visible;
+}
+
+.dialog::backdrop {
+  background: transparent;
+}
+
+.target:disabled {
+  opacity: 1;
+}
+
+.marker {
+  position: fixed;
+  border-radius: var(--review-radius);
+  box-shadow: 0 0 0 100vmax var(--color-review-overlay);
+}
+
+.marker::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: calc(100% + var(--review-space-4));
+  width: var(--review-space-3);
+  height: var(--review-space-3);
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: var(--color-review-surface);
+}
+
+.card {
+  position: relative;
+  border-radius: inherit;
+  padding: var(--review-space-6);
+  background: var(--color-review-surface);
+}
+
+.heading,
+.card footer {
+  display: flex;
+  align-items: center;
+  gap: var(--review-space-2);
+}
+
+.heading h2 {
+  font-size: var(--review-text-md);
+  margin-inline-end: auto;
+}
+
+.heading span {
+  font-size: var(--review-text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-review-muted);
+}
+
+.card p {
+  margin-top: var(--review-space-3);
+  line-height: 1.7;
+  min-block-size: 2lh;
+  text-wrap: pretty;
+}
+
+.tip {
+  color: var(--color-review-muted);
+}
+
+.card footer {
+  margin-top: var(--review-space-4);
+}
+
+.card button {
+  height: var(--review-control-height);
+  padding-inline: var(--review-space-4);
+}
+
+.card button:focus-visible {
+  outline: none;
+  border-color: var(--color-review-ink);
+  box-shadow: var(--review-control-focus-ring);
+}
+
+.card .skip {
+  margin-inline-end: auto;
+  border-color: transparent;
+  color: var(--color-review-muted);
+}

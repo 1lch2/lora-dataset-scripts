@@ -6,9 +6,9 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from core.dataset_pipeline.audit_geometry import framing_evidence, needs_detection
-from core.dataset_pipeline.core import DEFAULTS, asset, run_lock
-from core.dataset_pipeline.datasets import import_sources
+from dataset_pipeline.audit_geometry import framing_evidence, needs_detection
+from dataset_pipeline.core import DEFAULTS, asset, run_lock
+from dataset_pipeline.datasets import import_sources
 
 
 class AuditGeometryTests(unittest.TestCase):
@@ -82,7 +82,7 @@ class AuditGeometryTests(unittest.TestCase):
             path = asset(run.directory, candidate['tag']['image'])
             detected = {'persons': [{'box': [10, 0, 90, 100], 'score': .93, 'points': []}], 'heads': []}
             empty = {'persons': [], 'heads': []}
-            with run_lock(run.directory), patch('core.dataset_pipeline.vision.detect', side_effect=[detected, empty]):
+            with run_lock(run.directory), patch('dataset_pipeline.vision.detect', side_effect=[detected, empty]):
                 self.assertTrue(needs_detection(run, source, candidate))
                 self.assertEqual(framing_evidence(run, source, candidate)[0], 'review')
                 self.assertFalse(needs_detection(run, source, candidate))

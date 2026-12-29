@@ -4,7 +4,7 @@
 
 ## 环境与设置
 
-- 安装脚本用 uv 管理 Python 3.10，按 [requirements-preprocess.txt](requirements-preprocess.txt) 安装到 `.venv-preprocess`。保持它与 Forge 的环境独立。已有环境损坏或 Python 版本不符时，先关闭服务，重命名旧环境后再运行 `install-deps.bat`。
+- 安装前请[安装 uv](README.md#安装与启动)。普通版和开发版共用 `.venv-preprocess`，uv 自动准备 Python 3.10 并安装 [requirements-preprocess.txt](requirements-preprocess.txt) 中的依赖。保持它与 Forge、SAM 3 的环境独立。已有环境损坏或版本不符时，先关闭工作台，重命名 `.venv-preprocess`，再运行对应版本的安装脚本。无需修改系统 Python。
 - [启动器](docs/features/launcher.md)默认由 Python 在同一端口提供 API 和 `app/dist/` 中的前端。缺少编译产物时，使用含该目录的完整程序包，或按 [README](README.md) 从源码构建。开发时用 `install-dev-deps.bat` 安装依赖，运行 `start-dev-webui.bat` 启动 API 和 Vite 热更新。首页不加载数据集。导入、手工裁切、编辑与导出都可在 Forge 离线时使用。
 - 顶部“设置”将 Forge、超分、裁框、默认移除标签、共享模型和网络代理等本机选项保存到 `.local/webui.json`，启动时加载。修改设置不会自动重新处理已有图片。项目内置[标签词表](data/tags/README.md)。本机 HTTP 代理默认关闭，预填 `http://127.0.0.1:7890`，用于外部 LLM 请求、获取模型列表、下载检测模型及[图片爬取](docs/features/danbooru.md)的全部 Danbooru 请求，跨数据集生效。
 - 主体识别和标签检查的几何复核离线使用人物检测、头部检测和 DWPose，默认缓存为 `runs/.models/`，与[数据集分析](ANALYSIS.md)共用。已自行配置 `HF_HOME` 时请确保该路径有完整缓存。
@@ -14,9 +14,11 @@
 
 ## 可选的 SAM 3 视觉证据
 
-要在标签检查中启用 SAM 3，请先安装 Git 和 uv，在项目根目录运行 [install-sam3.bat](install-sam3.bat)。需要支持原生 BF16 的 NVIDIA 显卡和兼容 CUDA 13 的驱动。脚本按 [requirements-sam3.txt](requirements-sam3.txt) 在 `.local/sam3-runtime` 安装独立的 Python 3.12 环境，预处理和 Forge 继续使用原有环境。
+仅在标签检查中启用 SAM 3 时需要这套环境。先确认 NVIDIA 显卡支持原生 BF16、驱动兼容 CUDA 13。安装 [Git for Windows](https://git-scm.com/download/win) 和 [uv](README.md#安装与启动) 后，重新打开终端，确认 `git --version` 和 `uv --version` 都能显示版本。在项目根目录运行 [install-sam3.bat](install-sam3.bat)。
 
-脚本从 [KohakuGBC](https://github.com/KohakuBlueleaf/KohakuGBC/tree/3202d9b95c21760c338ef5278faa1eb8ecb93ae1/src/kohakugbc_models) 获取检测器和计算内核，从 [ModelScope](https://modelscope.cn/models/facebook/sam3/files) 下载 `facebook/sam3` 的配置、词表和约 3.44 GB 的 `model.safetensors` 到 `.local/sam3`。安装时需能访问 GitHub、PyPI、PyTorch 和 ModelScope。使用模型前请阅读模型许可。已手动下载时将这些文件直接放在 `.local/sam3` 下，再运行安装脚本。
+uv 自动准备独立的 Python 3.12 环境 `.local/sam3-runtime`，按 [requirements-sam3.txt](requirements-sam3.txt) 安装依赖。提示环境不完整或版本不符时，关闭工作台，只重命名 `.local/sam3-runtime` 再重试，保留 `.local/sam3` 下的模型和工作台的 `.venv-preprocess`。
+
+脚本从 [KohakuGBC](https://github.com/KohakuBlueleaf/KohakuGBC/tree/3202d9b95c21760c338ef5278faa1eb8ecb93ae1/src/kohakugbc_models) 获取检测器和计算内核。检测器导入和显卡检查通过后，才会从 [ModelScope](https://modelscope.cn/models/facebook/sam3/files) 下载 `facebook/sam3` 的配置、词表和约 3.44 GB 的 `model.safetensors` 到 `.local/sam3`。安装时需能访问 GitHub、PyPI、PyTorch 和 ModelScope。使用模型前请阅读模型许可。手动下载时，将模型和同目录下的 JSON、TXT 文件直接放在 `.local/sam3` 下，再运行安装脚本。
 
 安装成功后在“标签检查 → 检查设置”启用。检测器离线读取待查训练图，每次处理一张图，每次最多并行处理四个检测目标，使用 BF16 和预测框。默认每批 50 张，每批补齐缺失目标后退出检测子进程。检测框、关键点和局部放大图仅供审核使用。检查动作时另勾选“动作专项”，删除建议在错标页，补标建议在“漏标补充”中审核。
 

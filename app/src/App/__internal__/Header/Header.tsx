@@ -1,6 +1,7 @@
 import { NavigationIcon } from '../../../components/NavigationIcon';
 import { useReviewContext } from '../../../review/context';
 import { handleTabKeys } from '../../../review/utils';
+import { OnboardingTour } from '../OnboardingTour';
 import { Settings } from '../Settings';
 
 export function Header() {
@@ -135,7 +136,10 @@ export function Header() {
           </button>
         </div>
       )}
-      {v.session.settingsEnabled ? <Settings icon={<NavigationIcon name='settings' />} /> : null}
+      <div className='ms-auto flex shrink-0 items-center gap-2'>
+        {!v.session.analysisOnly && <OnboardingTour autoStart={v.stage === 'home'} />}
+        {v.session.settingsEnabled && <Settings icon={<NavigationIcon name='settings' />} />}
+      </div>
     </header>
   );
 }

@@ -284,7 +284,8 @@ export function TaggingPage() {
   const prepared = v.state?.config.crop_mode === 'prepared';
   const hasResults = samples.length > 0 && !tagging && !awaitingResults;
   const hasExistingTags = v.samples.some((candidate) => candidate.tag);
-  const canStart = !disabled && v.ready && v.samples.length > 0;
+  const needsForge = v.settings.data?.configured === false;
+  const canStart = !disabled && !needsForge && v.ready && v.samples.length > 0;
 
   function handleStart(replaceConfirmed: boolean) {
     if (!canStart) return;
@@ -432,6 +433,14 @@ export function TaggingPage() {
         </dialog>
       ) : null}
       <p>打标范围为当前数据集全部 {v.samples.length} 份 已接受样本。</p>
+      {needsForge && (
+        <div className='flex items-center gap-2'>
+          <p>打标前请安装并启用 WD14 Tagger 插件，填写 Forge Neo 目录。</p>
+          <button type='button' onClick={() => v.openSettings('forge')}>
+            设置 Forge
+          </button>
+        </div>
+      )}
       {tagging ? (
         <p role='status'>
           已处理 {v.job.done} / {v.job.total} 份。

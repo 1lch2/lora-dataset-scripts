@@ -15,17 +15,17 @@ from unittest.mock import patch
 import requests
 from PIL import Image
 
-from core.dataset_pipeline.action_audit import ACTION_TAGS, action_suggestions, validate_actions
-from core.dataset_pipeline.audit_geometry import framing_evidence
-from core.dataset_pipeline.composition_audit import assess_composition
-from core.dataset_pipeline.core import DEFAULTS, Run, asset
-from core.dataset_pipeline.costume_audit import prepare_costume_reference
-from core.dataset_pipeline.datasets import import_sources
-from core.dataset_pipeline.feature_audit import edit_feature
+from dataset_pipeline.action_audit import ACTION_TAGS, action_suggestions, validate_actions
+from dataset_pipeline.audit_geometry import framing_evidence
+from dataset_pipeline.composition_audit import assess_composition
+from dataset_pipeline.core import DEFAULTS, Run, asset
+from dataset_pipeline.costume_audit import prepare_costume_reference
+from dataset_pipeline.datasets import import_sources
+from dataset_pipeline.feature_audit import edit_feature
 from webui.server import make_server
 from webui.settings import load_settings
-from core.dataset_pipeline.tag_audit import (ExternalBatch, audit_run, audit_view, edit_audit, image_part,
-                                             image_version, suggestions, validate_observation)
+from dataset_pipeline.tag_audit import (ExternalBatch, audit_run, audit_view, edit_audit, image_part,
+                                        image_version, suggestions, validate_observation)
 
 
 VISIBLE = dict.fromkeys(('head', 'shoulders', 'torso', 'hips', 'left_knee', 'right_knee', 'left_foot', 'right_foot'),
@@ -44,7 +44,7 @@ PRESENT = {'state': 'present', 'reason': '白色衣身和领口可见'}
 
 class TagAuditTests(unittest.TestCase):
     def setUp(self):
-        geometry = patch('core.dataset_pipeline.tag_audit.framing_evidence', return_value=('neutral', ''))
+        geometry = patch('dataset_pipeline.tag_audit.framing_evidence', return_value=('neutral', ''))
         self.geometry = geometry.start()
         self.addCleanup(geometry.stop)
         self.temp = tempfile.TemporaryDirectory()
@@ -67,7 +67,7 @@ class TagAuditTests(unittest.TestCase):
         self.options = {'visual': True, 'endpoint': 'http://127.0.0.1:1234/v1', 'model': 'test', 'forbidden': ['virtual youtuber']}
 
     def check(self):
-        with patch('core.dataset_pipeline.tag_audit.observe', return_value=OBSERVATION):
+        with patch('dataset_pipeline.tag_audit.observe', return_value=OBSERVATION):
             self.assertEqual(audit_run(self.run, self.options, lambda *_: None), [])
         return self.run.data['tag_audit']['findings']
 
@@ -83,11 +83,11 @@ class TagAuditTests(unittest.TestCase):
                 return {'boxes': {}, 'error': 'detector unavailable'}
             return {'boxes': {t: [] for t in targets}}
 
-        with patch('core.dataset_pipeline.audit_evidence.worker_python', return_value=Path(sys.executable)), \
-                patch('core.dataset_pipeline.audit_evidence.detector', side_effect=lambda: nullcontext()), \
-                patch('core.dataset_pipeline.audit_evidence.detect_targets', side_effect=detect), \
-                patch('core.dataset_pipeline.audit_evidence.geometry_details', return_value=(('neutral', ''), None, None)), \
-                patch('core.dataset_pipeline.tag_audit.request_observation', return_value=OBSERVATION):
+        with patch('dataset_pipeline.audit_evidence.worker_python', return_value=Path(sys.executable)), \
+                patch('dataset_pipeline.audit_evidence.detector', side_effect=lambda: nullcontext()), \
+                patch('dataset_pipeline.audit_evidence.detect_targets', side_effect=detect), \
+                patch('dataset_pipeline.audit_evidence.geometry_details', return_value=(('neutral', ''), None, None)), \
+                patch('dataset_pipeline.tag_audit.request_observation', return_value=OBSERVATION):
             self.assertFalse(audit_run(self.run, options, lambda *_: None))
             tag['tags'].append('boots')
             self.assertTrue(audit_run(self.run, options, lambda *_: None))
@@ -136,7 +136,7 @@ class TagAuditTests(unittest.TestCase):
         self.assertEqual(self.run.data['tag_audit']['batches'], [])
 
     def test_visual_failure_keeps_rule_results_and_reports_failure(self):
-        with patch('core.dataset_pipeline.tag_audit.observe', side_effect=ValueError('invalid JSON')):
+        with patch('dataset_pipeline.tag_audit.observe', side_effect=ValueError('invalid JSON')):
             errors = audit_run(self.run, self.options, lambda *_: None)
         self.assertEqual(len(errors), 1)
         self.assertEqual(self.run.data['tag_audit']['samples'][0]['status'], 'failed')
@@ -153,12 +153,12 @@ class TagAuditTests(unittest.TestCase):
         edit_audit(self.run, {'action': 'apply_audit', 'ids': [rule['id']]})
         applied = caption.read_bytes()
 
-        with patch('core.dataset_pipeline.tag_audit.observe', side_effect=OSError('vision unavailable')):
+        with patch('dataset_pipeline.tag_audit.observe', side_effect=OSError('vision unavailable')):
             self.assertTrue(audit_run(self.run, self.options, lambda *_: None))
         self.assertIn(solo['id'], {finding['id'] for finding in audit_view(self.run)['findings']})
 
         still_two = {**OBSERVATION, 'count_reason': '两名人物都清楚可见'}
-        with patch('core.dataset_pipeline.tag_audit.observe', return_value=still_two):
+        with patch('dataset_pipeline.tag_audit.observe', return_value=still_two):
             self.assertEqual(audit_run(self.run, self.options, lambda *_: None), [])
         checked = audit_view(self.run)
         renewed, = [finding for finding in checked['findings'] if finding['id'] == solo['id']]
@@ -166,7 +166,7 @@ class TagAuditTests(unittest.TestCase):
         self.assertEqual(renewed['executionId'], checked['samples'][0]['executionId'])
 
         single_person = {**OBSERVATION, 'people': 1, 'girls': 1, 'framing_certain': False}
-        with patch('core.dataset_pipeline.tag_audit.observe', return_value=single_person):
+        with patch('dataset_pipeline.tag_audit.observe', return_value=single_person):
             self.assertEqual(audit_run(self.run, self.options, lambda *_: None), [])
 
         saved = Run.load(self.run.directory)
@@ -210,7 +210,7 @@ class TagAuditTests(unittest.TestCase):
                     active -= 1
 
         progress = []
-        with patch('core.dataset_pipeline.tag_audit.observe', side_effect=observe_concurrently):
+        with patch('dataset_pipeline.tag_audit.observe', side_effect=observe_concurrently):
             errors = audit_run(self.run, {**self.options, 'concurrency': 2},
                                lambda done, total: progress.append((done, total)))
         audit = Run.load(self.run.directory).data['tag_audit']
@@ -240,7 +240,7 @@ class TagAuditTests(unittest.TestCase):
         original = caption.read_bytes()
         with self.assertRaises(ValueError):
             edit_audit(self.run, {'action': 'apply_audit', 'ids': [finding['id']]})
-        with patch('core.dataset_pipeline.tag_audit.observe', side_effect=OSError('vision unavailable')):
+        with patch('dataset_pipeline.tag_audit.observe', side_effect=OSError('vision unavailable')):
             self.assertTrue(audit_run(self.run, self.options, lambda *_: None))
         saved = audit_view(Run.load(self.run.directory))
         self.assertEqual(next(f['status'] for f in saved['findings'] if f['id'] == finding['id']), 'stale')
@@ -252,7 +252,7 @@ class TagAuditTests(unittest.TestCase):
         def check(framing, **parts):
             response = validate_observation({**OBSERVATION, 'people': 1, 'girls': 1, 'framing': framing,
                                              'body_parts': {**VISIBLE, **parts}})
-            with patch('core.dataset_pipeline.tag_audit.observe', return_value=response):
+            with patch('dataset_pipeline.tag_audit.observe', return_value=response):
                 self.assertEqual(audit_run(self.run, options, lambda *_: None), [])
             audit = audit_view(Run.load(self.run.directory))
             return audit['samples'][0]['status'], sorted(f['tag'] for f in audit['findings'])
@@ -350,15 +350,15 @@ class TagAuditTests(unittest.TestCase):
         response = {**OBSERVATION, 'people': 1, 'girls': 1, 'framing': 'cowboy shot', 'face_visible': 'yes',
                     'body_parts': {**VISIBLE, 'left_knee': 'out_of_frame', 'right_knee': 'out_of_frame',
                                    'left_foot': 'out_of_frame', 'right_foot': 'out_of_frame'}}
-        with patch('core.dataset_pipeline.tag_audit.observe', return_value=response):
+        with patch('dataset_pipeline.tag_audit.observe', return_value=response):
             audit_run(self.run, self.options, lambda *_: None)
         audit = self.run.data['tag_audit']
         audit['executions'][audit['anomalyRunId']]['protocolVersion'] = 'count_framing_angle_v4'
-        with patch('core.dataset_pipeline.tag_audit.observe', side_effect=ValueError('timeout')):
+        with patch('dataset_pipeline.tag_audit.observe', side_effect=ValueError('timeout')):
             audit_run(self.run, self.options, lambda *_: None)
         self.assertEqual({f['tag'] for f in audit_view(self.run)['findings']}, {'upper body', 'cowboy shot'})
         self.geometry.return_value = ('waist_edge', '下沿在髋部')
-        with patch('core.dataset_pipeline.tag_audit.observe', return_value=response):
+        with patch('dataset_pipeline.tag_audit.observe', return_value=response):
             self.assertEqual(audit_run(self.run, self.options, lambda *_: None), [])
         self.assertFalse(audit_view(self.run)['findings'])
         self.assertEqual(audit['samples'][0]['status'], 'uncertain')
@@ -375,7 +375,7 @@ class TagAuditTests(unittest.TestCase):
             'body_parts': {**VISIBLE, 'left_knee': 'out_of_frame', 'right_knee': 'out_of_frame',
                            'left_foot': 'out_of_frame', 'right_foot': 'out_of_frame'},
         })
-        with patch('core.dataset_pipeline.tag_audit.observe', return_value=response):
+        with patch('dataset_pipeline.tag_audit.observe', return_value=response):
             self.assertEqual(audit_run(self.run, self.options, lambda *_: None), [])
         self.assertEqual(caption.read_bytes(), original)
         findings = audit_view(self.run)['findings']
@@ -399,7 +399,7 @@ class TagAuditTests(unittest.TestCase):
                                              'shoulder_view': shoulders, 'pitch_basis': pitch.get(vertical, 'uncertain'),
                                              'from_side': side, 'from_behind': 'yes' if surface == 'back' else 'no',
                                              'framing': 'full body', 'body_parts': VISIBLE})
-            with patch('core.dataset_pipeline.tag_audit.observe', return_value=response):
+            with patch('dataset_pipeline.tag_audit.observe', return_value=response):
                 options = {**self.options, 'forbidden': list(forbidden)}
                 self.assertEqual(audit_run(self.run, options, lambda *_: None), [])
             audit = audit_view(self.run)
@@ -417,7 +417,7 @@ class TagAuditTests(unittest.TestCase):
         self.run.edit_tags(pair, {'mode': 'set', 'tags': ['blue hair']})
         self.source['detection'] = {'persons': [{'score': 1}]}
         response = {**OBSERVATION, 'framing': 'full body', 'body_parts': VISIBLE}
-        with patch('core.dataset_pipeline.tag_audit.observe', return_value=response):
+        with patch('dataset_pipeline.tag_audit.observe', return_value=response):
             self.geometry.return_value = ('conflict', '裁框外有脚踝')
             self.assertEqual(audit_run(self.run, self.options, lambda *_: None), [])
             self.assertFalse(audit_view(self.run)['findings'])
@@ -462,7 +462,7 @@ class TagAuditTests(unittest.TestCase):
         response = session.post(url + '/api/edit', json={'action': 'start_audit',
                                 'audit': {**self.options, 'concurrency': 0}}, timeout=5)
         self.assertEqual(response.status_code, 400, response.text)
-        with patch('core.dataset_pipeline.tag_audit.observe', return_value=OBSERVATION):
+        with patch('dataset_pipeline.tag_audit.observe', return_value=OBSERVATION):
             response = session.post(url + '/api/edit', json={'action': 'start_audit',
                                     'audit': {**self.options, 'concurrency': 2}}, timeout=5)
             self.assertEqual(response.status_code, 202, response.text)
@@ -625,7 +625,7 @@ class TagAuditTests(unittest.TestCase):
             return PRESENT
 
         with requests.Session() as session, patch('webui.server.prepare_external_batch', return_value=routing), \
-                patch('core.dataset_pipeline.tag_audit.observe_feature', side_effect=observe):
+                patch('dataset_pipeline.tag_audit.observe_feature', side_effect=observe):
             session.trust_env = False
             session.headers['X-Review-Token'] = session.get(url + '/api/session', timeout=5).json()['token']
             response = session.post(url + '/api/edit', json={
@@ -678,7 +678,7 @@ class TagAuditTests(unittest.TestCase):
                 return {**OBSERVATION, 'count_certain': False}
             return OBSERVATION
 
-        with requests.Session() as session, patch('core.dataset_pipeline.tag_audit.observe', side_effect=observe_sample):
+        with requests.Session() as session, patch('dataset_pipeline.tag_audit.observe', side_effect=observe_sample):
             session.trust_env = False
             session.headers['X-Review-Token'] = session.get(url + '/api/session', timeout=5).json()['token']
 
@@ -777,8 +777,8 @@ class TagAuditTests(unittest.TestCase):
                 return {**PRESENT, 'state': 'uncertain', 'regions': []}
             return {**PRESENT, 'regions': []}
 
-        with patch('core.dataset_pipeline.tag_audit.observe_feature', side_effect=observe_addition), \
-                patch('core.dataset_pipeline.tag_audit.observe_costume', side_effect=observe_addition):
+        with patch('dataset_pipeline.tag_audit.observe_feature', side_effect=observe_addition), \
+                patch('dataset_pipeline.tag_audit.observe_costume', side_effect=observe_addition):
             audit_run(self.run, self.options, lambda *_: None, feature_id)
             audit_run(self.run, self.options, lambda *_: None, costume_reference=reference)
         audit = self.run.data['tag_audit']
@@ -936,7 +936,7 @@ class TagAuditTests(unittest.TestCase):
             self.assertEqual(default_description_request[1]['model'], options['model'])
 
             remote_model = {'endpointType': 'deepseek', 'endpoint': 'https://api.deepseek.com', 'model': 'deepseek-flash'}
-            with patch('core.dataset_pipeline.tag_audit.requests.Session') as model_session:
+            with patch('dataset_pipeline.tag_audit.requests.Session') as model_session:
                 post = model_session.return_value.__enter__.return_value.post
                 post.return_value.status_code = 401
                 post.return_value.json.return_value = {
@@ -1103,7 +1103,7 @@ class TagAuditTests(unittest.TestCase):
             self.assertEqual(sum(s['status'] == 'failed' for s in audit_state()['costumeRun']['samples']), 1)
 
             states[(255, 165, 0)] = 'same'
-            with patch('core.dataset_pipeline.tag_audit.image_part', side_effect=pause_reference_encoding):
+            with patch('dataset_pipeline.tag_audit.image_part', side_effect=pause_reference_encoding):
                 try:
                     start = edit('start_costume_audit', audit=options, costumeReference=selection, costumeDescription=confirmed)
                     self.assertEqual(start.status_code, 202, start.text)
@@ -1139,7 +1139,7 @@ class TagAuditTests(unittest.TestCase):
             (folder / f'{stem}.txt').write_text('blue hair\n', encoding='utf-8')
         reference = self.add_reference_sample()
         costume = {**prepare_costume_reference(self.run, reference), 'description': '深色外套有双排扣。'}
-        with patch('core.dataset_pipeline.tag_audit.observe_costume',
+        with patch('dataset_pipeline.tag_audit.observe_costume',
                    return_value={'state': 'minor', 'reason': '配饰有差异', 'regions': []}):
             audit_run(self.run, self.options, lambda *_: None, costume_reference=costume)
         legacy = audit_view(self.run)
@@ -1463,7 +1463,7 @@ class TagAuditTests(unittest.TestCase):
         selection = self.add_reference_sample()
         feature_id = edit_feature(self.run, {**FEATURE, 'reference': selection})['id']
         update = {**FEATURE, 'featureId': feature_id, 'reference': selection}
-        with patch('core.dataset_pipeline.tag_audit.observe_feature', return_value=PRESENT):
+        with patch('dataset_pipeline.tag_audit.observe_feature', return_value=PRESENT):
             def scan():
                 audit_run(self.run, self.options, lambda *_: None, feature_id)
                 return audit_view(self.run)['findings'][0]['id']
@@ -1508,7 +1508,7 @@ class TagAuditTests(unittest.TestCase):
         feature_data = {**FEATURE, 'reference': self.add_reference_sample()}
         one = edit_feature(self.run, feature_data)['id']
         two = edit_feature(self.run, {**feature_data, 'name': '红色蝴蝶结', 'tag': 'red bow'})['id']
-        with patch('core.dataset_pipeline.tag_audit.observe_feature', return_value=PRESENT):
+        with patch('dataset_pipeline.tag_audit.observe_feature', return_value=PRESENT):
             def scan(feature_id):
                 audit_run(self.run, self.options, lambda *_: None, feature_id)
                 finding, = [f for f in audit_view(self.run)['findings'] if f['feature']['id'] == feature_id]

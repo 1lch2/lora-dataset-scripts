@@ -1,6 +1,6 @@
 ---
 section_aliases:
-  安装运行依赖与开发依赖: [install-deps.bat, install-dev-deps.bat, uv, venv, Python, Node.js]
+  安装运行依赖与开发依赖: [install-deps.bat, install-dev-deps.bat, uv, venv, Python, Node.js, install-sam3.bat, SAM 3 环境]
   启动工作台与复用端口: [start-webui.bat, start-dev-webui.bat, python -m webui, --port, /api/session, 目录结构, 后端分层]
   普通模式与开发模式热更新: [--dev, app/dist, 静态资源, Vite, npm run dev, --frontend-port, 缺少前端编译产物]
   Forge 按需启动与等待超时: [启动失败, 独立终端, ensure_forge, --forge-dir, --api]
@@ -17,15 +17,19 @@ section_aliases:
 
 ## 安装运行依赖与开发依赖
 
-[install-deps.bat](../../install-deps.bat) 通过 uv 创建或复用 Python 3.10 环境 `.venv-preprocess`，从清华 PyPI 镜像安装 [requirements-preprocess.txt](../../requirements-preprocess.txt)。已有环境的版本不符时脚本停止，保留原环境。Forge、插件与模型权重另行准备。
+[install-deps.bat](../../install-deps.bat) 通过 uv 创建或复用 Python 3.10 环境 `.venv-preprocess`，从清华 PyPI 镜像安装 [requirements-preprocess.txt](../../requirements-preprocess.txt)。没有 `app/dist/index.html` 时提示使用完整程序包或开发模式。Forge、插件与模型权重另行准备。
 
-[install-dev-deps.bat](../../install-dev-deps.bat) 向同一脚本传入 `--dev`，先检查 Node.js 22.12+ 和 npm，安装 Python 依赖后再执行 `npm ci --prefix app`。可选的 SAM 3 独立环境见[标签检查](tag-audit.md#sam-3-视觉证据与检测缓存)。
+[install-dev-deps.bat](../../install-dev-deps.bat) 向同一脚本传入 `--dev`，额外检查 Node.js 22.12+ 和 npm，安装 Python 依赖后再执行 `npm ci --prefix app`。
+
+可选的 [install-sam3.bat](../../install-sam3.bat) 还需要 Git，在 `.local/sam3-runtime` 使用 Python 3.12 安装 [SAM 3 依赖](../../requirements-sam3.txt)。检测器导入和 CUDA、原生 BF16 检查通过后才下载缺少的模型文件。配置和启用见[预处理说明](../../PREPROCESS.md#可选的-sam-3-视觉证据)与[标签检查](tag-audit.md#sam-3-视觉证据与检测缓存)。
+
+三个安装入口缺少 uv 时均提示安装命令。已有环境不完整或 Python 版本不符时停止，保留原环境并提示重命名后重试。
 
 ## 启动工作台与复用端口
 
-[start-webui.bat](../../start-webui.bat) 切到仓库根目录，用预处理环境执行 `python -m webui` 并透传参数。[start-dev-webui.bat](../../start-dev-webui.bat) 额外传入 `--dev`。[webui/__main__.py](../../webui/__main__.py) 调用 [launcher.py](../../webui/launcher.py) 的 `main`。
+[start-webui.bat](../../start-webui.bat) 切到仓库根目录，检查 Python 3.10 虚拟环境，缺失或不可用时提示对应安装步骤。环境可用时直接执行 `python -m webui` 并透传参数，无需 uv。[start-dev-webui.bat](../../start-dev-webui.bat) 额外传入 `--dev`。[webui/__main__.py](../../webui/__main__.py) 调用 [launcher.py](../../webui/launcher.py) 的 `main`。
 
-`launch` 读取本机设置，检查 Python 服务端口（默认 8765）。已占用时通过 `/api/session` 核对手动工作流、设置已启用、非纯分析会话和设置文件绝对路径。匹配时复用，否则提示更换 `--port`。新服务调用 [server.py](../../webui/server.py) 的 `serve(None, config=...)`，初始不加载数据集。HTTP 路由在 `webui/`，数据集流水线在 `core/dataset_pipeline/`，独立分析和文件工具在 `tools/`。
+`launch` 读取本机设置，检查 Python 服务端口（默认 8765）。已占用时通过 `/api/session` 核对手动工作流、设置已启用、非纯分析会话和设置文件绝对路径。匹配时复用，否则提示更换 `--port`。新服务调用 [server.py](../../webui/server.py) 的 `serve(None, config=...)`，初始不加载数据集。HTTP 路由在 `webui/`，数据集流水线在 `dataset_pipeline/`，独立分析和文件工具在 `tools/`。
 
 ## 普通模式与开发模式热更新
 
@@ -43,11 +47,11 @@ section_aliases:
 
 ## 通用设置与数据集配置
 
-[Settings](../../app/src/App/__internal__/Settings/Settings.tsx) 在设置可用且尚未配置 Forge 时自动打开，可切换 Forge、图片处理、标签整理、模型和代理。[useReview](../../app/src/review/useReview.ts) 共享设置查询和弹窗入口。保存成功后更新设置缓存并刷新当前数据集。
+点击顶栏“设置”打开 [Settings](../../app/src/App/__internal__/Settings/Settings.tsx)，可切换 Forge、图片处理、标签整理、模型和代理。未配置 Forge 时不自动弹出。[useReview](../../app/src/review/useReview.ts) 共享设置查询和弹窗入口。保存成功后更新设置缓存并刷新当前数据集。
 
-[settings.py](../../webui/settings.py) 从默认值和可选的 `.local/webui.json` 加载配置，`save_settings` 只原子写入 `EDITABLE` 字段。未配置 Forge 时允许单独保存模型。配置 Forge 后校验根目录及已启用的 `1lch2/stable-diffusion-webui-wd14-tagger` 的 Git origin。固定 EVA02-Large v3 与[内置 CSV](../../data/tags/README.md) 用于历史流程和标签整理，[独立打标](tagging.md)按任务选择模型。
+[settings.py](../../webui/settings.py) 从默认值和可选的 `.local/webui.json` 加载配置，`save_settings` 只原子写入 `EDITABLE` 字段。未配置 Forge 时允许单独保存模型。配置 Forge 后校验根目录及已启用的 `1lch2/stable-diffusion-webui-wd14-tagger` 的 Git origin。验证插件时找不到 Git 会提示安装并重启工作台。固定 EVA02-Large v3 与[内置 CSV](../../data/tags/README.md) 用于历史流程和标签整理，[独立打标](tagging.md)按任务选择模型。
 
-[server.py](../../webui/server.py) 提供 `GET/POST /api/settings`，写入时校验本地 Host、会话令牌和当前工作任务状态。`load_run` 将 `RUNTIME_KEYS` 交给 [Run.load](../../core/dataset_pipeline/core.py) 覆盖运行参数。数据集的 `drop_tags_override` 优先于默认清理列表。[作品名](review-app.md)随数据集保存，旧系统设置中的作品名在加载时忽略，下次保存时移除。
+[server.py](../../webui/server.py) 提供 `GET/POST /api/settings`，写入时校验本地 Host、会话令牌和当前工作任务状态。`load_run` 将 `RUNTIME_KEYS` 交给 [Run.load](../../dataset_pipeline/core.py) 覆盖运行参数。数据集的 `drop_tags_override` 优先于默认清理列表。[作品名](review-app.md)随数据集保存，旧系统设置中的作品名在加载时忽略，下次保存时移除。
 
 ## 共享模型与网络代理
 

@@ -33,7 +33,7 @@ features:
     doc: docs/features/tag-audit.md
     entrypoints:
       - app/src/Pages/TagAuditPage/TagAuditPage.tsx
-      - core/dataset_pipeline/tag_audit.py
+      - dataset_pipeline/tag_audit.py
       - webui/server.py
   - id: tagging
     name: 独立打标、WD 与 PixAI 阈值合并、标签色阶与内容分级
@@ -41,7 +41,7 @@ features:
     doc: docs/features/tagging.md
     entrypoints:
       - app/src/Pages/TaggingPage/TaggingPage.tsx
-      - core/dataset_pipeline/tagging.py
+      - dataset_pipeline/tagging.py
   - id: dataset-tools
     name: 数据集导航、训练估算与批量处理
     keywords: [数据集工具, 训练估算, 角色触发词, 批量处理, 已导出数据集]
@@ -57,21 +57,21 @@ features:
     doc: docs/features/dataset-utilities.md
     entrypoints:
       - app/src/App/__internal__/ExportDialog/ExportDialog.tsx
-      - core/dataset_pipeline/core.py
+      - dataset_pipeline/core.py
       - app/src/Pages/DatasetToolsPage/ExportsPage/ExportsPage.tsx
-      - core/dataset_pipeline/datasets.py
+      - dataset_pipeline/datasets.py
   - id: crop-processing
     name: 工作图超分、人物检测、几何裁框与 Forge 客户端
     keywords: [工作图, 超分, 主体检测, 裁框, Forge]
     doc: docs/features/crop-processing.md
     entrypoints:
-      - core/dataset_pipeline/datasets.py
-      - core/dataset_pipeline/vision.py
-      - core/dataset_pipeline/geometry.py
-      - core/dataset_pipeline/forge.py
+      - dataset_pipeline/datasets.py
+      - dataset_pipeline/vision.py
+      - dataset_pipeline/geometry.py
+      - dataset_pipeline/forge.py
   - id: review-app
     name: 主页与数据集管理、裁切审核、标签编辑和快捷键
-    keywords: [审核工作台, 数据集管理, 裁切审核, 标签编辑, 预处理]
+    keywords: [审核工作台, 新手引导, 数据集管理, 裁切审核, 标签编辑, 预处理]
     doc: docs/features/review-app.md
     entrypoints:
       - app/src/App/App.tsx
@@ -79,7 +79,7 @@ features:
       - app/src/Pages/HomePage/HomePage.tsx
       - app/src/Pages/CropPage/CropPage.tsx
       - app/src/Pages/TagEditorPage/TagEditorPage.tsx
-      - core/dataset_pipeline/datasets.py
+      - dataset_pipeline/datasets.py
   - id: dataset-analysis
     name: 本地数据集分析
     keywords: [数据集分析, 离线分析, 分析报告]
@@ -100,9 +100,11 @@ features:
       - tools/lora/prompts.py
   - id: launcher
     name: 依赖安装、WebUI 启动、Forge 与系统设置
-    keywords: [WebUI, 启动, Forge, 系统设置, 检测模型]
+    keywords: [WebUI, 启动, 依赖安装, Forge, 系统设置, 检测模型]
     doc: docs/features/launcher.md
     entrypoints:
+      - install-deps.bat
+      - install-sam3.bat
       - webui/launcher.py
       - webui/server.py
       - app/src/App/__internal__/Settings/Settings.tsx

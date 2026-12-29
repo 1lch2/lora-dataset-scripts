@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from core.dataset_pipeline.core import EXTENSIONS
+from dataset_pipeline.core import EXTENSIONS
 from tools.dataset import input_directory, ordinary_path
 from tools.denoise import MAX_SR_PIXELS, png_bytes, read_image
 from tools.scunet_texture import blend_denoised_chroma, fuse_denoised_images

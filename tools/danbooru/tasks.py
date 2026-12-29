@@ -16,7 +16,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from core.dataset_pipeline.core import EXTENSIONS, atomic_json
+from dataset_pipeline.core import EXTENSIONS, atomic_json
 from tools.dataset import ordinary_path
 from .client import DanbooruError, blocked
 

@@ -1,11 +1,13 @@
 """waifuc extension; expensive model imports happen only during preparation."""
 import os
 from pathlib import Path
+
+from . import ROOT
 from .geometry import propose
 
 
 def model_cache():
-    return Path(os.environ.get("HF_HOME") or Path(__file__).resolve().parents[2] / "runs" / ".models").expanduser().resolve()
+    return Path(os.environ.get("HF_HOME") or ROOT / "runs" / ".models").expanduser().resolve()
 
 
 def _offline_models():

@@ -5,8 +5,8 @@ import subprocess
 from pathlib import Path
 from urllib.parse import urlparse
 
-from core.dataset_pipeline.core import DEFAULTS, atomic_json, validate_config
-from core.dataset_pipeline.tag_audit import validate_costume_description_model, validate_options as validate_audit_options
+from dataset_pipeline.core import DEFAULTS, atomic_json, validate_config
+from dataset_pipeline.tag_audit import validate_costume_description_model, validate_options as validate_audit_options
 
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS_PATH = ROOT / '.local' / 'webui.json'
@@ -32,9 +32,12 @@ def validate_forge(directory):
     for extension in extensions.iterdir() if extensions.is_dir() else ():
         if not (extension / '.git').exists():
             continue
-        result = subprocess.run(['git', '-C', str(extension), 'remote', 'get-url', 'origin'],
-                                capture_output=True, text=True, timeout=10,
-                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        try:
+            result = subprocess.run(['git', '-C', str(extension), 'remote', 'get-url', 'origin'],
+                                    capture_output=True, text=True, timeout=10,
+                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except FileNotFoundError as error:
+            raise ValueError('找不到 Git。请安装 Git for Windows 并加入 PATH，重启工作台后再验证打标插件。') from error
         remote = result.stdout.strip().removesuffix('.git').rstrip('/')
         if re.fullmatch(r'(?:https://github.com/|git@github.com:)1lch2/stable-diffusion-webui-wd14-tagger', remote, re.I):
             if extension.name in host_values.get('disabled_extensions', []) or host_values.get('disable_all_extensions', 'none') != 'none':

@@ -14,8 +14,8 @@ import requests
 from PIL import Image
 
 from webui import launcher
-from core.dataset_pipeline.core import DEFAULTS, Run, file_digest, prepare
-from core.dataset_pipeline.datasets import import_config, import_sources, list_datasets
+from dataset_pipeline.core import DEFAULTS, Run, file_digest, prepare
+from dataset_pipeline.datasets import import_config, import_sources, list_datasets
 from webui.server import make_server
 
 
@@ -25,7 +25,7 @@ class DatasetTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.addCleanup(patch.stopall)
-        patch('core.dataset_pipeline.datasets.ROOT', self.root).start()
+        patch('dataset_pipeline.datasets.ROOT', self.root).start()
         self.folder = self.root / 'input'
         (self.folder / 'first').mkdir(parents=True)
         Image.new('RGB', (1400, 1600), 'red').save(self.folder / 'first' / 'a.png')
@@ -178,8 +178,8 @@ class DatasetTests(unittest.TestCase):
         caption.write_text('custom_trigger, blue_hair\n', encoding='utf-8')
         self.server()
         values = {'directory': str(folder), 'identity': 'character', 'cropMode': 'prepared', 'importCaptions': True}
-        with patch('core.dataset_pipeline.core.ForgeClient.check', side_effect=AssertionError('Unexpected model call')), \
-                patch('core.dataset_pipeline.vision.analyze', side_effect=AssertionError('Unexpected detector')):
+        with patch('dataset_pipeline.core.ForgeClient.check', side_effect=AssertionError('Unexpected model call')), \
+                patch('dataset_pipeline.vision.analyze', side_effect=AssertionError('Unexpected detector')):
             response = self.post('/api/datasets/import', values)
             self.assertEqual(response.status_code, 202, response.text)
             imported = Path(response.json()['runDir'])
@@ -276,8 +276,8 @@ class DatasetTests(unittest.TestCase):
         config = import_config({'directory': str(folder), 'identity': 'character'}, self.config)
         run, errors = import_sources(config)
         self.assertEqual(errors, [])
-        with patch('core.dataset_pipeline.core.ForgeClient.check'), \
-                patch('core.dataset_pipeline.core.ForgeClient.request',
+        with patch('dataset_pipeline.core.ForgeClient.check'), \
+                patch('dataset_pipeline.core.ForgeClient.request',
                       return_value={'caption': {'tag': {'blue_hair': .9}}}) as request:
             self.assertEqual(run.tag_all(), [])
         self.assertEqual(base64.b64decode(request.call_args.kwargs['json']['image']), image.read_bytes())

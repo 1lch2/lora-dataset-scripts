@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from core.dataset_pipeline.core import DEFAULTS
-from core.dataset_pipeline.datasets import import_sources
+from dataset_pipeline.core import DEFAULTS
+from dataset_pipeline.datasets import import_sources
 from tools.training_tags import collect_tags
 from webui.training import training_request, training_snapshot
 
@@ -79,7 +79,7 @@ class TrainingTagTests(unittest.TestCase):
         options = {'endpoint': 'https://example.invalid/v1', 'model': 'test'}
         request = {'provider': 'external', 'index': 0, 'options': options,
                    'externalConsent': {**options, 'sfwConfirmed': True}}
-        with patch('core.dataset_pipeline.datasets.ROOT', self.root), patch('requests.Session.post') as post:
+        with patch('dataset_pipeline.datasets.ROOT', self.root), patch('requests.Session.post') as post:
             _, initial = training_snapshot(str(self.folder), str(run.directory), None)
             run.data['tag_audit'] = {'localOnly': [{'source': source['id'], 'candidate': 'full'}]}
             run.save()
