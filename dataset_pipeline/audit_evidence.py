@@ -12,7 +12,7 @@ from .audit_geometry import geometry_details, needs_detection
 from .composition_evidence import evidence_note, targets_for
 from .core import asset, atomic_json, digest
 from .feature_audit import image_version
-from .sam_worker import model_version, worker_python
+from .sam_worker import model_version, worker_command, worker_python
 
 
 def _version(run, source, candidate):
@@ -74,8 +74,7 @@ class LMStudio:
 
 @contextmanager
 def detector():
-    with subprocess.Popen([str(worker_python()), '-X', 'utf8', '-m', 'dataset_pipeline.sam_worker'],
-                          cwd=ROOT, stdin=subprocess.PIPE,
+    with subprocess.Popen(worker_command(), cwd=ROOT, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, encoding='utf-8') as process:
         try:
             yield process

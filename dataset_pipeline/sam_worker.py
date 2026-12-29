@@ -19,6 +19,11 @@ def worker_python() -> Path:
     return LOCAL / 'sam3-runtime' / 'Scripts' / 'python.exe'
 
 
+def worker_command() -> list[str]:
+    # uv on Windows can pass the WebUI's Python 3.10 PYTHONHOME to the 3.12 worker.
+    return [str(worker_python()), '-E', '-X', 'utf8', '-m', 'dataset_pipeline.sam_worker']
+
+
 def model_version() -> str:
     # Avoid reading the multi-GB checkpoint on each cache lookup.
     digest = hashlib.sha256()

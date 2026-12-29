@@ -21,7 +21,7 @@ section_aliases:
 
 [install-dev-deps.bat](../../install-dev-deps.bat) 向同一脚本传入 `--dev`，额外检查 Node.js 22.12+ 和 npm，安装 Python 依赖后再执行 `npm ci --prefix app`。
 
-可选的 [install-sam3.bat](../../install-sam3.bat) 还需要 Git，在 `.local/sam3-runtime` 使用 Python 3.12 安装 [SAM 3 依赖](../../requirements-sam3.txt)。检测器导入和 CUDA、原生 BF16 检查通过后才下载缺少的模型文件。配置和启用见[预处理说明](../../PREPROCESS.md#可选的-sam-3-视觉证据)与[标签检查](tag-audit.md#sam-3-视觉证据与检测缓存)。
+可选的 [install-sam3.bat](../../install-sam3.bat) 还需要 Git，在 `.local/sam3-runtime` 使用 Python 3.12 安装 [SAM 3 依赖](../../requirements-sam3.txt)。脚本检查检测器导入、CUDA 和原生 BF16 支持。若已有工作台解释器，还会从该环境启动一次 [SAM 3 子进程](tag-audit.md#sam-3-视觉证据与检测缓存)，检查能否正常退出。检查期间不加载权重，通过后才下载缺少的模型文件。配置和启用见[预处理说明](../../PREPROCESS.md#可选的-sam-3-视觉证据)。
 
 三个安装入口缺少 uv 时均提示安装命令。已有环境不完整或 Python 版本不符时停止，保留原环境并提示重命名后重试。
 

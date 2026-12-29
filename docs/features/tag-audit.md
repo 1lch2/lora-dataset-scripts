@@ -9,7 +9,7 @@ section_aliases:
   确认外发和限制图片仅在本地处理: [SFW, externalConsent, prepare_external_batch, preview_external_audit, 本次仅本地处理, 始终仅本地处理, save_local_only, excludeImages]
   分模型并发与停止检查: [stop_audit, externalConcurrency, 并发滑杆, 并发请求数]
   检查进度和 SAM 3 续跑: [AuditProgress, auditStage, 断点续跑, samResume]
-  SAM 3 视觉证据与检测缓存: [Sam3Detector, LM Studio, sam3BatchSize, audit_sam, count_framing_angle_v6_sam3]
+  SAM 3 视觉证据与检测缓存: [Sam3Detector, LM Studio, sam3BatchSize, audit_sam, count_framing_angle_v6_sam3, SAM 3 子进程异常退出, PYTHONHOME, SRE module mismatch]
   动作专项: [actionAudit, 站立, 坐姿, 跪姿, 举手, 手持物]
   错标检查与禁用标签: [异常, virtual youtuber, start_audit, 仅规则检查]
   增量数据的错标与漏标比对: [原数据集参考图, 多张参考图, 增量参考图, 参考标签, incrementalReferences]
@@ -90,7 +90,8 @@ section_aliases:
 [检查设置](../../app/src/Pages/TagAuditPage/__internal__/AuditSettings/AuditSettings.tsx)中的 SAM 3 开关默认关闭，旁边提示先运行 `install-sam3.bat`。安装与显卡要求见 [PREPROCESS.md](../../PREPROCESS.md)。错标及共用这一轮的构图、角度与动作检查使用 `count_framing_angle_v6_sam3`，沿用原有 Danbooru 规则、人工应用和撤销。特征、换装与外套专项共用检测缓存。
 
 - [audit_evidence.py](../../dataset_pipeline/audit_evidence.py) 的 `evidence_batches` 默认每批 50 张，按图像版本、模型权重与推理参数查询 `audit_sam`。按目标保留成功结果（含空列表），缺项和失败项再次检测。人物和 DWPose 复用 [audit_geometry.py](../../dataset_pipeline/audit_geometry.py) 的裁切记录或独立训练图缓存。
-- [sam_worker.py](../../dataset_pipeline/sam_worker.py) 从 [install-sam3.bat](../../install-sam3.bat) 准备的独立环境加载 KohakuGBC 的 Sam3Detector。LM Studio 自动管理只操作键名和实例 ID 均匹配的本地模型。需要检测时先卸载，子进程退出后恢复。缓存完整时直接复用已加载实例。关闭自动管理后由用户安排显存。
+- [sam_worker.py](../../dataset_pipeline/sam_worker.py) 的 `worker_command` 使用 `-E -X utf8` 启动独立的 Python 3.12，忽略 WebUI 传入的 `PYTHONHOME` 等变量，避免加载错误版本的标准库。子进程收到首条检测请求时才加载 KohakuGBC 的 Sam3Detector。[安装脚本](../../install-sam3.bat) 复用同一条启动命令。
+- LM Studio 自动管理只操作键名和实例 ID 均匹配的本地模型。需要检测时先卸载，子进程退出后恢复。缓存完整时直接复用已加载实例。关闭自动管理后由用户安排显存。
 - [composition_evidence.py](../../dataset_pipeline/composition_evidence.py) 的 `targets_for` 合并固定目标、构图部位、工作标签和 WD、PixAI 分数线索。`composition_content` 将关键点与局部框映射到训练图，保留遮挡与不确定判断。本地可附加一张内存标记图和图内局部放大区域，外部按原发送确认范围只附原有单图及文字证据。
 - 自定义特征加入目标标签，换装、外套加入服饰目标。`auxiliary_options` 和 `evidence_note` 只给待查图附定位文字，保持原参考图和请求图片数量。自动管理开启且 LM Studio 报告模型支持关闭思考时，本地增强请求使用 `reasoning_effort=none`，避免思考输出占满上下文。
 

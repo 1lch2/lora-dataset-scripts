@@ -32,7 +32,7 @@ if exist ".local\sam3-runtime" (
 uv venv --python 3.12 --managed-python .local\sam3-runtime || goto failed
 
 :check_venv
-"%SAM_PYTHON%" -c "import sys; print('Python', sys.version.split()[0]); sys.exit(sys.version_info[:2] != (3, 12) or sys.prefix == sys.base_prefix)"
+"%SAM_PYTHON%" -E -X utf8 -c "import sys; print('Python', sys.version.split()[0]); sys.exit(sys.version_info[:2] != (3, 12) or sys.prefix == sys.base_prefix)"
 if errorlevel 1 (
     echo Existing .local\sam3-runtime is not a working Python 3.12 virtual environment.
     echo Rename the old environment and retry; uv will prepare Python 3.12.
@@ -58,19 +58,24 @@ if not "%HEAD_REV%"=="%REV%" (
 )
 echo Installing SAM 3 dependencies and checking GPU support...
 uv pip install --python "%SAM_PYTHON%" --index https://download.pytorch.org/whl/cu130 -r requirements-sam3.txt || goto failed
-"%SAM_PYTHON%" -c "import sys; sys.path.insert(0,'.local/KohakuGBC/src'); from kohakugbc_models.detect.sam3.model import Sam3Detector; import torch; sys.exit(0 if torch.cuda.is_available() and torch.cuda.is_bf16_supported(including_emulation=False) else 'A CUDA 13 compatible driver and BF16 GPU are required.')" || goto failed
-for %%F in (%SAM_FILES%) do if not exist ".local\sam3\%%F" goto download
-goto done
-
-:download
-echo Downloading facebook/sam3 from ModelScope, about 3.44 GB...
-uv run --no-project --with modelscope --python "%SAM_PYTHON%" python -c "from modelscope import snapshot_download; snapshot_download('facebook/sam3',allow_patterns=['*.safetensors','*.json','*.txt'], local_dir='.local/sam3')" || goto failed
-for %%F in (%SAM_FILES%) do if not exist ".local\sam3\%%F" (
-    echo Missing .local\sam3\%%F after download. Check ModelScope access or see PREPROCESS.md for manual setup.
-    goto failed
+"%SAM_PYTHON%" -E -X utf8 -c "import sys; sys.path.insert(0,'.local/KohakuGBC/src'); from kohakugbc_models.detect.sam3.model import Sam3Detector; import torch; sys.exit(0 if torch.cuda.is_available() and torch.cuda.is_bf16_supported(including_emulation=False) else 'A CUDA 13 compatible driver and BF16 GPU are required.')" || goto failed
+if exist ".venv-preprocess\Scripts\python.exe" (
+    echo Checking SAM 3 worker startup from the WebUI environment...
+    ".venv-preprocess\Scripts\python.exe" -E -X utf8 -c "import subprocess; from dataset_pipeline.sam_worker import worker_command; subprocess.run(worker_command(), stdin=subprocess.DEVNULL, check=True)" || goto failed
 )
 
-:done
+set "NEED_DOWNLOAD="
+for %%F in (%SAM_FILES%) do if not exist ".local\sam3\%%F" set "NEED_DOWNLOAD=1"
+if defined NEED_DOWNLOAD (
+    echo Downloading facebook/sam3 from ModelScope, about 3.44 GB...
+    set "PYTHONHOME="
+    uv run --no-project --with modelscope --python "%SAM_PYTHON%" python -c "from modelscope import snapshot_download; snapshot_download('facebook/sam3',allow_patterns=['*.safetensors','*.json','*.txt'], local_dir='.local/sam3')" || goto failed
+    for %%F in (%SAM_FILES%) do if not exist ".local\sam3\%%F" (
+        echo Missing .local\sam3\%%F after download. Check ModelScope access or see PREPROCESS.md for manual setup.
+        goto failed
+    )
+)
+
 echo SAM 3 installed. Enable SAM 3 in tag audit settings.
 pause
 exit /b 0

@@ -16,6 +16,7 @@ import requests
 from PIL import Image
 
 from dataset_pipeline.action_audit import ACTION_TAGS, action_suggestions, validate_actions
+from dataset_pipeline.audit_evidence import detector
 from dataset_pipeline.audit_geometry import framing_evidence
 from dataset_pipeline.composition_audit import assess_composition
 from dataset_pipeline.core import DEFAULTS, Run, asset
@@ -114,6 +115,14 @@ class TagAuditTests(unittest.TestCase):
         reference.write_text('red bow')
         with self.assertRaises(ValueError):
             edit_audit(Run.load(base.directory, incremental_id=batch['id']), apply)
+
+    def test_sam_worker_ignores_parent_pythonhome(self):
+        # 只启动真实子进程，输入为空时无需安装 SAM 3 或加载权重。
+        with patch.dict('os.environ', {'PYTHONHOME': str(self.root)}), \
+                patch('dataset_pipeline.sam_worker.worker_python', return_value=Path(sys.executable)), \
+                detector() as process:
+            process.communicate(timeout=10)
+        self.assertEqual(process.returncode, 0)
 
     def test_sam_empty_boxes_survive_tag_edits_and_failed_targets_are_retried(self):
         options = {**self.options, 'sam3Enabled': True, 'manageLmStudio': False}
