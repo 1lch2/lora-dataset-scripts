@@ -1,9 +1,14 @@
-export interface TagSuggestion {
+export interface AutocompleteOption {
   tag: string;
   text: string;
+  category?: number;
+  count?: number;
+  alias?: string;
+}
+
+export interface TagSuggestion extends AutocompleteOption {
   category: number;
   count: number;
-  alias?: string;
 }
 
 export interface TagRecord {

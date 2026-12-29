@@ -1,0 +1,43 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--review-space-2);
+  overflow: auto;
+}
+.search,
+.download {
+  border: 1px solid var(--color-review-line);
+  border-radius: var(--review-panel-radius);
+  padding: 10px 20px;
+  background: var(--color-review-surface);
+}
+.search {
+  display: grid;
+  gap: 6px;
+}
+.heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.heading button {
+  color: var(--color-review-muted);
+  border: 0;
+}
+.filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px var(--review-space-3);
+}
+.search label {
+  gap: var(--review-space-1);
+  margin: 0;
+}
+.search p {
+  font-size: var(--review-text-xs);
+  line-height: 1.5;
+  color: var(--color-review-muted);
+}
+.search a {
+  color: var(--color-review-ink);
+}

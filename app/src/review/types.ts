@@ -49,7 +49,7 @@ export interface ReviewFields {
 }
 
 export type FieldName = keyof ReviewFields;
-export type ReviewStage = 'home' | 'crop' | 'tagging' | 'tag' | 'audit' | 'tools' | 'lora';
+export type ReviewStage = 'home' | 'crop' | 'tagging' | 'tag' | 'audit' | 'tools' | 'lora' | 'danbooru';
 
 export interface PendingChange {
   proceed: () => void;

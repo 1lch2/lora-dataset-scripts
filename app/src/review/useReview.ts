@@ -213,7 +213,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
         );
         if (job.status === 'complete' && job.action === 'start_tag')
           setStage((previous) =>
-            ['home', 'lora', 'tools', 'audit'].includes(previous) ? previous : 'tagging',
+            ['home', 'lora', 'tools', 'danbooru', 'audit'].includes(previous) ? previous : 'tagging',
           );
         if (
           job.status === 'complete' &&
@@ -300,7 +300,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
       setReviewStarted(true);
       return;
     }
-    if (next === 'tools' || next === 'lora') return;
+    if (next === 'tools' || next === 'lora' || next === 'danbooru') return;
     setReviewStarted(true);
   }
   function handleResumeDataset() {

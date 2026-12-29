@@ -1,0 +1,38 @@
+.dialog {
+  width: 540px;
+  height: fit-content;
+  padding: var(--review-space-6);
+  border-radius: var(--review-panel-radius);
+}
+.dialog form {
+  display: grid;
+  gap: var(--review-space-4);
+  overflow-wrap: anywhere;
+}
+.dialog h2 {
+  font-size: var(--review-text-md);
+}
+.dialog label {
+  margin: 0;
+}
+.dialog p,
+.sync span {
+  color: var(--color-review-muted);
+}
+.dialog a {
+  color: var(--color-review-ink);
+}
+.dialog textarea {
+  max-height: 420px;
+  resize: vertical;
+  font-family: ui-monospace, monospace;
+}
+.actions,
+.sync {
+  display: flex;
+  gap: var(--review-space-3);
+  align-items: center;
+}
+.actions {
+  justify-content: flex-end;
+}

@@ -22,7 +22,7 @@ import type {
   TagAuditReference,
 } from './types';
 
-export async function request<T>(url: string, data?: unknown, token?: string): Promise<T> {
+async function requestResponse(url: string, data?: unknown, token?: string, signal?: AbortSignal) {
   const response = await fetch(
     url,
     data === undefined
@@ -31,11 +31,20 @@ export async function request<T>(url: string, data?: unknown, token?: string): P
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Review-Token': token || '' },
           body: JSON.stringify(data),
+          signal,
         },
   );
-  const body = await response.json();
-  if (!response.ok) throw Error(body.error || '请求失败');
-  return body;
+  if (!response.ok) {
+    const body = await response.json();
+    throw Object.assign(Error(body.error || '请求失败'), { code: body.code });
+  }
+  return response;
+}
+export async function request<T>(url: string, data?: unknown, token?: string): Promise<T> {
+  return (await requestResponse(url, data, token)).json();
+}
+export async function getDanbooruOriginal(id: number, searchKey: string, token: string, signal: AbortSignal) {
+  return (await requestResponse('/api/danbooru/original', { id, searchKey }, token, signal)).blob();
 }
 export const getSessionInfo = () => request<SessionInfo>('/api/session');
 export const getRunInfo = () => request<RunInfo>('/api/state');

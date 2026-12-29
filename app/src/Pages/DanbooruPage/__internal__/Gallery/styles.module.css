@@ -1,0 +1,91 @@
+.grid {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(198px, 1fr));
+  grid-auto-rows: max-content;
+  gap: var(--review-space-3) var(--review-space-4);
+  overflow: auto;
+  align-content: start;
+  padding: var(--review-space-3) var(--review-space-4);
+}
+.tile {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--color-review-line);
+  border-radius: var(--review-radius);
+}
+.tile label {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.tile:hover,
+.tile:has(input:checked) {
+  border-color: var(--color-review-ink);
+}
+.thumb {
+  display: grid;
+  place-items: center;
+  position: relative;
+  background: var(--color-review-canvas);
+  height: 184px;
+  color: var(--color-review-muted);
+}
+.thumb img {
+  max-width: 100%;
+  max-height: 180px;
+  object-fit: contain;
+}
+.thumb input[type='checkbox'] {
+  position: absolute;
+  left: var(--review-space-2);
+  top: var(--review-space-2);
+  width: 20px;
+  height: 20px;
+  cursor: pointer;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--review-space-1);
+  position: absolute;
+  right: var(--review-space-2);
+  top: var(--review-space-2);
+  opacity: 0;
+  pointer-events: none;
+}
+.tile:hover .actions,
+.tile:focus-within .actions,
+.actions[aria-busy='true'] {
+  opacity: 1;
+  pointer-events: auto;
+}
+.actions button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+.actions span {
+  padding: var(--review-space-1) var(--review-space-2);
+  font-size: var(--review-text-xs);
+  background: var(--color-review-surface);
+  border-radius: var(--review-radius);
+}
+.meta,
+.error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--review-space-1);
+  padding: 6px var(--review-space-2);
+  font-size: var(--review-text-xs);
+}
+.meta > :last-child {
+  color: var(--color-review-muted);
+}
+.error {
+  padding-inline: var(--review-space-4);
+}

@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
+import { NavigationIcon } from '../NavigationIcon';
 import { useImageViewport } from '../useImageViewport';
 import styles from './styles.module.css';
 import type { PreviewDialogProps } from './types';
 
-export function PreviewDialog({ image, images, alt, onClose }: PreviewDialogProps) {
+const NO_IMAGES: string[] = [];
+
+export function PreviewDialog({ image, images = NO_IMAGES, alt, onDownload, onClose }: PreviewDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const [size, setSize] = useState<{ width: number; height: number }>();
   const [position, setPosition] = useState<number>();
   const index = position ?? images.indexOf(image);
+  const source = position === undefined ? image : images[position];
   const viewport = useImageViewport();
   useEffect(() => {
     const stage = viewport.stageRef.current!;
@@ -29,13 +33,10 @@ export function PreviewDialog({ image, images, alt, onClose }: PreviewDialogProp
     };
   }, []);
   useEffect(() => {
-    if (image) {
-      setPosition(undefined);
-      ref.current!.showModal();
-    } else {
-      setPosition(undefined);
-      ref.current!.close();
-    }
+    ref.current!.showModal();
+  }, []);
+  useEffect(() => {
+    setPosition(undefined);
     viewport.reset();
   }, [image, images]);
   function handleStep(delta: number) {
@@ -69,6 +70,12 @@ export function PreviewDialog({ image, images, alt, onClose }: PreviewDialogProp
           </>
         )}
         <span>滚轮缩放 · 拖动平移 · 双击切换适应 / 原始比例</span>
+        {onDownload && (
+          <button className='withIcon' disabled={!image} onClick={onDownload}>
+            <NavigationIcon name='fileDownload' />
+            下载原图
+          </button>
+        )}
         <button id='closePreview' onClick={onClose}>
           关闭
         </button>
@@ -81,18 +88,20 @@ export function PreviewDialog({ image, images, alt, onClose }: PreviewDialogProp
           const photo = e.currentTarget.querySelector('img');
           if (photo?.naturalWidth) viewport.toggleOriginal(photo.naturalWidth);
         }}
-        onPointerDown={viewport.handlePanStart}
+        onPointerDown={source ? viewport.handlePanStart : undefined}
         onPointerMove={viewport.handlePanMove}
         onLostPointerCapture={viewport.handlePanEnd}
       >
+        {!source && <span role='status'>正在加载原图…</span>}
         <img
-          key={images[index]}
+          key={source}
+          hidden={!source}
           ref={(node) => {
             viewport.contentRef.current = node;
           }}
           draggable={false}
           alt={alt}
-          src={image ? images[index] : undefined}
+          src={source || undefined}
           style={{ ...size, transform: viewport.transform }}
         />
       </div>

@@ -5,6 +5,7 @@ import { getSessionInfo } from '../api/client';
 import { PreviewDialog } from '../components/PreviewDialog';
 import { Toast } from '../components/Toast';
 import { CropPage } from '../Pages/CropPage';
+import { DanbooruPage } from '../Pages/DanbooruPage';
 import { DatasetToolsPage } from '../Pages/DatasetToolsPage';
 import { HomePage } from '../Pages/HomePage';
 import { LoraToolsPage } from '../Pages/LoraToolsPage';
@@ -54,7 +55,8 @@ function Workspace({ session }: WorkspaceProps) {
         {review.modelDialog && <ModelDownloadDialog {...review.modelDialog} />}
         <DatasetToolbar modelSlotRef={setAuditModelSlot} />
         <HomePage />
-        <div className='appShell' hidden={review.stage === 'home'}>
+        {!session.analysisOnly && <DanbooruPage />}
+        <div className='appShell' hidden={review.stage === 'home' || review.stage === 'danbooru'}>
           <DatasetToolsPage />
           <LoraToolsPage
             token={session.token}
@@ -80,13 +82,15 @@ function Workspace({ session }: WorkspaceProps) {
             </Activity>
           ) : null}
         </div>
-        {review.stage !== 'home' ? <StatusBar /> : null}
-        <PreviewDialog
-          image={review.previewImage}
-          images={review.previewImages}
-          alt='样本大图'
-          onClose={() => review.setPreviewImage('')}
-        />
+        {review.stage !== 'home' && review.stage !== 'danbooru' ? <StatusBar /> : null}
+        {review.previewImage && (
+          <PreviewDialog
+            image={review.previewImage}
+            images={review.previewImages}
+            alt='样本大图'
+            onClose={() => review.setPreviewImage('')}
+          />
+        )}
         {review.exportOpen && review.state?.datasetLoaded && (
           <ExportDialog key={runDirectory} state={review.state} />
         )}

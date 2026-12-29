@@ -106,6 +106,21 @@ export function Header() {
           <NavigationIcon name='lora' />
           LoRA 文件
         </button>
+        {!v.session.analysisOnly && (
+          <button
+            id='danbooruTab'
+            role='tab'
+            aria-selected={v.stage === 'danbooru'}
+            aria-controls='danbooruView'
+            tabIndex={v.stage === 'danbooru' ? 0 : -1}
+            disabled={v.busy}
+            onClick={() => v.handleStage('danbooru')}
+            className={v.stage === 'danbooru' ? 'active' : ''}
+          >
+            <NavigationIcon name='fileDownload' />
+            图片爬取
+          </button>
+        )}
       </nav>
       {showExport && (
         <div className='stageActions'>

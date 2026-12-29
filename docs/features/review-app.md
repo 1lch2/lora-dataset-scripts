@@ -41,7 +41,8 @@ section_aliases:
 - `app/src/Pages/` 按顶栏一级页签组织，工具的二级页面位于 [DatasetToolsPage](../../app/src/Pages/DatasetToolsPage/DatasetToolsPage.tsx) 下。页面专属组件随页面放在 `__internal__/` 中，可复用组件在平级的 `app/src/components/` 中按组件名分目录，通过各自的 `index.ts` 导出。
 - 页头“设置”由 [Settings](../../app/src/App/__internal__/Settings/Settings.tsx) 管理 Forge 目录、网络代理和处理参数，首次未配置时自动打开。持久化、共享设置与代理范围见[启动链的配置说明](launcher.md#通用设置与数据集配置)。
 - 打标与标签检查使用各自带数据集标识的 React key。打标、标签编辑与检查页通过 `Activity` 保留筛选和选择，隐藏时以较低优先级更新。
-- 已导入数据集后可进入独立[打标页](tagging.md)，在右侧工作区设置模型和重新打标。支持 WD / PixAI 单模型与混合打标，完成后可按阈值合并与过滤，从左侧缩略图查看单图标签色阶。完整数据集重新导入源 TXT 的恢复行为见该专题。打标完成时，主页、LoRA 文件、数据集和标签检查页保持原页，其余页面进入打标页。
+- [图片爬取](danbooru.md)在普通会话下独立于数据集使用，隐藏审核工作区和底部状态，切换页面不停止已启动的下载任务。
+- 已导入数据集后可进入独立[打标页](tagging.md)，在右侧工作区设置模型和重新打标。支持 WD / PixAI 单模型与混合打标，完成后可按阈值合并与过滤，从左侧缩略图查看单图标签色阶。完整数据集重新导入源 TXT 的恢复行为见该专题。打标完成时，主页、LoRA 文件、数据集、图片爬取和标签检查页保持原页，其余页面进入打标页。
 
 ## 未保存的草稿与快捷键
 
@@ -101,6 +102,8 @@ section_aliases:
 
 ## Danbooru 词表查询与标签自动补全
 
+[图片爬取的搜索框](danbooru.md#搜索框自动补全)使用最新一版内置词表和官方补全。`TagAutocomplete` 的 `danbooruQuery` 模式按空白分隔，保留下划线和 `-`、`~` 前缀。其他输入框只使用本地词表，继续按逗号和换行分隔。
+
 - 数据集设置弹窗通过 [getDanbooruInfo](../../app/src/danbooru/client.ts) 显示标准标签数量。[Worker](../../app/src/danbooru/dictionary.worker.ts) 按日期加载并保留当前版本，[词表解析和查询](../../app/src/danbooru/dictionary.ts) 优先精确匹配正式名，别名可对应多个正式名。`checkDanbooruTags` 提供批量查询，`searchDanbooruTags` 按完整命中优先、再按帖子数返回最多七个候选。
 - [TagAutocomplete](../../app/src/components/TagAutocomplete/TagAutocomplete.tsx) 在单图编辑、批量添加、完整标签模式的替换目标、[标签检查](tag-audit.md)的单图编辑、禁用标签和外部检查包含与排除标签输入框中读取当前数据集的词表版本。逗号和换行界定替换范围。选中别名候选只写入正式名，保留原来的草稿与保存流程。[候选样式](../../app/src/components/TagAutocomplete/styles.module.css) 按分类着色。候选打开时 Tab 接受默认首项或当前选项，Enter 仅接受已选项。Ctrl + S 和 Ctrl + Enter 关闭候选并保留单图保存快捷键。
 
@@ -113,6 +116,7 @@ section_aliases:
 ## 预览与画布操作
 
 - 各审核页面通过工作台打开 [PreviewDialog](../../app/src/components/PreviewDialog/PreviewDialog.tsx)。`useReview.setPreviewImage` 接收图片及当前可见列表快照，左右键切换，双击切换原始比例和适应窗口，拖动平移。与裁框共用 [useImageViewport](../../app/src/components/useImageViewport.ts) 处理滚轮缩放、平移范围和复位。
+- [图片爬取](danbooru.md#联合搜索和预览)在搜索结果中复用同一弹窗，按需加载单张原图并提供下载按钮。
 - [CropCanvas](../../app/src/components/CropCanvas/CropCanvas.tsx) 在图片四周增加长边 4% 的背景留白，让贴边手柄完整显示并可从留白区域起拖。绘制与鼠标坐标扣除留白偏移，选框新建、移动和缩放均限制在图片内，保存坐标仍相对图片。普通裁切与主体裁切共用该逻辑。按空格拖动画布，指针区分移动与角点缩放。按完整拖拽记录临时撤销和重做，切换选框、图片或离开页面后清空。通过 ref 管理 Canvas 与图片加载，卸载时释放 ResizeObserver。
 
 ## 专注裁切与倍率设置
@@ -145,7 +149,7 @@ section_aliases:
 
 - 标签编辑页的 [useTagCategories](../../app/src/Pages/TagEditorPage/useTagCategories.ts) 按当前数据集版本用 `checkDanbooruTags` 批量查询分类，筛选词和预览新增项单独补查。[页面样式](../../app/src/Pages/TagEditorPage/styles.module.css) 通过 `data-tag-category` 为标签列表、筛选条件、待删除项、共同标签和修改预览设置浅色背景。未收录或别名匹配多个类别时保留原样，不改写标签。
 - 标签选择、筛选条件、批量预览、输入框、自动补全候选名与单图标签提示使用[打标页共用的 Fira Sans 字体](tagging.md)。[TagInput](../../app/src/Pages/TagEditorPage/__internal__/TagInput/TagInput.tsx) 通过 `labelClassName` 指定弹出候选名的样式，其他页面复用自动补全时保留默认字体。
-- [TagInput](../../app/src/Pages/TagEditorPage/__internal__/TagInput/TagInput.tsx) 负责标签筛选、批量编辑和单图编辑的快捷清空。可编辑字段有内容时显示清空按钮，点击后通过 `useReview.handleField` 清空当前字段并回到输入框。清空、移除条件、复位、勾选和清除筛选按钮共用 [NavigationIcon 图标](../../app/src/components/NavigationIcon/icons.tsx)。
+- [TagInput](../../app/src/Pages/TagEditorPage/__internal__/TagInput/TagInput.tsx) 与[图片爬取](danbooru.md#联合搜索和预览)共用 [ClearableField](../../app/src/components/ClearableField/ClearableField.tsx)。标签筛选、批量编辑和单图编辑的可编辑字段有内容时显示清空按钮，点击后通过 `useReview.handleField` 清空当前字段并回到输入框。清空、移除条件、复位、勾选和清除筛选按钮共用 [NavigationIcon 图标](../../app/src/components/NavigationIcon/icons.tsx)。
 
 ## 单图编辑与保存并继续
 

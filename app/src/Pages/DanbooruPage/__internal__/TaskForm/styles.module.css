@@ -1,0 +1,30 @@
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.form p {
+  color: var(--color-review-muted);
+}
+.form label {
+  margin: 0;
+}
+.limit,
+.subdirectory,
+.extras {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--review-space-2);
+}
+.limit input {
+  width: 110px;
+}
+.subdirectory input {
+  flex: 1;
+  min-width: 0;
+}
+.extras {
+  gap: var(--review-space-6);
+}

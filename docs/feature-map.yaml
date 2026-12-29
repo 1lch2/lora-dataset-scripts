@@ -1,7 +1,16 @@
 path_base: repository-root
-scope: 覆盖 WebUI 启动与设置、数据集导入与同步、裁切、打标、标签编辑与视觉检查、训练集导出，以及独立分析、训练估算与角色触发词、批量图片处理、图像降噪、实验性去水印和 LoRA 文件工具的主要调用链。
+scope: 覆盖 WebUI 启动与设置、图片爬取、数据集导入与同步、裁切、打标、标签编辑与视觉检查、训练集导出，以及独立分析、训练估算与角色触发词、批量图片处理、图像降噪、实验性去水印和 LoRA 文件工具的主要调用链。
 not_yet_mapped: []
 features:
+  - id: danbooru
+    name: Danbooru 图片爬取与下载任务
+    keywords: [图片爬取, 爬图, Danbooru API, 下载任务, 黑名单]
+    doc: docs/features/danbooru.md
+    entrypoints:
+      - app/src/Pages/DanbooruPage/DanbooruPage.tsx
+      - webui/danbooru.py
+      - tools/danbooru/client.py
+      - tools/danbooru/tasks.py
   - id: scunet-denoise
     name: 图像降噪（Forge 1× 与双模型融合）
     keywords: [图像降噪, ScuNET, Forge 1×]

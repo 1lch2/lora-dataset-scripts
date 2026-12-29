@@ -44,8 +44,38 @@ export const NAVIGATION_ICONS = {
   trash: <path d='M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-9 4v7m4-7v7' />,
   check: <path d='m4 12 5 5L20 6' />,
   back: <path d='M20 12H4m7-7-7 7 7 7' />,
+  chevronLeft: <path d='m15 6-6 6 6 6' />,
+  chevronRight: <path d='m9 6 6 6-6 6' />,
+  search: (
+    <>
+      <circle cx='10.5' cy='10.5' r='7.5' />
+      <path d='m16 16 5 5' />
+    </>
+  ),
+  globe: (
+    <>
+      <circle cx='12' cy='12' r='9.5' />
+      <ellipse cx='12' cy='12' rx='4' ry='9.5' />
+      <path d='M2.5 12h19' />
+    </>
+  ),
+  ban: (
+    <>
+      <circle cx='12' cy='12' r='9.5' />
+      <path d='m5.3 5.3 13.4 13.4' />
+    </>
+  ),
+  user: (
+    <>
+      <circle cx='12' cy='7.5' r='4' />
+      <path d='M4.5 21v-1a6 6 0 0 1 6-6h3a6 6 0 0 1 6 6v1' />
+    </>
+  ),
   arrowUpRight: <path d='M5 19 19 5M6 5h13v13' />,
   export: <path d='M12 15V3m-5 5 5-5 5 5M3 14v5a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5' />,
+  fileDownload: (
+    <path d='M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm8 0v5a1 1 0 0 0 1 1h5m-8 4v6m-3-3 3 3 3-3' />
+  ),
   folderOpen: (
     <path d='M3 19 2 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v2M3 19l3-8h16l-3 8a1.5 1.5 0 0 1-1.5 1H4.5A1.5 1.5 0 0 1 3 19Z' />
   ),

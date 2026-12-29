@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { searchDanbooruTags } from '../../danbooru/client';
-import type { TagSuggestion } from '../../danbooru/types';
+import type { AutocompleteOption } from '../../danbooru/types';
 import type { TagAutocompleteProps, TagField, TagSearch } from './types';
 import styles from './styles.module.css';
 
@@ -15,18 +15,13 @@ const CATEGORIES: Record<number, string> = {
 };
 const COUNT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 
-function currentTag(input: TagField, date: string): TagSearch | undefined {
+function currentTag(input: TagField, date: string, danbooruQuery: boolean): TagSearch | undefined {
   const { value, selectionStart: caret, selectionEnd } = input;
   if (caret === null || caret !== selectionEnd) return;
-  const left = value
-    .slice(0, caret)
-    .split(/[,\r\n]/)
-    .at(-1)!
-    .trimStart();
-  const right = value
-    .slice(caret)
-    .split(/[,\r\n]/, 1)[0]
-    .trimEnd();
+  const delimiter = danbooruQuery ? /\s/ : /[,\r\n]/;
+  let left = value.slice(0, caret).split(delimiter).at(-1)!.trimStart();
+  const right = value.slice(caret).split(delimiter, 1)[0].trimEnd();
+  if (danbooruQuery) left = left.replace(/^[-~]/, '');
   if (!left) return;
   return { date, value, caret, query: left, start: caret - left.length, end: caret + right.length };
 }
@@ -49,6 +44,8 @@ function positionList(input: TagField, list: HTMLUListElement) {
 
 export function TagAutocomplete({
   as: Field = 'textarea',
+  danbooruQuery = false,
+  onRemoteSearch,
   date,
   enabled = true,
   category,
@@ -66,11 +63,12 @@ export function TagAutocomplete({
   const dismissed = useRef<{ value: string; caret: number } | null>(null);
   const pendingCaret = useRef<number | null>(null);
   const [search, setSearch] = useState<TagSearch>();
-  const [suggestions, setSuggestions] = useState<TagSuggestion[]>([]);
+  const [suggestions, setSuggestions] = useState<AutocompleteOption[]>([]);
   const [selected, setSelected] = useState(-1);
   const [failed, setFailed] = useState(false);
   const listId = useId();
   const open = suggestions.length > 0;
+  const navigating = !!onRemoteSearch && selected >= 0;
   const active = enabled && !props.disabled && !!search && search.date === date && search.value === value;
 
   function close() {
@@ -82,7 +80,7 @@ export function TagAutocomplete({
 
   function handleSearch(input: TagField) {
     if (!enabled || !date || composing.current || document.activeElement !== input) return;
-    const next = currentTag(input, date);
+    const next = currentTag(input, date, danbooruQuery);
     if (!next) {
       close();
       return;
@@ -105,20 +103,44 @@ export function TagAutocomplete({
       if (search) close();
       return;
     }
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      try {
-        const results = await searchDanbooruTags(search.date, search.query, category);
-        if (!cancelled) setSuggestions(results);
-      } catch {
-        if (!cancelled) setFailed(true);
-      }
-    }, 150);
+    // 用户已用键盘或鼠标选中候选时，不再替换列表，避免确认时插入另一项。
+    if (navigating) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let remoteReady = false;
+    let remoteFailed = !onRemoteSearch;
+    let localFailed = false;
+    const timer = window.setTimeout(
+      async () => {
+        try {
+          const results = await searchDanbooruTags(search.date, search.query, category);
+          if (!signal.aborted && !remoteReady) setSuggestions(results);
+        } catch {
+          localFailed = true;
+          if (!signal.aborted && remoteFailed) setFailed(true);
+        }
+      },
+      onRemoteSearch ? 0 : 150,
+    );
+    const remoteTimer =
+      onRemoteSearch &&
+      window.setTimeout(async () => {
+        try {
+          const results = await onRemoteSearch(search.query, signal);
+          if (signal.aborted) return;
+          remoteReady = true;
+          setSuggestions(results);
+        } catch {
+          remoteFailed = true;
+          if (!signal.aborted && localFailed) setFailed(true);
+        }
+      }, 400);
     return () => {
-      cancelled = true;
+      controller.abort();
       window.clearTimeout(timer);
+      window.clearTimeout(remoteTimer);
     };
-  }, [active, search, category]);
+  }, [active, search, category, onRemoteSearch, navigating]);
 
   useLayoutEffect(() => {
     const caret = pendingCaret.current;
@@ -148,7 +170,7 @@ export function TagAutocomplete({
     if (selected >= 0) listRef.current?.children[selected]?.scrollIntoView({ block: 'nearest' });
   }, [selected]);
 
-  function accept({ text }: TagSuggestion) {
+  function accept({ text, tag }: AutocompleteOption) {
     const input = inputRef.current;
     close();
     if (
@@ -160,8 +182,11 @@ export function TagAutocomplete({
     )
       return;
     // 单个角色名可在选词时拆出作品名，普通标签编辑保留两侧分隔符和其他标签。
-    const next = onAccept ? onAccept(text) : value.slice(0, search.start) + text + value.slice(search.end);
-    const caret = onAccept ? next.length : search.start + text.length;
+    const insertion = danbooruQuery ? tag : text;
+    const next = onAccept
+      ? onAccept(insertion)
+      : value.slice(0, search.start) + insertion + value.slice(search.end);
+    const caret = onAccept ? next.length : search.start + insertion.length;
     dismissed.current = { value: next, caret };
     if (next === value) input.setSelectionRange(caret, caret);
     else {
@@ -197,7 +222,7 @@ export function TagAutocomplete({
   const used = new Set(
     search
       ? (value.slice(0, search.start) + ',' + value.slice(search.end))
-          .split(/[,\r\n]/)
+          .split(danbooruQuery ? /[\s,]/ : /[,\r\n]/)
           .map((t) => t.trim().toLowerCase().replace(/\s+/g, '_'))
       : [],
   );
@@ -270,10 +295,14 @@ export function TagAutocomplete({
                     {label}
                   </span>
                   {used.has(item.tag.toLowerCase()) && <small>已用</small>}
-                  <span className={styles.count} title={item.count.toLocaleString()}>
-                    {COUNT.format(item.count).toLowerCase()}
+                  {item.count !== undefined && (
+                    <span className={styles.count} title={item.count.toLocaleString()}>
+                      {COUNT.format(item.count).toLowerCase()}
+                    </span>
+                  )}
+                  <span className={styles.category}>
+                    [{item.category === undefined ? 'Meta' : CATEGORIES[item.category]}]
                   </span>
-                  <span className={styles.category}>[{CATEGORIES[item.category]}]</span>
                 </li>
               );
             })}

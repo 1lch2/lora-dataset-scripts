@@ -1,8 +1,6 @@
-import formStyles from '../../../../components/FormControls/styles.module.css';
-import { NavigationIcon } from '../../../../components/NavigationIcon';
+import { ClearableField } from '../../../../components/ClearableField';
 import { TagAutocomplete } from '../../../../components/TagAutocomplete';
 import { useReviewContext } from '../../../../review/context';
-import styles from './styles.module.css';
 import type { TagInputProps } from './types';
 
 export function TagInput({
@@ -22,13 +20,15 @@ export function TagInput({
   const handleChange = (text: string) => handleField(field, text);
   const shared = { ...props, className: 'reviewTagFont', id, value, autoComplete: 'off', spellCheck: false };
   const Field = rows ? 'textarea' : 'input';
-  const control = (
-    <span
-      className={styles.control}
+  return (
+    <ClearableField
+      inputId={id}
+      label={label}
+      externalLabel={externalLabel}
+      canClear={!!value && !props.disabled}
+      onClear={() => handleChange('')}
       onFocus={onFocus}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) onBlur?.();
-      }}
+      onBlur={onBlur}
     >
       {suggest !== undefined ? (
         <TagAutocomplete
@@ -48,28 +48,6 @@ export function TagInput({
           onChange={(event) => handleChange(event.currentTarget.value)}
         />
       )}
-      {value && !props.disabled && (
-        <button
-          type='button'
-          className={`${formStyles.customButton} ${styles.clear}`}
-          aria-label={`清空${label}`}
-          title={`清空${label}`}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => {
-            document.getElementById(id)?.focus();
-            handleChange('');
-          }}
-        >
-          <NavigationIcon name='close' />
-        </button>
-      )}
-    </span>
-  );
-  if (externalLabel) return control;
-  return (
-    <div className={styles.field}>
-      <label htmlFor={id}>{label}</label>
-      {control}
-    </div>
+    </ClearableField>
   );
 }

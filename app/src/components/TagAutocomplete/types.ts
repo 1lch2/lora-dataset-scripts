@@ -1,9 +1,12 @@
 import type { HTMLAttributes } from 'react';
+import type { AutocompleteOption } from '../../danbooru/types';
 
 export type TagField = HTMLInputElement | HTMLTextAreaElement;
 
 export interface TagAutocompleteProps extends HTMLAttributes<TagField> {
   as?: 'input' | 'textarea';
+  danbooruQuery?: boolean;
+  onRemoteSearch?: (query: string, signal: AbortSignal) => Promise<AutocompleteOption[]>;
   date?: string;
   enabled?: boolean;
   required?: boolean;

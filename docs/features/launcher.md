@@ -55,7 +55,7 @@ section_aliases:
 
 [models.ts](../../app/src/review/models.ts) 在 `model_settings` 为空时从数据集或默认值回填。保存后，[标签检查](tag-audit.md)与[角色触发词](dataset-tools.md)共用模型设置，`external: null` 表示关闭外部模型。检查范围、禁用标签与视觉检查开关仍归数据集管理。
 
-[server.py](../../webui/server.py) 将共享模型和代理从数据集导入模板中分离。`llm_proxy_enabled` 开启时，外部请求、外部模型列表和检测模型下载使用已保存的 `llm_proxy_url`。[设置校验](../../webui/settings.py)要求填写带端口的本机 HTTP 代理。
+[server.py](../../webui/server.py) 将共享模型和代理从数据集导入模板中分离。`llm_proxy_enabled` 开启时，外部模型请求、模型列表、检测模型下载和[图片爬取](danbooru.md)的全部 Danbooru 请求使用已保存的 `llm_proxy_url`。[设置校验](../../webui/settings.py)要求填写带端口的本机 HTTP 代理。
 
 ## 按需下载检测模型
 

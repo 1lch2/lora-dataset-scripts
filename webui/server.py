@@ -37,6 +37,7 @@ from core.dataset_pipeline.tag_audit import (AuditRetry, audit_run, audit_view, 
                                              validate_options as validate_audit_options)
 from core.dataset_pipeline.tagging import apply_filters, restore_captions, tag_run, validate_options
 from tools.analysis.job import AnalysisJob
+from tools.danbooru.client import DanbooruError
 from tools.dataset import DatasetToolsJob, ordinary_path, scan_files, scan_training
 from tools.denoise import decode_upload, denoise_image, open_image, png_bytes, validate_options as validate_denoise_options
 from tools.lora.prompts import generate_lora_tags
@@ -45,6 +46,7 @@ from tools.scunet import (DEFAULT_MODEL as DEFAULT_SCUNET_MODEL, batch_directori
                           denoise_options as scunet_options, model_names as scunet_model_names,
                           save_batch_image, scunet_image)
 
+from .danbooru import DanbooruWorkspace
 from .frontend import DIST, start_frontend, stop_frontend
 from .training import training_request, training_snapshot
 from .detection_models import download_models, model_status
@@ -96,6 +98,18 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
 
     def external_proxy():
         return system['llm_proxy_url'] if system['llm_proxy_enabled'] else None
+
+    crawler = None
+
+    def crawl(action, data):
+        nonlocal crawler
+        if analysis_only:
+            raise ValueError('请使用完整工作台打开图片爬取')
+        with mutex:
+            if crawler is None:
+                root = Path(settings_path).parent if settings_path else ROOT / '.local'
+                crawler = DanbooruWorkspace(root / 'danbooru', external_proxy)
+        return crawler.handle(action, data)
 
     def detection_models(data, download):
         scope = data.get('scope')
@@ -822,7 +836,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
             if not self.valid_host() or self.headers.get("X-Review-Token") != token:
                 self.reply(403, {"error": "审核会话无效，请刷新页面"})
                 return
-            if self.path not in ("/api/settings", "/api/edit", '/api/analysis/start', '/api/analysis/cancel', '/api/lora/rename',
+            if not self.path.startswith('/api/danbooru/') and self.path not in ("/api/settings", "/api/edit", '/api/analysis/start', '/api/analysis/cancel', '/api/lora/rename',
                                  '/api/datasets/select-directory', '/api/datasets/import', '/api/datasets/open',
                                  '/api/datasets/delete', '/api/datasets/copyright',
                                  '/api/denoise/start', '/api/denoise/models', '/api/tag-audit/feature',
@@ -842,6 +856,14 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 data = json.loads(self.rfile.read(length))
                 if not isinstance(data,dict):
                     raise ValueError('请求必须为对象')
+                if self.path.startswith('/api/danbooru/'):
+                    action = self.path.removeprefix('/api/danbooru/')
+                    result = crawl(action, data)
+                    if action == 'original':
+                        self.reply(200, *result)
+                    else:
+                        self.reply(200, result)
+                    return
                 if self.path.startswith('/api/detection-models/'):
                     self.reply(200, detection_models(data, self.path.endswith('/download')))
                     return
@@ -1195,11 +1217,15 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     else:
                         raise ValueError("未知操作")
                 self.reply(200, {"ok": True, "result": result})
+            except DanbooruError as error:
+                self.reply(400, {"error": str(error), "code": error.code})
             except Exception as error:
                 self.reply(400, {"error": str(error)})
 
     class ReviewServer(ThreadingHTTPServer):
         def server_close(self):
+            if crawler is not None:
+                crawler.tasks.close()
             analysis.close()
             super().server_close()
     return ReviewServer(("127.0.0.1", port), Handler)

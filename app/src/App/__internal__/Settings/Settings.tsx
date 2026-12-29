@@ -301,7 +301,10 @@ function SettingsForm({ info, onClose }: SettingsFormProps) {
                   onChange={(event) => handleValue('llm_proxy_url', event.target.value)}
                 />
               </label>
-              <p>代理用于外部模型请求、获取模型列表和下载检测模型。本地模型服务和 Forge 直连。</p>
+              <p>
+                代理用于外部模型请求、获取模型列表、下载检测模型及所有 Danbooru 网络请求。本地模型服务和 Forge
+                直连。
+              </p>
             </fieldset>
           )}
         </div>
