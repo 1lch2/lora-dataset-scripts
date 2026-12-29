@@ -39,11 +39,19 @@
   resize: none;
   min-height: 36px;
 }
-.tokens button {
+.panel .entry .tokens button {
+  position: relative;
+  padding-right: 24px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.tokens button svg {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
 }
 .tokens small,
 .entry label,
@@ -60,6 +68,7 @@
   grid-column: 1/-1;
   align-items: center;
 }
+.inputs :global(#matchInputs) > div:not(:global(.fieldRow)),
 .inputs :global(#matchInputs) label {
   flex-direction: row;
   align-items: center;
@@ -126,10 +135,6 @@
   white-space: nowrap;
 }
 
-.inputs :global(#matchInputs) input:not([type='checkbox']) {
-  flex: 1;
-  min-width: 0;
-}
 .picker :global(.tagChoice) :global(.tagChip)[aria-pressed='true'] {
   background: var(--color-review-accent);
   color: var(--color-review-surface);

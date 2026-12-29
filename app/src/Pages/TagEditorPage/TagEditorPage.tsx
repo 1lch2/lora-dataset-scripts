@@ -38,37 +38,50 @@ export function TagEditorPage() {
               {checkedImages.length}
             </strong>
             <button
+              className='withIcon'
               id='resetTagView'
               disabled={v.busy}
               onClick={() => v.handleAction('resetTagView')}
               title='清空当前图片、勾选、标签筛选与搜索、图片过滤及待过滤列表'
             >
+              <NavigationIcon name='reset' />
               全部复位
             </button>
           </div>
           <div className={styles.actions}>
             <button
+              className='withIcon'
               id='selectOnlyVisible'
               disabled={v.busy || !filteredKeys.size}
               onClick={() => v.handleAction('selectOnlyVisible')}
             >
+              <NavigationIcon name='squareCheck' />
               仅选择当前结果
             </button>
             <button
+              className='withIcon'
               id='selectVisible'
               disabled={v.busy || !filteredKeys.size}
               onClick={() => v.handleAction('selectVisible')}
             >
+              <NavigationIcon name='squarePlus' />
               追加选择当前结果
             </button>
             <button
+              className='withIcon'
               id='clearSelection'
               disabled={v.busy || (!checkedImages.length && !v.tags.focused)}
               onClick={() => v.handleAction('clearSelection')}
             >
+              <NavigationIcon name='squareX' />
               清空选择
             </button>
-            <button disabled={!checkedImages.length} onClick={() => setSelectionView('checked')}>
+            <button
+              className='withIcon'
+              disabled={!checkedImages.length}
+              onClick={() => setSelectionView('checked')}
+            >
+              <NavigationIcon name='eye' />
               仅看勾选
             </button>
           </div>
@@ -84,7 +97,7 @@ export function TagEditorPage() {
             <div className={styles.conditions} aria-label='当前图片筛选'>
               {v.tags.imageFilter !== null && (
                 <button disabled={v.busy} onClick={() => v.handleAction('resetImageFilter')}>
-                  图片 {v.tags.filterCount} ×
+                  图片 {v.tags.filterCount} <NavigationIcon name='close' />
                 </button>
               )}
               {(['hasTag', 'notTag'] as const).map((name) => {
@@ -108,7 +121,7 @@ export function TagEditorPage() {
                     }}
                   >
                     {i === 0 ? (include ? '包含 ' : '排除 ') : logic === 'all' ? '且 ' : '或 '}
-                    {term} ×
+                    {term} <NavigationIcon name='close' />
                   </button>
                 ));
               })}

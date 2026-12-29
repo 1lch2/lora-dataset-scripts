@@ -1,4 +1,30 @@
 export const NAVIGATION_ICONS = {
+  close: <path d='M6 6l12 12M18 6 6 18' />,
+  reset: <path d='M3 12a9 9 0 1 1 2.6 6.4M3 5v7h7' />,
+  squareCheck: (
+    <>
+      <rect x='3' y='3' width='18' height='18' rx='3' />
+      <path d='m8 12 3 3 5-6' />
+    </>
+  ),
+  squarePlus: (
+    <>
+      <rect x='3' y='3' width='18' height='18' rx='3' />
+      <path d='M8 12h8m-4-4v8' />
+    </>
+  ),
+  squareX: (
+    <>
+      <rect x='3' y='3' width='18' height='18' rx='3' />
+      <path d='m9 9 6 6m0-6-6 6' />
+    </>
+  ),
+  eye: (
+    <>
+      <path d='M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z' />
+      <circle cx='12' cy='12' r='3' />
+    </>
+  ),
   plus: <path d='M5 12h14M12 5v14' />,
   filter: <path d='M3 4h18l-7 9v6l-4 2v-8Z' />,
   image: (

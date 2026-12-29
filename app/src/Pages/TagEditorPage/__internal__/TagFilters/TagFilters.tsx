@@ -1,3 +1,5 @@
+import { NavigationIcon } from '../../../../components/NavigationIcon';
+import { TagInput } from '../TagInput';
 import { Select } from '../../../../components/Select';
 import { useReviewContext } from '../../../../review/context';
 import { CROP_NAMES, imageUrl } from '../../../../review/utils';
@@ -9,18 +11,7 @@ export function TagFilters() {
     <section id='tagFilters' className='panelScroll' hidden={v.stage !== 'tag'}>
       <div className='tagConditionGrid'>
         <div className='fieldRow filterCondition'>
-          <label>
-            包含标签
-            <input
-              id='hasTag'
-              name='hasTag'
-              placeholder='例如 white shirt, skirt…'
-              autoComplete='off'
-              spellCheck='false'
-              value={v.fields.hasTag}
-              onChange={(event) => v.handleField('hasTag', event.target.value)}
-            />
-          </label>
+          <TagInput field='hasTag' label='包含标签' name='hasTag' placeholder='例如 white shirt, skirt…' />
           <label>
             包含逻辑
             <Select
@@ -35,18 +26,7 @@ export function TagFilters() {
           </label>
         </div>
         <div className='fieldRow filterCondition'>
-          <label>
-            排除标签
-            <input
-              id='notTag'
-              name='notTag'
-              placeholder='例如 full body…'
-              autoComplete='off'
-              spellCheck='false'
-              value={v.fields.notTag}
-              onChange={(event) => v.handleField('notTag', event.target.value)}
-            />
-          </label>
+          <TagInput field='notTag' label='排除标签' name='notTag' placeholder='例如 full body…' />
           <label>
             排除逻辑
             <Select
@@ -67,7 +47,13 @@ export function TagFilters() {
           标签列表{' '}
           <small id='vocabularyCount'>{`${v.tags.vocabulary.length} / ${v.tags.vocabularyTotal}`}</small>
         </h3>
-        <button id='resetTagFilters' disabled={v.busy} onClick={() => v.handleAction('resetTagFilters')}>
+        <button
+          className='withIcon'
+          id='resetTagFilters'
+          disabled={v.busy}
+          onClick={() => v.handleAction('resetTagFilters')}
+        >
+          <NavigationIcon name='eraser' />
           清除筛选
         </button>
         <div className='tagFocus'>
@@ -101,16 +87,7 @@ export function TagFilters() {
         </div>
       </div>
       <div className='tagSearchToolbar'>
-        <label>
-          搜索标签
-          <input
-            id='tagSearch'
-            type='search'
-            placeholder='搜索标签名称…'
-            value={v.fields.tagSearch}
-            onChange={(event) => v.handleField('tagSearch', event.target.value)}
-          />
-        </label>
+        <TagInput field='tagSearch' label='搜索标签' placeholder='搜索标签名称…' search />
         <label>
           匹配
           <Select

@@ -42,6 +42,10 @@
   overflow-wrap: anywhere;
   max-width: 100%;
 }
+.conditions button svg {
+  display: inline-block;
+  vertical-align: middle;
+}
 .search label {
   margin: 0;
 }

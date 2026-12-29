@@ -1,5 +1,5 @@
+import { TagInput } from '../TagInput';
 import { DisclosureSummary } from '../../../../components/DisclosureSummary';
-import { TagAutocomplete } from '../../../../components/TagAutocomplete';
 import { useReviewContext } from '../../../../review/context';
 import { CROP_NAMES, imageUrl } from '../../../../review/utils';
 
@@ -44,19 +44,14 @@ export function SingleEditor() {
             ].join('\n')
           : ''}
       </p>
-      <label>
-        标签
-        <TagAutocomplete
-          id='singleCaption'
-          date={v.state?.config.danbooru_date}
-          disabled={v.processing || !v.tags.focused?.[1].tag_current}
-          rows={8}
-          placeholder='逗号分隔…'
-          spellCheck='false'
-          value={v.fields.singleCaption}
-          onValueChange={(value) => v.handleField('singleCaption', value)}
-        />
-      </label>
+      <TagInput
+        field='singleCaption'
+        label='标签'
+        disabled={v.processing || !v.tags.focused?.[1].tag_current}
+        rows={8}
+        placeholder='逗号分隔…'
+        suggest
+      />
       <div className='compactActions'>
         <button
           id='saveSingle'

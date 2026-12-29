@@ -1,3 +1,4 @@
+import { TagInput } from '../TagInput';
 import { useTagCategories } from '../../useTagCategories';
 import { Fragment, useState } from 'react';
 import styles from './styles.module.css';
@@ -5,7 +6,6 @@ import { DisclosureSummary } from '../../../../components/DisclosureSummary';
 import formStyles from '../../../../components/FormControls/styles.module.css';
 import { Select } from '../../../../components/Select';
 import { NavigationIcon } from '../../../../components/NavigationIcon';
-import { TagAutocomplete } from '../../../../components/TagAutocomplete';
 import { useReviewContext } from '../../../../review/context';
 import { handleTabKeys, splitTags } from '../../../../review/utils';
 import { TagChoices } from '../TagChoices';
@@ -152,27 +152,24 @@ export function BatchEditor() {
                     aria-label={`移除待删标签 ${tag}`}
                     onClick={() => v.setField('removalTags', terms.filter((t) => t !== tag).join(', '))}
                   >
-                    {tag} ×
+                    {tag} <NavigationIcon name='close' />
                   </button>
                 ))}
                 {terms.length > 4 && <small>另 {terms.length - 4} 个</small>}
               </div>
             ) : (
-              <TagAutocomplete
+              <TagInput
                 key={v.tagInput}
+                field={v.tagInput}
                 id='editTags'
-                date={v.state?.config.danbooru_date}
-                enabled={v.mode === 'add'}
-                aria-labelledby='tagInputLabel'
+                name='editTags'
+                label={v.mode === 'remove' ? '待删标签' : '添加标签'}
+                externalLabel
+                suggest={v.mode === 'add'}
                 onFocus={() => setTyping(true)}
                 onBlur={() => setTyping(false)}
-                name='editTags'
                 rows={expanded ? 4 : 1}
                 placeholder='例如 white shirt, blue skirt…'
-                autoComplete='off'
-                spellCheck='false'
-                value={v.fields[v.tagInput]}
-                onValueChange={(value) => v.handleField(v.tagInput, value)}
               />
             )}
             <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
@@ -195,54 +192,17 @@ export function BatchEditor() {
           </div>
         )}
         <div id='replaceInputs' hidden={v.mode !== 'replace'}>
-          <label>
-            原标签
-            <input
-              id='oldTag'
-              name='oldTag'
-              autoComplete='off'
-              spellCheck='false'
-              value={v.fields.oldTag}
-              onChange={(event) => v.handleField('oldTag', event.target.value)}
-            />
-          </label>
-          <label>
-            新标签
-            <input
-              id='newTag'
-              name='newTag'
-              autoComplete='off'
-              spellCheck='false'
-              value={v.fields.newTag}
-              onChange={(event) => v.handleField('newTag', event.target.value)}
-            />
-          </label>
+          <TagInput field='oldTag' label='原标签' name='oldTag' />
+          <TagInput field='newTag' label='新标签' name='newTag' />
         </div>
         <div id='matchInputs' hidden={cleanup || v.mode !== 'match'}>
-          <label>
-            原标签／查找文本
-            <input
-              id='matchSearch'
-              autoComplete='off'
-              spellCheck='false'
-              value={v.fields.matchSearch}
-              onChange={(event) => v.handleField('matchSearch', event.target.value)}
-            />
-          </label>
-          <label>
-            编辑标签／替换为
-            <TagAutocomplete
-              as='input'
-              id='matchReplacement'
-              date={v.state?.config.danbooru_date}
-              enabled={v.fields.matchMode === 'exact'}
-              placeholder='留空则删除命中的整个标签'
-              autoComplete='off'
-              spellCheck='false'
-              value={v.fields.matchReplacement}
-              onValueChange={(value) => v.handleField('matchReplacement', value)}
-            />
-          </label>
+          <TagInput field='matchSearch' label='原标签／查找文本' />
+          <TagInput
+            field='matchReplacement'
+            label='编辑标签／替换为'
+            suggest={v.fields.matchMode === 'exact'}
+            placeholder='留空则删除命中的整个标签'
+          />
           <div className='fieldRow'>
             <label>
               匹配方式
@@ -296,12 +256,12 @@ export function BatchEditor() {
       >
         <div className={styles.search}>
           <label htmlFor='frequencySearch'>搜索标签</label>
-          <input
-            id='frequencySearch'
-            type='search'
+          <TagInput
+            field='frequencySearch'
+            label='搜索标签'
+            externalLabel
+            search
             placeholder='筛选可选标签'
-            value={v.fields.frequencySearch}
-            onChange={(event) => v.handleField('frequencySearch', event.target.value)}
           />
           <label htmlFor='frequencySearchMode'>匹配</label>
           <Select
@@ -380,18 +340,13 @@ export function BatchEditor() {
         >
           恢复原始打标 · {v.tags.targets.length} 张
         </button>
-        <label>
-          导出时额外删除
-          <textarea
-            id='dropTags'
-            name='dropTags'
-            rows={3}
-            placeholder='服装变体名称，精确匹配…'
-            spellCheck='false'
-            value={v.fields.dropTags}
-            onChange={(event) => v.handleField('dropTags', event.target.value)}
-          ></textarea>
-        </label>
+        <TagInput
+          field='dropTags'
+          label='导出时额外删除'
+          name='dropTags'
+          rows={3}
+          placeholder='服装变体名称，精确匹配…'
+        />
         <button id='saveDrop' disabled={v.processing} onClick={() => v.handleAction('saveDrop')}>
           保存清理列表
         </button>

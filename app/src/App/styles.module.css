@@ -733,7 +733,7 @@ body:global(.tagEditing) :global(#tagView) {
 :global(.tagSearchToolbar) > label {
   flex: 1 1 104px;
 }
-:global(.tagSearchToolbar) > label:first-child {
+:global(.tagSearchToolbar) > :first-child {
   flex: 2 1 136px;
 }
 :global(#tagFilters) hr {
@@ -749,7 +749,7 @@ body:global(.tagEditing) :global(#tagView) {
 :global(.fieldRow) > label {
   flex: 1;
 }
-:global(.filterCondition) > label:first-child {
+:global(.filterCondition) > :first-child {
   flex: 2;
 }
 :global(.tagVocabulary) {
@@ -909,8 +909,7 @@ body:global(.tagEditing) :global(#tagView) {
   grid-auto-columns: minmax(max-content, 1fr);
   gap: var(--review-space-2);
 }
-:global(#batchToolPanel) :global(#tagInputGroup),
-:global(#batchToolPanel) :global(#matchInputs) > label {
+:global(#batchToolPanel) :global(#tagInputGroup) {
   display: flex;
   width: 100%;
 }

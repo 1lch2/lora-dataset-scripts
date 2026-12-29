@@ -1,0 +1,47 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 4px;
+}
+.field label {
+  margin: 0;
+}
+.control {
+  display: flex;
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+.control :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+}
+.control > :is(input, textarea):enabled:has(+ .clear) {
+  padding-right: 34px;
+}
+.control input::-webkit-search-cancel-button {
+  display: none;
+}
+.control .clear {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-review-muted);
+}
+.control textarea:not([rows='1']) + .clear {
+  top: 5px;
+  transform: none;
+}
+.control .clear:hover {
+  background: var(--color-review-tint);
+  color: var(--color-review-accent);
+}
