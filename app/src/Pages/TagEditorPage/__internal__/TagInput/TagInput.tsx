@@ -20,7 +20,7 @@ export function TagInput({
   const { fields, handleField, state } = useReviewContext();
   const value = fields[field];
   const handleChange = (text: string) => handleField(field, text);
-  const shared = { ...props, id, value, autoComplete: 'off', spellCheck: false };
+  const shared = { ...props, className: 'reviewTagFont', id, value, autoComplete: 'off', spellCheck: false };
   const Field = rows ? 'textarea' : 'input';
   const control = (
     <span
@@ -34,6 +34,7 @@ export function TagInput({
         <TagAutocomplete
           {...shared}
           as={Field}
+          labelClassName='reviewTagFont'
           enabled={suggest}
           date={state?.config.danbooru_date}
           rows={rows}

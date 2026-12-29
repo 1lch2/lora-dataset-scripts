@@ -31,7 +31,7 @@ export function SingleEditor() {
           }
         />
       </details>
-      <p id='singleNotes' className='bad'>
+      <p id='singleNotes' className='bad reviewTagFont'>
         {v.tags.focused
           ? [
               ...(!v.tags.focused[1].tag_current ? ['标签已过期，请重新打标后再编辑。'] : []),

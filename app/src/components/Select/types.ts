@@ -8,6 +8,7 @@ export interface SelectProps<Value extends string> {
   value: Value;
   options: readonly SelectOption<Value>[];
   onChange: (value: Value) => void;
+  labelClassName?: string;
   disabled?: boolean;
   'aria-label'?: string;
 }

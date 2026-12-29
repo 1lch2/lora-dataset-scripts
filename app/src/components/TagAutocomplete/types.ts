@@ -11,6 +11,7 @@ export interface TagAutocompleteProps extends HTMLAttributes<TagField> {
   onAccept?: (text: string) => string;
   value: string;
   onValueChange: (value: string) => void;
+  labelClassName?: string;
   disabled?: boolean;
   autoComplete?: string;
   autoFocus?: boolean;

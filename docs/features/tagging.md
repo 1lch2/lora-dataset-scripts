@@ -7,6 +7,7 @@
 ## 入口与实现
 
 - [Header](../../app/src/App/__internal__/Header/Header.tsx)：打标 tab 位于裁切之后、标签编辑之前；未加载数据集时禁用。页头不再直接启动打标。
+- 打标结果和分级标签与[标签编辑](review-app.md)共用[标签字体样式](../../app/src/App/styles.module.css) `reviewTagFont`。项目随附 Fontsource 的 [Fira Sans 400 拉丁字符 WOFF2](../../app/public/assets/fonts/fira-sans/fira-sans-latin-400-normal.woff2) 和 [OFL 许可证](../../app/public/assets/fonts/fira-sans/OFL.txt)，中文回退到系统字体。字体范围核对于 2026-12-29。
 - [TaggingPage](../../app/src/Pages/TaggingPage/TaggingPage.tsx) 提供 WD EVA02 Large v3、PixAI v1.0 和混合打标。打标覆盖当前数据集全部已接受样本，需先处理待审裁框。有工作标签记录时，“重新打标”先弹出确认框，说明会覆盖标签编辑中已保存的修改和标签检查中已应用的修订。确认后才启动任务，取消或按 Esc 可关闭。已接受样本有有效工作标签记录时直接展示结果区。没有有效记录时居中显示模型、保留下限和开始按钮。任务结束后读取完整状态，显示左侧缩略图和右侧工作区，右侧顶部切换全部结果与当前图片，按需展开打标设置，点击“调整阈值”后选择写入范围。按数据集保留局部浏览状态。[结果区样式](../../app/src/Pages/TaggingPage/styles.module.css) 保留标签区最小高度，展开设置时由右栏整体滚动。读取失败可重试，任务部分失败时仍可查看有效结果。启动请求失败和后台任务失败均通过[工作台错误弹窗](review-app.md)展示详情。
 - [taggingUtils](../../app/src/Pages/TaggingPage/taggingUtils.ts) 有模型证据时根据原始分数和裁框冲突记录计算预览，否则直接展示工作标签。
 - [tagging.py](../../core/dataset_pipeline/tagging.py)：输入校验、双模型同图推理、完整证据保存、合并和源标签恢复。任一模型失败保留该样本原有标签并报告错误；任务逐样本写入，已成功样本不会因后续样本失败回滚。重新运行会重新请求全部已接受样本，不复用旧标签跳过推理。

@@ -121,7 +121,7 @@ export function TagEditorPage() {
                     }}
                   >
                     {i === 0 ? (include ? '包含 ' : '排除 ') : logic === 'all' ? '且 ' : '或 '}
-                    {term} <NavigationIcon name='close' />
+                    <span className='reviewTagFont'>{term}</span> <NavigationIcon name='close' />
                   </button>
                 ));
               })}

@@ -24,7 +24,9 @@ export function BatchEditor() {
     return tags.map((tag, index) => (
       <Fragment key={index}>
         {index > 0 && ', '}
-        <span data-tag-category={categoryOf(tag)}>{tag}</span>
+        <span className='reviewTagFont' data-tag-category={categoryOf(tag)}>
+          {tag}
+        </span>
       </Fragment>
     ));
   }
@@ -152,7 +154,7 @@ export function BatchEditor() {
                     aria-label={`移除待删标签 ${tag}`}
                     onClick={() => v.setField('removalTags', terms.filter((t) => t !== tag).join(', '))}
                   >
-                    {tag} <NavigationIcon name='close' />
+                    <span className='reviewTagFont'>{tag}</span> <NavigationIcon name='close' />
                   </button>
                 ))}
                 {terms.length > 4 && <small>另 {terms.length - 4} 个</small>}

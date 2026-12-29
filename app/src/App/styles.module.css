@@ -1,3 +1,17 @@
+@font-face {
+  font-family: 'Fira Sans';
+  src: url('/assets/fonts/fira-sans/fira-sans-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153;
+}
+
+:global(.reviewTagFont) {
+  font-family: 'Fira Sans', system-ui, sans-serif;
+  font-weight: 400;
+  font-variant-ligatures: none;
+}
+
 .page {
   display: contents;
 }
@@ -818,6 +832,7 @@ body:global(.tagEditing) :global(#tagView) {
   background: var(--color-review-canvas);
 }
 :global(#singleCaption) {
+  font-size: 14px;
   min-height: 160px;
   max-height: 350px;
 }

@@ -57,6 +57,7 @@ export function TagAutocomplete({
   onValueChange,
   onFocus,
   onBlur,
+  labelClassName,
   ...props
 }: TagAutocompleteProps) {
   const inputRef = useRef<TagField | null>(null);
@@ -262,7 +263,10 @@ export function TagAutocomplete({
                   onClick={() => accept(item)}
                   onMouseMove={() => setSelected(index)}
                 >
-                  <span className={styles.name} title={label}>
+                  <span
+                    className={labelClassName ? `${styles.name} ${labelClassName}` : styles.name}
+                    title={label}
+                  >
                     {label}
                   </span>
                   {used.has(item.tag.toLowerCase()) && <small>已用</small>}

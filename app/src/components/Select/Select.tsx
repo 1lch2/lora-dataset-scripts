@@ -12,6 +12,7 @@ export function Select<Value extends string>({
   value,
   options,
   onChange,
+  labelClassName,
   disabled,
   'aria-label': label,
 }: SelectProps<Value>) {
@@ -144,7 +145,10 @@ export function Select<Value extends string>({
         onBlur={() => setPopup(undefined)}
         onKeyDown={handleKeyDown}
       >
-        <span className={styles.value} title={selectedLabel}>
+        <span
+          className={labelClassName ? `${styles.value} ${labelClassName}` : styles.value}
+          title={selectedLabel}
+        >
           {selectedLabel}
         </span>
         <svg width='14' height='14' viewBox='0 0 16 16' fill='none' aria-hidden='true'>
@@ -187,7 +191,7 @@ export function Select<Value extends string>({
                   onPointerMove={() => setActiveIndex(index)}
                   onClick={() => handleChoose(index)}
                 >
-                  <span>{option.label}</span>
+                  <span className={labelClassName}>{option.label}</span>
                   {index === selectedIndex ? (
                     <svg width='14' height='14' viewBox='0 0 16 16' fill='none' aria-hidden='true'>
                       <path

@@ -481,6 +481,7 @@ export function TaggingPage() {
           </strong>
           <Select<RatingFilter>
             aria-label='打标图片分级'
+            labelClassName='reviewTagFont'
             value={ratingFilter}
             options={RATING_OPTIONS}
             onChange={handleRating}
@@ -508,7 +509,9 @@ export function TaggingPage() {
             >
               <img src={sample.image} alt='' loading='lazy' width={140} height={140} />
               <span>{sample.name}</span>
-              {sample.ratingTags.length ? <span>{sample.ratingTags.join(' · ')}</span> : null}
+              {sample.ratingTags.length ? (
+                <span className='reviewTagFont'>{sample.ratingTags.join(' · ')}</span>
+              ) : null}
             </button>
           ))}
         </div>
@@ -568,7 +571,10 @@ export function TaggingPage() {
                   <h2 className={styles.sampleName} title={selectedSample.name}>
                     {selectedSample.name}
                   </h2>
-                  <p>内容分级 · {selectedSample.ratingTags.join(' · ') || '未分级'}</p>
+                  <p>
+                    内容分级 ·{' '}
+                    <span className='reviewTagFont'>{selectedSample.ratingTags.join(' · ') || '未分级'}</span>
+                  </p>
                 </div>
               )}
               <div className={`${styles.toolbar} ${formStyles.controls}`}>
@@ -623,7 +629,7 @@ export function TaggingPage() {
                         style={score !== undefined ? scoreStyle(score) : undefined}
                       >
                         <span>
-                          {name}
+                          <span className='reviewTagFont'>{name}</span>
                           {!selectedSample && <span className={styles.chipScore}> [{count}]</span>}
                         </span>
                         {score !== undefined && (

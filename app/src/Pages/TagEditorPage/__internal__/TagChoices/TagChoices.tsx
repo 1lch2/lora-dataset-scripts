@@ -32,7 +32,7 @@ export function TagChoices({ frequency = false }: TagChoicesProps) {
               disabled={v.busy}
               onClick={removing ? handleToggleRemoval : () => v.tags.handleToggleFilter('hasTag', tag)}
             >
-              <span className='tagText'>{tag}</span>
+              <span className='tagText reviewTagFont'>{tag}</span>
               <span className='tagCount'>[{count}]</span>
             </button>
             {!removing && (
