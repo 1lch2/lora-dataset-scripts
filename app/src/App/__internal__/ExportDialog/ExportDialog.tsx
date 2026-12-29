@@ -151,12 +151,13 @@ function ExportCheck({ state, sources, samples, preview, output, problem }: Expo
     const boundary = file.image.lastIndexOf('/');
     const image = file.image.slice(boundary + 1);
     const folder = boundary < 0 ? '' : file.image.slice(0, boundary);
-    const replaced = file.originalName.includes('#');
-    const numbered = file.originalName.replaceAll('#', '_') !== image;
-    const changes = [replaced && '# → _', numbered && '重名加序号'].filter(Boolean).join(' · ');
-    return { ...file, sample: byKey.get(file.key)!, image, folder, replaced, numbered, changes };
+    const changes = [file.replaced && '替换', file.shortened && '缩短', file.numbered && '加序号']
+      .filter(Boolean)
+      .join(' · ');
+    return { ...file, sample: byKey.get(file.key)!, image, folder, changes };
   });
   const replaced = rows.filter((row) => row.replaced).length;
+  const shortened = rows.filter((row) => row.shortened).length;
   const numbered = rows.filter((row) => row.numbered).length;
   const unassigned = rows.filter((row) => !row.folder);
   const filters = [
@@ -213,11 +214,22 @@ function ExportCheck({ state, sources, samples, preview, output, problem }: Expo
                 <strong>{unassigned.length} 组未分档</strong>，图片和 TXT 将直接写入数据集根目录。
               </p>
             )}
-            {(replaced > 0 || numbered > 0) && (
+            {preview.unsafeFolders.length > 0 && (
+              <p className='bad'>
+                以下分档目录名可能影响 Kaggle 上传，导出时将保留原名。请在完整数据集的导出设置中修改 「
+                {preview.unsafeFolders.join('」、「')}」。
+              </p>
+            )}
+            {(replaced > 0 || shortened > 0 || numbered > 0) && (
               <p>
                 {replaced > 0 && (
                   <>
-                    <strong>{replaced} 组文件名</strong>中的 # 将替换为下划线（_）。
+                    <strong>{replaced} 组文件名</strong>将替换特殊字符或避开保留名称。
+                  </>
+                )}
+                {shortened > 0 && (
+                  <>
+                    为满足 Kaggle 的 248 字节路径限制，<strong>{shortened} 组文件名</strong>将缩短。
                   </>
                 )}
                 {numbered > 0 && (
@@ -275,7 +287,7 @@ function ExportCheck({ state, sources, samples, preview, output, problem }: Expo
                   <td title={row.sample.kind}>{row.sample.kind}</td>
                   <td title={`${row.image}\n${row.caption.split('/').pop()}`}>{row.image}</td>
                   <td title={row.folder || '未分档，保存在根目录'}>{row.folder || '根目录'}</td>
-                  <td>{row.changes || '—'}</td>
+                  <td title={row.changes}>{row.changes || '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -547,7 +559,10 @@ export function ExportDialog({ state }: ExportDialogProps) {
                         : '该数据集尚未导出，请将原有样本和本批新增样本一起分档并首次导出。'}
                     </p>
                   )}
-                  <p>导出时，图片和同名 TXT 文件名中的 # 会替换为下划线（_），原文件不变。</p>
+                  <p>
+                    导出时将文件名中的 {"[ ] { } # & ; '"} 等字符替换为下划线（_），并缩短过长的文件名。图片和
+                    TXT 同步改名，原文件不变。
+                  </p>
                   {picker.error && (
                     <p role='alert' className='bad'>
                       {picker.error.message}

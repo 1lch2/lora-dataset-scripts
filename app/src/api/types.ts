@@ -67,9 +67,13 @@ export interface ExportFile {
   originalName: string;
   image: string;
   caption: string;
+  replaced: boolean;
+  shortened: boolean;
+  numbered: boolean;
 }
 export interface ExportPreview {
   output: string;
+  unsafeFolders: string[];
   files: ExportFile[];
 }
 export interface RunInfo {

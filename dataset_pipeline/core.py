@@ -120,6 +120,58 @@ def _quality_folders(options):
     return {sample: folders[tier] for sample, tier in assignments.items()}
 
 
+KAGGLE_PATH_BYTES = 248
+KAGGLE_UNSAFE = re.compile(r"""[\\/:*?"<>|&;'#\[\]{}\x00-\x1f]""")
+KAGGLE_SKIPPED = re.compile(r'__MACOSX|\.DS_Store|__pycache__|PaxHeader')
+
+
+def _export_stem(stem):
+    # 保留中文和内部空格。先替换符号，再打断可能由下划线拼出的上传忽略标记。
+    stem = KAGGLE_UNSAFE.sub('_', stem)
+    stem = re.sub(r'^ +| +$', lambda match: '_' * len(match[0]), stem)
+    return KAGGLE_SKIPPED.sub(lambda match: match[0][:2] + '-' + match[0][2:], stem)
+
+
+def _export_image(folder, filename, caption_suffix, used_stems):
+    original = Path(filename)
+    stem = _export_stem(original.stem)
+    # Kaggle CLI 把根目录中的这些图片当作封面单独处理，会留下无配图的 TXT。
+    if not folder and stem.casefold() == 'dataset-cover-image' and original.suffix.lower() in (
+            '.png', '.jpg', '.jpeg', '.webp'):
+        stem += '_'
+
+    # ZIP 按整条相对路径的 UTF-8 字节数校验。给两种扩展名和重名序号都留出空间。
+    prefix = f'{folder}/' if folder else ''
+    suffix_bytes = max(len(original.suffix.encode()), len(caption_suffix.encode()))
+    limit = KAGGLE_PATH_BYTES - len(prefix.encode()) - suffix_bytes
+    encoded = stem.encode()
+
+    def fit(number):
+        available = limit - len(number)
+        if available < 1:
+            raise ValueError(f'分档目录过长，请缩短档名后再导出：{folder}')
+        if len(encoded) <= available:
+            return stem
+        trimmed = encoded[:available].decode('utf-8', 'ignore').rstrip(' .')
+        return trimmed if trimmed and not Path(trimmed).is_reserved() else '_'
+
+    # 同目录下不同扩展名的图片也会争用同一个 TXT。每次截短并加序号后重新检查。
+    directory = folder.casefold()
+    base = fit('')
+    key = directory, base.casefold()
+    index = used_stems.get(key, 1)
+    name = base
+    number = ''
+    while (directory, name.casefold()) in used_stems:
+        index += 1
+        number = f'_{index}'
+        name = fit(number) + number
+    used_stems[key] = index
+    used_stems.setdefault((directory, name.casefold()), 1)
+    image = Path(folder) / (name + original.suffix)
+    return image, stem != original.stem, len(encoded) + len(number) > limit, bool(number)
+
+
 @dataclass
 class _ExportPair:
     source: dict
@@ -128,6 +180,9 @@ class _ExportPair:
     original_name: str
     image: Path
     caption: Path
+    replaced: bool
+    shortened: bool
+    numbered: bool
 
 
 def _check_export_files(output, previous, pending):
@@ -845,25 +900,20 @@ class Run:
                 filename = f"{source['id']}_{candidate['id']}{image_path.suffix}"
                 caption_suffix = '.txt'
             folder = folders.get(f"{source['id']}/{candidate['id']}", '')
-            image = Path(folder) / filename.replace('#', '_')
-            # 替换后可能与已有文件同名，不同扩展名的图片也会争用同一个 TXT。
-            stem = image.stem
-            key = folder.casefold(), stem.casefold()
-            index = used_stems.get(key, 1)
-            while (folder.casefold(), image.stem.casefold()) in used_stems:
-                index += 1
-                image = image.with_stem(f'{stem}_{index}')
-            used_stems[key] = index
-            used_stems.setdefault((folder.casefold(), image.stem.casefold()), 1)
-            pairs.append(_ExportPair(source, candidate, image_path, filename, image, image.with_suffix(caption_suffix)))
+            image, replaced, shortened, numbered = _export_image(folder, filename, caption_suffix, used_stems)
+            pairs.append(_ExportPair(source, candidate, image_path, filename, image, image.with_suffix(caption_suffix),
+                                     replaced, shortened, numbered))
         return pairs
 
     def preview_export(self, options):
         output, folders = self.export_target(options)
         pairs = self._export_pairs(folders, verify_sources=False)
-        return {'output': str(output), 'files': [
+        # 分档目录由用户命名，增量更新时还可能锁定。只提示风险，不移动已登记的文件。
+        unsafe_folders = sorted(name for name in set(folders.values()) if name != _export_stem(name))
+        return {'output': str(output), 'unsafeFolders': unsafe_folders, 'files': [
             {'key': f"{pair.source['id']}/{pair.candidate['id']}", 'originalName': pair.original_name,
-             'image': pair.image.as_posix(), 'caption': pair.caption.as_posix()}
+             'image': pair.image.as_posix(), 'caption': pair.caption.as_posix(),
+             'replaced': pair.replaced, 'shortened': pair.shortened, 'numbered': pair.numbered}
             for pair in pairs
         ]}
 

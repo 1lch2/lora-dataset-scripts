@@ -382,6 +382,31 @@ class DatasetTests(unittest.TestCase):
             self.assertEqual(file_digest(output / f'{name}.JPG'), file_digest(folder / group / 'nested/Same Name.JPG'))
             self.assertEqual('manual edit' in (output / f'{name}.TXT').read_text(encoding='utf-8'), group == 'first')
 
+    def test_export_preview_keeps_pairs_unique_after_replacement_and_utf8_shortening(self):
+        folder = self.root / 'paired'
+        folder.mkdir()
+        for prefix, color in (('图[1]', 'red'), ('图{1}', 'blue')):
+            image = folder / (prefix + '夜' * 80 + '.JPEG')
+            Image.new('RGB', (100, 120), color).save(image)
+            image.with_suffix('.TXT').write_text(color, encoding='utf-8')
+        config = import_config({'directory': str(folder), 'identity': 'hero'}, self.config)
+        run, errors = import_sources(config)
+        self.assertFalse(errors)
+        settings = {'parent': '', 'tiers': [{'id': 'h', 'name': '高清', 'repeat': 3}],
+                    'assignments': {sid + '/full': 'h' for sid in run.data['sources']}}
+        preview = run.preview_export(settings)
+        self.assertEqual(run.export(settings), 2)
+        output = Path(preview['output'])
+        for index, pair in enumerate(preview['files']):
+            source = folder / pair['originalName']
+            image, caption = output / pair['image'], output / pair['caption']
+            self.assertTrue(pair['image'].startswith('3_高清/图_1_夜'))
+            self.assertLessEqual(len(pair['image'].encode('utf-8')), 248)
+            self.assertEqual(image.stem.endswith('_2'), index == 1)
+            self.assertEqual(caption, image.with_suffix('.TXT'))
+            self.assertEqual(file_digest(image), file_digest(source))
+            self.assertIn(source.with_suffix('.TXT').read_text(), caption.read_text(encoding='utf-8'))
+
     def test_image_only_import_keeps_original_format_after_manual_tagging(self):
         folder = self.root / 'pictures-only'
         folder.mkdir()

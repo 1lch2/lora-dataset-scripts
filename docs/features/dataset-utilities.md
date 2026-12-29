@@ -3,7 +3,7 @@ section_aliases:
   训练集导出入口和草稿确认: [导出训练集, 导出按钮不显示, missing_caption, guardDraft]
   导出设置、质量分档和未分档图片: [导出位置, dataset-ready, 平铺, 重复次数, lora-scripts, export_settings, ExportDialog]
   增量更新数据集与重做上批: [更新数据集, 追加导出, 增量导出, 初次合并导出, 重做替换, incremental_files]
-  导出检查、清单预览和文件名调整: [导出确认, 导出清单, preview_export, 井号替换, 原文件名, 文件重名]
+  导出检查、清单预览和文件名调整: [导出确认, 导出清单, preview_export, Kaggle, 井号替换, 方括号, 花括号, 原文件名, 文件重名, 文件名过长]
   工作标签、首个标签和角色触发词: [edit_caption, drop_tags, 角色标签, 作品名, 版权名, 分级标签]
   导出失败、覆盖与中断恢复: [Run.export, 导出覆盖, export_history, export_pending, 重新导出, 未登记文件]
   已导出数据集的标签频次与文件清单: [导出记录, ExportsPage, /api/exports, export_snapshot, completedExport]
@@ -45,7 +45,11 @@ section_aliases:
 
 [server.py](../../webui/server.py) 在 `/api/state` 返回各位置的登记摘要并记录可用样本的缩略图来源。`/image?kind=thumbnail` 带 `candidate` 时读取完整底图或按工作图裁框生成预览。预览请求核对当前运行目录和后台任务状态。
 
-[Run.preview_export 与 Run.export](../../dataset_pipeline/core.py) 共用 `_export_pairs`。开启 `preserve_filename` 的完整图沿用原名和扩展名，未替换底图时复制源文件，已替换时复制当前底图。新裁片使用生成名称和 PNG。先把文件名中的每个 `#` 替换为 `_`，再按目录检查主文件名冲突，图片和 TXT 同步加序号。正式导出还会核对源文件指纹和输出冲突。
+[Run.preview_export 与 Run.export](../../dataset_pipeline/core.py) 共用 `_export_pairs`。开启 `preserve_filename` 的完整图沿用原名和扩展名，未替换底图时复制源文件，已替换时复制当前底图。新裁片使用生成名称和 PNG。正式导出还会核对源文件指纹和输出冲突。
+
+普通导出、首次合并、增量追加和重做都由 `_export_image` 计算本次写入的文件名。[Kaggle 文件名规则](../../PREPROCESS.md#导出与中断恢复)应用于图片和 TXT 共用的主文件名。先替换特殊字符、避开上传器忽略的名称，再按分档目录和扩展名计算可用的 UTF-8 字节数。同目录重名时为序号留出空间，缩短后再次检查冲突。增量更新还会避开保留文件的主文件名。
+
+检查页按后端返回的 `replaced`、`shortened`、`numbered` 标记统计和筛选调整项。同一组可有多种调整。可能影响上传的自定义分档目录通过 `unsafeFolders` 提示，保持原名。
 
 ## 工作标签、首个标签和角色触发词
 
