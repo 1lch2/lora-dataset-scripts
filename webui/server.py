@@ -19,11 +19,13 @@ from dataset_pipeline.vision import model_cache
 from dataset_pipeline.core import DANBOORU_DATES, DEFAULTS, Run, asset, caption_tags, digest, is_rating_tag, run_lock
 from dataset_pipeline.costume_audit import prepare_costume_reference, validate_costume_description
 from dataset_pipeline.datasets import (
+    add_incremental, discard_incremental_redo, incremental_info, resume_incremental,
     dataset_thumbnail_options, delete_dataset, detect_source, export_detail, import_config, import_sources,
     list_datasets, list_exports, replace_source_image, update_dataset_copyright, upscale_source,
 )
 from dataset_pipeline.forge import ForgeClient
 from dataset_pipeline.geometry import default_scale, validate_box
+from dataset_pipeline.incremental_audit import incremental_references, validate_incremental_references
 from dataset_pipeline.feature_audit import edit_feature
 from dataset_pipeline.tag_audit import (AuditRetry, audit_run, audit_view, check_costume_conflict, clear_audit_results,
                                         clear_previous_audit_failures, confirmed_external_model,
@@ -66,6 +68,17 @@ def select_dataset_directory():
     return result.stdout or None
 
 
+def export_source_summary(source):
+    summary = {key: source[key] for key in ('id', 'group', 'relative', 'scale', 'error') if key in source}
+    summary.update(active=True, candidates=[])
+    for candidate in source['candidates']:
+        sample = {key: candidate[key] for key in ('id', 'kind', 'status', 'tag_current')}
+        if tag := candidate.get('tag'):
+            sample['tag'] = {key: tag[key] for key in ('image', 'tags', 'auto_removed') if key in tag}
+        summary['candidates'].append(sample)
+    return summary
+
+
 def audit_models(options, routing, target_count):
     """按单轮目标图统计分配数量，任务状态不携带请求配置或凭据。"""
     external_count = len(routing.versions) if routing else 0
@@ -80,6 +93,7 @@ def audit_models(options, routing, target_count):
 
 def make_server(directory=None, port=8765, config=None, model_setup=None, settings_path=None):
     directory = Path(directory).resolve() if directory is not None else None
+    incremental_id = None
     if directory is not None:
         with run_lock(directory):
             Run.load(directory).ensure_tag_files()
@@ -150,7 +164,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
         if models is None or not isinstance(options, dict):
             return options
         limits = {key: options[key] for key in ('concurrency', 'externalConcurrency', 'sam3Enabled',
-                                                'sam3BatchSize', 'manageLmStudio', 'actionAudit') if key in options}
+                                                'sam3BatchSize', 'manageLmStudio', 'actionAudit',
+                                                'incrementalReferences') if key in options}
         return {**models['local'], **limits, 'visual': options.get('visual', True),
                 'forbidden': options.get('forbidden', [])}
 
@@ -337,12 +352,26 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 oriented.convert('RGBA').save(data, format='PNG')
                 return data.getvalue()
 
-    def load_run(folder):
+    def load_run(folder, *, main=False):
         overrides = {key: template[key] for key in RUNTIME_KEYS} if settings_path else None
-        return Run.load(folder, config_overrides=overrides)
+        return Run.load(folder, config_overrides=overrides, incremental_id=None if main else incremental_id)
+
+    def check_scope(request):
+        requested = request.get('runDir', str(directory))
+        if (request.get('incrementalId') != incremental_id or not isinstance(requested, str)
+                or Path(requested).resolve() != directory):
+            raise ValueError('当前数据集或增量批次已变化，请刷新后重试')
+
+    def editable_run(request):
+        check_scope(request)
+        run = load_run(directory)
+        if run.data.get('incremental_batch', {}).get('export_pending'):
+            raise ValueError('增量更新已中断，请先继续本批更新')
+        return run
 
     def process_job(action, group=None, source_id=None, tagging=None, audit=None, audit_features=(), audit_retry=None,
                     costume_reference=None, specialty=None, routing=None, export_options=None, feature_batch=None):
+        nonlocal incremental_id
         try:
             with run_lock(directory):
                 run = load_run(directory)
@@ -432,7 +461,11 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             for s in run.data['sources'].values() for c in s['candidates']):
                         model_setup(run.config)
                     errors = run.tag_all() if action == "start_tag" else []
-                count = run.export(export_options) if action == "export" else None
+                count = None
+                if action == 'export':
+                    count = run.export(export_options)
+                    with mutex:
+                        incremental_id = None
             with mutex:
                 status = 'failed' if errors else 'complete'
                 if action == 'start_audit' and audit_stop.is_set():
@@ -444,7 +477,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
 
     def start_job(action, group=None, source_id=None, tagging=None, replace_confirmed=False, audit=None,
                   feature_id=None, audit_retry=None, costume_selection=None, costume_description=None, feature_ids=None,
-                  specialty_request=None, batch_request=None, export_request=None):
+                  specialty_request=None, batch_request=None, request=None):
         costume = action == 'start_costume_audit'
         if costume or specialty_request is not None:
             action = 'start_audit'
@@ -460,20 +493,20 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     return
                 raise ValueError("已有任务正在运行")
             with run_lock(directory):
-                run = load_run(directory)
+                run = editable_run(request or {})
+                if action == 'sync_sources' and incremental_id is not None:
+                    raise ValueError('增量数据已保留工作副本，无需同步原始目录')
                 audit_features, costume_reference, audit_total = [], None, 0
                 feature_batch = None
                 models = []
                 specialty = routing = None
                 export_options = None
-                if action == 'export' and export_request is not None:
-                    if 'runDir' in export_request and export_request['runDir'] != str(directory):
-                        raise ValueError('当前数据集已变化，请刷新后重试')
-                    if 'exportSettings' in export_request:
-                        export_options = export_request['exportSettings']
+                if action == 'export':
+                    if 'exportSettings' in request:
+                        export_options = request['exportSettings']
                         if not isinstance(export_options, dict):
                             raise ValueError('导出设置无效')
-                        run.export_target(export_options)
+                    run.export_target(export_options)
                 if specialty_request is not None:
                     requested = specialty_request.get('runDir')
                     if not isinstance(requested, str) or Path(requested).resolve() != directory:
@@ -497,6 +530,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     if (selected_ids or audit_retry or costume) and isinstance(audit, dict):
                         audit = {**audit, 'visual': True}
                     audit = validate_audit_options(audit_options(audit))
+                    validate_incremental_references(run, audit, bool(selected_ids or costume or batch_request
+                                                                    or (audit_retry and audit_retry.category != 'anomaly')))
                     indices = None
                     if audit_retry:
                         saved = migrate_audit(run.data.get('tag_audit', {}))
@@ -576,6 +611,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         raise ValueError("请先完成所有接受样本的打标")
             audit_stop.clear()
             job.update(id=secrets.token_hex(8), status="running", action=action, errors=[], count=None,
+                       incremental=incremental_id is not None,
                        total=audit_total, done=0, explicitTagging=tagging is not None,
                        auditFeature=audit_features[0] if audit_features else None, auditModels=models,
                        auditStage='', auditProgress=None,
@@ -746,6 +782,20 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     with mutex:
                         run = load_run(directory)
                         data = run.data
+                        data.pop('incremental_batch', None)
+                        data.pop('last_incremental', None)
+                        data.pop('incremental_files', None)
+                        extra_sources = []
+                        if run.base_data is not None:
+                            info = incremental_info(run.base_data)
+                            info['references'] = incremental_references(run)
+                            if info['redo']:
+                                info['previousFiles'] = run.base_data['incremental_files']
+                            if not info['hasExport']:
+                                extra_sources = [s for s in run.base_data['sources'].values() if s.get('active', True)]
+                            data['incremental'] = info
+                            for key in ('id', 'directory', 'recursive', 'skipped', 'redo', 'redo_baseline'):
+                                data.pop(key, None)
                         if 'tag_audit' in data or system['model_settings'] is not None:
                             audit = audit_view(run)
                             if system['model_settings'] is not None:
@@ -771,7 +821,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                                                      'count': len(batch['rows'])}
                         # 分档页一次展示多张图片，复用本次读取的路径和裁框，避免每张缩略图重读所有工作 TXT。
                         export_thumbnails.clear()
-                        for source in data["sources"].values():
+                        for source in [*data["sources"].values(), *extra_sources]:
                             source['candidates'] = [c for c in source.get('candidates', []) if c['status'] != 'rejected']
                             for candidate in source.get("candidates", []):
                                 if source.get('active', True) and candidate['status'] == 'accepted':
@@ -784,6 +834,14 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                                 if tag := candidate.get('tag'):
                                     tag['ratingTags'] = [t.strip().lower() for t in tag['tags'] if is_rating_tag(t)]
                                     tag['tags'] = caption_tags(tag['tags'])
+                        if run.base_data is not None:
+                            if extra_sources:
+                                # 首次分档只需样本和状态，不把主数据集的模型分数、编辑历史再次发给页面。
+                                info['baseSources'] = [export_source_summary(s) for s in extra_sources]
+                            for item in info['references']:
+                                source = run.base_data['sources'][item['source']]
+                                candidate = next(c for c in source['candidates'] if c['id'] == item['candidate'])
+                                export_thumbnails[directory, item['source'], item['candidate']] = candidate['tag']['image'], None
                         self.reply(200, data)
                 elif route.path == "/api/job":
                     with mutex:
@@ -817,6 +875,9 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         self.reply(200, thumbnail, "image/png")
                         return
                     run = load_run(folder)
+                    if kind == 'tag' and run.base_data is not None and query['source'][0] not in run.data['sources']:
+                        # 原样本只供参考图预览，编辑接口始终使用增量范围。
+                        run = Run(folder, run.base_data)
                     source = run.locate(query["source"][0])
                     if kind in ("original", "working"):
                         relative = source[kind]
@@ -831,7 +892,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 self.reply(400, {"error": str(error)})
 
         def do_POST(self):
-            nonlocal directory
+            nonlocal directory, incremental_id
             # A local website cannot trigger edits, model calls or arbitrary file writes.
             if not self.valid_host() or self.headers.get("X-Review-Token") != token:
                 self.reply(403, {"error": "审核会话无效，请刷新页面"})
@@ -839,6 +900,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
             if not self.path.startswith('/api/danbooru/') and self.path not in ("/api/settings", "/api/edit", '/api/analysis/start', '/api/analysis/cancel', '/api/lora/rename',
                                  '/api/datasets/select-directory', '/api/datasets/import', '/api/datasets/open',
                                  '/api/datasets/delete', '/api/datasets/copyright',
+                                 '/api/datasets/incremental', '/api/datasets/incremental/open',
+                                 '/api/datasets/incremental/discard',
                                  '/api/denoise/start', '/api/denoise/models', '/api/tag-audit/feature',
                                  '/api/scunet/start', '/api/audit/models',
                                  '/api/detection-models/status', '/api/detection-models/download',
@@ -897,7 +960,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         if job['status'] == 'running':
                             raise ValueError('任务正在运行，完成后可编辑特征')
                         with run_lock(directory):
-                            result = edit_feature(load_run(directory), data)
+                            result = edit_feature(editable_run(data), data)
                     self.reply(200, {'ok': True, 'result': result})
                     return
                 if self.path == '/api/settings':
@@ -986,8 +1049,37 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         cleared = directory is not None and directory.resolve() == Path(requested).resolve()
                         if cleared:
                             directory = None
+                            incremental_id = None
                             job.update(id=None, status='idle', action=None, errors=[], count=None, auditStage='', auditProgress=None)
                     self.reply(200, {'ok': True, 'currentDeleted': cleared})
+                    return
+                if self.path.startswith('/api/datasets/incremental'):
+                    if analysis_only:
+                        raise ValueError('请在审核模式管理数据集')
+                    with mutex:
+                        if job['status'] == 'running':
+                            raise ValueError('任务正在运行，完成后可处理增量数据')
+                        requested = data.get('runDir')
+                        if not isinstance(requested, str) or requested not in {d['runDir'] for d in list_datasets(directory)['datasets']}:
+                            raise ValueError('数据集不存在，请刷新列表')
+                        selected = Path(requested)
+                        with run_lock(selected):
+                            run = load_run(selected, main=True)
+                            if self.path.endswith('/discard'):
+                                discard_incremental_redo(run, data.get('id'))
+                                changed = selected == directory and incremental_id == data.get('id')
+                                if changed:
+                                    incremental_id = None
+                                    job.update(id=None, status='idle', action=None, errors=[])
+                                self.reply(200, {'ok': True, 'currentChanged': changed})
+                                return
+                            if self.path.endswith('/open'):
+                                info = resume_incremental(run, data.get('id'))
+                            else:
+                                info = add_incremental(run, data.get('directory'), data.get('recursive', False))
+                        directory, incremental_id = selected, info['id']
+                        job.update(id=None, status='idle', action=None, errors=[], count=None, auditStage='', auditProgress=None)
+                    self.reply(200, {'ok': True, 'runDir': requested, 'incremental': info})
                     return
                 if self.path in ('/api/datasets/import', '/api/datasets/open'):
                     if analysis_only:
@@ -1001,7 +1093,9 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             with run_lock(selected):
                                 if not (selected / 'manifest.json').is_file():
                                     Run(selected, {'version': 1, 'config': config, 'sources': {}}).save()
-                                imported = load_run(selected)
+                                imported = load_run(selected, main=True)
+                                if imported.data.get('incremental_batch', {}).get('export_pending'):
+                                    raise ValueError('增量更新已中断，请先继续本批更新')
                                 imported.config.update(crop_mode=config['crop_mode'], import_captions=config['import_captions'],
                                                        recursive=config['recursive'])
                                 if 'copyright' in data:
@@ -1015,10 +1109,13 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                                 raise ValueError('数据集不存在，请刷新列表')
                             selected = Path(requested)
                             with run_lock(selected):
-                                load_run(selected).ensure_tag_files()
+                                imported = load_run(selected, main=True)
+                                imported.ensure_tag_files()
                         directory = selected
+                        incremental_id = None
                         job.update(id=None, status='idle', action=None, errors=[], count=None, auditStage='', auditProgress=None)
-                        start_job('sync_sources')
+                        if not imported.data.get('incremental_batch', {}).get('export_pending'):
+                            start_job('sync_sources')
                     self.reply(202, {'ok': True, 'runDir': str(directory)})
                     return
                 if directory is None:
@@ -1045,7 +1142,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         options = data.get('exportSettings')
                         if not isinstance(options, dict):
                             raise ValueError('导出设置无效')
-                        result = load_run(directory).preview_export(options)
+                        result = editable_run(data).preview_export(options)
                     self.reply(200, {'ok': True, 'result': result})
                     return
                 if action == 'describe_costume':
@@ -1055,7 +1152,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             raise ValueError('当前数据集已变化，请刷新后重试')
                         if job['status'] == 'running':
                             raise ValueError('任务正在运行，完成后可生成服装描述')
-                        run = load_run(directory)
+                        run = editable_run(data)
                         external = data.get('externalConsent')
                         credential = data.get('credential')
                         if external is not None:
@@ -1084,7 +1181,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                               'retry_audit_samples', 'retry_audit_failed'):
                     data['previewExternal'] = preview
                 if action == 'start_specialty_audit':
-                    result = start_job(action, specialty_request=data)
+                    result = start_job(action, specialty_request=data, request=data)
                     self.reply(200 if preview else 202, {'ok': True, 'result': result or {}})
                     return
                 if action in ('start_tag', 'export', 'sync_sources', 'start_upscale', 'start_detect',
@@ -1132,13 +1229,13 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         data.get('replaceConfirmed', False), data.get('audit'), feature_id, audit_retry=retry,
                         costume_selection=data.get('costumeReference'), costume_description=data.get('costumeDescription'),
                         feature_ids=data.get('featureIds'), batch_request=data if batch else None,
-                        export_request=data if action == 'export' else None)
+                        request=data)
                     self.reply(200 if preview else 202, {"ok": True, "result": result or {}})
                     return
                 with mutex, run_lock(directory):
                     if job["status"] == "running":
                         raise ValueError("任务正在运行，完成后可继续编辑")
-                    run = load_run(directory)
+                    run = editable_run(data)
                     action = data["action"]
                     if action in ('apply_audit', 'ignore_audit', 'undo_audit'):
                         result = edit_audit(run, data)

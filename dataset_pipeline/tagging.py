@@ -184,7 +184,7 @@ def restore_captions(run):
         raise ValueError('仅完整打标数据集支持重新导入源 TXT')
     targets = []
     for source in run.data['sources'].values():
-        if not source.get('active', True):
+        if not source.get('active', True) or source.get('managed_copy'):
             continue
         if source.get('original_backup'):
             raise ValueError('存在已替换底图，请先恢复原始图后再导入源 TXT')

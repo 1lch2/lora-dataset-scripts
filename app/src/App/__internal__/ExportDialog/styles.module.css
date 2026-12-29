@@ -104,6 +104,22 @@
   padding-top: var(--review-space-2);
   border-top: 1px solid var(--color-review-line);
 }
+.notices summary {
+  cursor: pointer;
+  font-weight: 500;
+  list-style: none;
+}
+.notices summary::before {
+  content: '›';
+  display: inline-block;
+  margin-right: var(--review-space-2);
+}
+.notices details[open] summary::before {
+  transform: rotate(90deg);
+}
+.notices details div {
+  font-size: var(--review-text-xs);
+}
 .fileList {
   overflow: auto;
   border: 1px solid var(--color-review-line);
@@ -138,6 +154,9 @@
 }
 .fileList th:nth-child(2) {
   width: 84px;
+}
+.fileList th.combinedKind:nth-child(2) {
+  width: 120px;
 }
 .fileList th:nth-child(4) {
   width: 108px;

@@ -10,6 +10,10 @@ export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
 
   const path = v.state?.config.input_dir;
   const name = path?.split(/[\\/]/).filter(Boolean).at(-1);
+  const batch = v.state?.incremental;
+  const batchName = batch?.directory.split(/[\\/]/).filter(Boolean).at(-1);
+  const type = v.state?.config.crop_mode === 'prepared' ? '图片 + TXT' : '原始素材';
+  const scope = batch ? '本批增量图片' : '当前数据集全部图片';
   const errors = v.sources.filter((s) => s.error).length;
   return (
     <section className={`${styles.manager} ${styles.compactManager}`} aria-label='当前数据集与处理'>
@@ -25,11 +29,13 @@ export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
         >
           <path d='M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z' />
         </svg>
-        <strong className={styles.currentPath} title={path}>
+        <strong className={styles.currentPath} title={batch ? `${path}\n新增来源：${batch.directory}` : path}>
           {name || path}
+          {batch && ` · ${batchName || batch.directory}`}
         </strong>
         <span className={styles.badge}>
-          {v.state?.config.crop_mode === 'prepared' ? '图片 + TXT' : '原始素材'}
+          {batch ? '增量数据' : type}
+          {batch?.redo && ' · 重做'}
         </span>
         <span className={styles.stats} id='stageStatus'>
           {v.sources.length} 张源图 · {v.samples.length} 份样本
@@ -43,7 +49,7 @@ export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
       </div>
       {v.stage === 'crop' && v.state?.datasetLoaded && v.state.config.crop_mode !== 'prepared' ? (
         <div className={styles.processing}>
-          <span className='hint'>全部图片</span>
+          <span className='hint'>{batch ? '仅本批图片' : '全部图片'}</span>
           <div className={styles.processingAction}>
             <button
               id='upscaleDataset'
@@ -63,8 +69,8 @@ export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
                 ？
               </button>
               <span id='upscaleHelp' role='tooltip' className={formStyles.tooltip}>
-                作用于当前数据集全部图片，不受筛选影响。总像素不足 1024² × 80% 时放大 1.5
-                倍；此步骤独立执行，不自动识别主体或生成裁切候选。
+                作用于{scope}，不受筛选影响。总像素不足 1024² × 80% 时放大 1.5
+                倍。此步骤独立执行，不自动识别主体或生成裁切候选。
               </span>
             </span>
           </div>
@@ -87,14 +93,13 @@ export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
                 ？
               </button>
               <span id='detectHelp' role='tooltip' className={formStyles.tooltip}>
-                对当前数据集全部图片识别主体并生成裁切候选，不受筛选影响。此步骤独立执行，不自动超分或打标。
+                对{scope}识别主体并生成裁切候选，不受筛选影响。此步骤独立执行，不自动超分或打标。
               </span>
             </span>
           </div>
         </div>
       ) : null}
       <div className={styles.processing}>
-        {' '}
         <button
           id='openWorkdir'
           className='withIcon'
@@ -105,16 +110,18 @@ export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
           <NavigationIcon name='folderOpen' />
           打开工作目录
         </button>
-        <button
-          id='refresh'
-          className='withIcon'
-          title='同步目录文件和已保存记录，不执行图片处理'
-          disabled={v.processing || !v.state?.datasetLoaded}
-          onClick={() => v.handleAction('refresh')}
-        >
-          <NavigationIcon name='refresh' />
-          同步
-        </button>
+        {!batch && (
+          <button
+            id='refresh'
+            className='withIcon'
+            title='同步目录文件和已保存记录，不执行图片处理'
+            disabled={v.processing || !v.state?.datasetLoaded}
+            onClick={() => v.handleAction('refresh')}
+          >
+            <NavigationIcon name='refresh' />
+            同步
+          </button>
+        )}
       </div>
     </section>
   );

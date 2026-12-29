@@ -29,6 +29,8 @@ import { AuditSampleActions } from './__internal__/AuditSampleActions';
 import { AuditProgress } from './__internal__/AuditProgress';
 import { AuditSettings } from './__internal__/AuditSettings';
 import { AuditUploadDialog } from './__internal__/AuditUploadDialog';
+import { IncrementalReferences } from './__internal__/IncrementalReferences';
+import type { ReferenceChoice } from './__internal__/IncrementalReferences';
 import { SpecialtyAudit } from './__internal__/SpecialtyAudit';
 import { matchesExternalFilter } from './externalFilter';
 import { getDatasetModels } from '../../review/models';
@@ -53,6 +55,7 @@ const CATEGORY_LABELS = {
   angle: '拍摄角度',
   action: '动作',
   composition: '构图、角度与动作',
+  reference: '原数据集参考图',
   count: '人物数量',
   rule: '数据集规则',
   feature: '核心特征',
@@ -174,6 +177,7 @@ interface AuditConfirmationDialogProps {
 }
 
 function AuditConfirmationDialog({ confirmation, disabled, onClose }: AuditConfirmationDialogProps) {
+  const incremental = useReviewContext().state?.incremental;
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const summary = useId();
@@ -204,7 +208,7 @@ function AuditConfirmationDialog({ confirmation, disabled, onClose }: AuditConfi
           <>
             <p id={summary}>
               将清空「{SECTIONS[confirmation.mode].title}」的「{clearLabel}」中
-              {confirmation.category === 'all'
+              {confirmation.category === 'all' || (incremental && confirmation.category === 'composition')
                 ? ''
                 : `「${CATEGORY_LABELS[confirmation.category]}」类型的`}{' '}
               {confirmation.count} 项检查记录。
@@ -525,6 +529,11 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
   const featureMode = mode === 'feature' && !!feature;
   const compositionMode = mode === 'feature' && !feature;
   const sharedAudit = anomalyMode || compositionMode;
+  const incremental = v.state?.incremental;
+  const supplementTitle = incremental ? '构图、角度、动作与参考图' : CATEGORY_LABELS.composition;
+  const [referenceChoices, setReferenceChoices] = useState<ReferenceChoice[]>(
+    () => audit?.options?.incrementalReferences ?? [],
+  );
   const costumeMode = mode === 'costume';
   const sharedModels = v.settings.data?.values.model_settings;
   const [checks, setChecks] = useState(() => ({
@@ -541,8 +550,12 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
       ...(sharedModels ?? getDatasetModels(audit)).local,
       ...checks,
       forbidden: audit?.options?.forbidden ?? [],
+      incrementalReferences:
+        incremental && sharedAudit && !auxSection && checks.visual && referenceChoices.length
+          ? referenceChoices
+          : undefined,
     }),
-    [sharedModels, audit, checks],
+    [sharedModels, audit, checks, incremental, sharedAudit, auxSection, referenceChoices],
   );
   const modelSection = compositionMode && !auxSection ? 'anomaly' : section;
   const modelSummary = useMemo(
@@ -617,7 +630,8 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
   const supplements = useMemo(
     () =>
       audit?.findings?.filter(
-        (finding) => finding.action === 'add' && ['framing', 'angle', 'action'].includes(finding.category),
+        (finding) =>
+          finding.action === 'add' && ['framing', 'angle', 'action', 'reference'].includes(finding.category),
       ) ?? [],
     [audit?.findings],
   );
@@ -746,7 +760,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
     !!v.job.auditCostume === costumeMode &&
     !!v.job.auditFeature === featureMode;
   const stopMutation = useMutation({
-    mutationFn: (jobId: string) => updateReview({ action: 'stop_audit', jobId }, v.session.token),
+    mutationFn: (jobId: string) => updateReview({ action: 'stop_audit', jobId }, v.session.token, v.state),
     onSuccess: () => client.invalidateQueries({ queryKey: ['job'] }),
     onError: (error: Error) => v.showToast(error.message, 'error'),
   });
@@ -780,7 +794,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
         });
         if (!ready) return;
       }
-      return updateReview(data, v.session.token);
+      return updateReview(data, v.session.token, v.state);
     },
     onMutate: () => v.setDatasetSwitching(true),
     onSuccess: async (response, data) => {
@@ -851,11 +865,11 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
   });
   const featureMutation = useMutation({
     mutationFn: (edit: FeatureEdit) => {
-      const runDir = v.state!.config.run_dir;
+      const state = v.state!;
       const token = v.session.token;
-      if (edit.action === 'delete') return deleteAuditFeature(runDir, edit.feature.id, token);
-      if (edit.feature) return updateAuditFeature(runDir, edit.feature.id, edit.fields, token);
-      return addAuditFeature(runDir, edit.fields, token);
+      if (edit.action === 'delete') return deleteAuditFeature(state, edit.feature.id, token);
+      if (edit.feature) return updateAuditFeature(state, edit.feature.id, edit.fields, token);
+      return addAuditFeature(state, edit.fields, token);
     },
     onMutate: () => v.setDatasetSwitching(true),
     onSuccess: async (response, edit) => {
@@ -878,7 +892,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
     }) => {
       const external = model && confirmedExternalRequest(model);
       return describeAuditCostume(
-        v.state!.config.run_dir,
+        v.state!,
         reference,
         options,
         v.session.token,
@@ -908,7 +922,12 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
     mutationFn: (data: AuditEditRequest) =>
       request<{ result: TagAuditExternalPreview }>(
         '/api/edit',
-        { ...data, action: 'preview_external_audit', auditAction: data.action },
+        {
+          ...data,
+          incrementalId: v.state?.incremental?.id,
+          action: 'preview_external_audit',
+          auditAction: data.action,
+        },
         v.session.token,
       ),
     onMutate: () => v.setDatasetSwitching(true),
@@ -1003,6 +1022,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
 
   function handleAuditRequest(data: AuditEditRequest) {
     if (
+      !options.incrementalReferences &&
       audit?.externalFilter &&
       audit.costumeDescriptionModel &&
       (data.action !== 'start_audit' || data.featureIds || options.visual)
@@ -1180,7 +1200,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
     if (!hasRun) {
       if (costumeMode) return '在右侧选择参考图，确认服装描述后运行检查。';
       if (featureMode) return '当前特征尚未检查。';
-      if (compositionMode) return '运行视觉检查后，这里会显示构图、角度与动作的补标建议。';
+      if (compositionMode) return `运行视觉检查后，这里会显示${supplementTitle}的补标建议。`;
       return '在右侧确认禁用标签和检查范围后，点击「运行检查，不改标签」。';
     }
     if (!defaultView || pending) return '当前筛选没有匹配项';
@@ -1234,7 +1254,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
           {anomalyMode ? <span>待处理 {pending} 项</span> : null}
           {compositionMode ? (
             <span>
-              {CATEGORY_LABELS.composition} · 待补标 {pending} 项
+              {supplementTitle} · 待补标 {pending} 项
             </span>
           ) : null}
           {status !== 'uncertain' && uncertain.length ? (
@@ -1261,6 +1281,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
                   { value: 'action', label: CATEGORY_LABELS.action },
                   { value: 'count', label: CATEGORY_LABELS.count },
                   { value: 'rule', label: CATEGORY_LABELS.rule },
+                  ...(incremental ? [{ value: 'reference' as const, label: CATEGORY_LABELS.reference }] : []),
                 ]}
               />
             </label>
@@ -1558,7 +1579,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
                   value={feature?.id || ''}
                   onChange={handleFeatureChange}
                   options={[
-                    { value: '', label: CATEGORY_LABELS.composition },
+                    { value: '', label: supplementTitle },
                     ...features.map((item) => ({ value: item.id, label: item.name })),
                   ]}
                 />
@@ -1747,6 +1768,15 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
               </div>
             </fieldset>
           ) : null}
+          {sharedAudit && incremental && !form && (
+            <IncrementalReferences
+              samples={incremental.references}
+              choices={referenceChoices}
+              disabled={disabled}
+              visual={options.visual}
+              onChange={setReferenceChoices}
+            />
+          )}
           {anomalyMode && (
             <div className={styles.detail}>
               <p>
@@ -1760,14 +1790,14 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
                   handleSectionChange('feature');
                 }}
               >
-                查看{CATEGORY_LABELS.composition}补标（
+                查看{supplementTitle}补标（
                 {supplements.filter((item) => item.status === 'pending').length}）
               </button>
             </div>
           )}
           {compositionMode && !form && (
             <div className={styles.detail}>
-              <p>无需参考图。与「错标检查」共用一轮视觉检查，已运行时可直接审核补标建议。</p>
+              <p>与「错标检查」共用一轮视觉检查，已运行时可直接审核补标建议。</p>
               <button type='button' disabled={disabled} onClick={() => handleSectionChange('anomaly')}>
                 查看错标、失败和不确定样本
               </button>
@@ -1777,7 +1807,10 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
           {costumeMode ? (
             <p>检查当前数据集中除标准服装参考图外的有效标签样本。</p>
           ) : (
-            <p>范围为当前数据集全部 {eligible} 份有效标签样本，独立于标签页筛选。</p>
+            <p>
+              范围为{incremental ? '本批增量数据' : '当前数据集'}全部 {eligible}{' '}
+              份有效标签样本，独立于标签页筛选。
+            </p>
           )}
           {blockedFeatures.length ? (
             <p role='status'>
@@ -1814,9 +1847,12 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
                     : '运行检查，不改标签'}
             </button>
           )}
-          {audit?.costumeDescriptionModel && audit.externalFilter && (!sharedAudit || options.visual) && (
-            <p>启动前将预览符合条件的图片，可确认发送或全部使用本地模型。</p>
-          )}
+          {!options.incrementalReferences &&
+            audit?.costumeDescriptionModel &&
+            audit.externalFilter &&
+            (!sharedAudit || options.visual) && (
+              <p>启动前将预览符合条件的图片，可确认发送或全部使用本地模型。</p>
+            )}
           {anomalyMode && audit?.samples ? (
             <p>
               最近一轮：检查 {audit.samples.length} 份 · 部分不确定 {uncertain.length} 份。

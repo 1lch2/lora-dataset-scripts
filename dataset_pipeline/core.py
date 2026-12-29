@@ -216,6 +216,8 @@ def run_lock(directory):
 
 
 class Run:
+    base_data: dict | None = None
+
     def __init__(self, directory, data, client=None, analyzer=None):
         self.directory = Path(directory).resolve()
         self.data = data
@@ -230,7 +232,7 @@ class Run:
         self.analyzer = analyzer
 
     @classmethod
-    def load(cls, directory, config_overrides=None, **kwargs):
+    def load(cls, directory, config_overrides=None, *, incremental_id=None, **kwargs):
         data = json.loads((Path(directory) / "manifest.json").read_text(encoding="utf-8"))
         if data.get("version") != 1:
             raise ValueError("不支持的运行记录版本")
@@ -238,11 +240,55 @@ class Run:
             data['config'].update(config_overrides)
         run = cls(directory, data, **kwargs)
         run.read_tag_files()
+        if incremental_id is not None:
+            run.open_incremental(incremental_id)
         return run
+
+    def open_incremental(self, batch_id):
+        """复用审核和打标流程，只有更新导出时才能把本批样本并入主记录。"""
+        batch = self.data.get('incremental_batch')
+        if not batch or batch['id'] != batch_id:
+            raise ValueError('增量批次已变化，请刷新后重试')
+        self.base_data = self.data
+        self.config = {**self.config, 'crop_mode': 'manual', 'import_captions': False}
+        self.data = {'version': 1, 'config': self.config, **batch}
+        for key in ('export_dir', 'export_settings', 'exports', 'export_history'):
+            if key in self.base_data and key not in batch:
+                self.data[key] = copy.deepcopy(self.base_data[key])
+        self.read_tag_files()
+
+    def finish_incremental(self):
+        """导出落盘后一次性提交新样本、导出登记和仅限本地的图片选择。"""
+        base = self.base_data
+        base['sources'].update(self.data['sources'])
+        for key in ('exports', 'export_dir', 'export_history', 'export_settings', 'export_snapshot', 'incremental_files'):
+            base[key] = self.data[key]
+        base['last_incremental'] = {key: self.data[key] for key in
+                                    ('id', 'directory', 'recursive', 'skipped', 'tag_audit', 'tagging_options',
+                                     'drop_tags_override') if key in self.data}
+        base['last_incremental']['source_ids'] = list(self.data['sources'])
+        local_only = self.data.get('tag_audit', {}).get('localOnly')
+        if local_only or (self.data.get('redo') and 'tag_audit' in base):
+            audit = base.setdefault('tag_audit', {'findings': [], 'batches': []})
+            audit['localOnly'] = [item for item in audit.get('localOnly', [])
+                                  if item['source'] not in self.data['sources']] + (local_only or [])
+        del base['incremental_batch']
+        self.data = base
+        self.config = base['config']
+        self.base_data = None
+        self.save()
 
     def save(self):
         self.data["updated_at"] = time.time()
-        atomic_json(self.directory / "manifest.json", self.data)
+        if self.base_data is None:
+            atomic_json(self.directory / "manifest.json", self.data)
+            return
+        # 主记录仍能单独打开和导出，每次续做应读取最新的主导出位置和分档。
+        inherited = {'config', 'version', 'export_history', 'exports', 'export_snapshot'}
+        if 'export_pending' not in self.data and not self.data.get('redo'):
+            inherited.update(('export_settings', 'export_dir'))
+        self.base_data['incremental_batch'] = {k: v for k, v in self.data.items() if k not in inherited}
+        atomic_json(self.directory / "manifest.json", self.base_data)
 
     def read_tag_files(self):
         """Sidecar captions are the editable source of truth; retain model history."""
@@ -266,6 +312,10 @@ class Run:
         return source.get('preserve_filename', self.config.get('crop_mode') in ('manual', 'prepared'))
 
     def write_tag_file(self, tag):
+        # 原图和派生图片由内容键定位、只读复用。重做中所有可写 TXT（含重新打标）独立保存。
+        if self.base_data is not None and self.data.get('redo'):
+            relative = Path(tag['image']).with_suffix('.txt')
+            tag['caption'] = (Path('captions') / self.data['id'] / relative).as_posix()
         path = self.tag_file(tag)
         content = ", ".join(tag["tags"]) + "\n"
         if path.is_file() and path.read_text(encoding="utf-8-sig") == content:
@@ -696,6 +746,13 @@ class Run:
             raise
         return {"changed": len(updates)}
 
+    def _export_sources(self):
+        # 还未导出过的增量批次需要连同原样本一起生成第一份完整训练集。
+        sources = self.data['sources'].values()
+        if self.base_data is not None and not self.base_data.get('exports'):
+            sources = [*self.base_data['sources'].values(), *sources]
+        return [source for source in sources if source.get('active', True)]
+
     def export_target(self, options=None):
         default = Path(self.config['output_dir'])
         if options is not None and (not isinstance(options, dict) or not isinstance(options.get('parent'), str)):
@@ -705,21 +762,58 @@ class Run:
             raise ValueError('请输入导出位置的绝对路径')
         output = (Path(parent) if parent else default.parent).resolve() / default.name
         validate_config({**self.config, 'output_dir': str(output)})
+        batch = self.data.get('incremental_batch', {})
+        if batch.get('export_pending') or batch.get('redo'):
+            raise ValueError('增量数据尚未更新完成，请先进入增量批次继续更新')
+        if self.base_data is not None:
+            if self.data.get('redo') and self.data['redo_baseline'] != digest(
+                    {sid: self.base_data['sources'].get(sid) for sid in self.data['sources']}):
+                raise ValueError('重做期间原批次已被编辑，请检查原数据后放弃重做并重新进入')
+            if self.base_data.get('export_pending'):
+                raise ValueError('原数据集的导出尚未完成，请先恢复导出')
+            if options is None:
+                raise ValueError('请先为增量数据设置质量分档')
+            if self.base_data.get('exports') and output != Path(self.base_data.get('export_dir', default)):
+                raise ValueError('增量数据只能追加到最近一次成功导出的目录')
+            if self.data.get('export_pending') and output != Path(self.data['export_dir']):
+                raise ValueError('上次更新尚未完成，请在原导出位置继续更新')
+            validate_config({**self.config, 'input_dir': self.data['directory'], 'output_dir': str(output)})
         for path in (default, self.data.get('export_dir', default), *self.data.get('export_history', {})):
             if Path(path) in output.parents or output in Path(path).parents:
                 raise ValueError('不同导出目录不能互相包含，请选择数据集目录的上级目录')
         if options is None:
             return output, {}
         folders = _quality_folders(options)
-        samples = {f"{s['id']}/{c['id']}" for s in self.data['sources'].values() if s.get('active', True)
+        samples = {f"{s['id']}/{c['id']}" for s in self._export_sources()
                    for c in s['candidates'] if c['status'] == 'accepted'}
         if not folders.keys() <= samples:
             raise ValueError('部分分档图片已失效，请重新选择')
+        if self.base_data is not None:
+            if samples != folders.keys():
+                raise ValueError('更新数据集前请完成所有图片的质量分档')
+            if self.base_data.get('exports'):
+                saved = self.base_data.get('export_settings', {})
+                tiers = {t['id']: (t['name'].strip(), t['repeat']) for t in options['tiers']}
+                if any(tiers.get(t['id']) != (t['name'], t['repeat']) for t in saved.get('tiers', [])):
+                    raise ValueError('增量更新时请保留原有质量分档的名称和重复次数')
         return output, folders
+
+    def _incremental_outputs(self):
+        """将保留文件和允许本批次重做的文件分开，预览命名和写入共用同一范围。"""
+        registered = self.base_data.get('exports', {})
+        if not self.data.get('redo'):
+            return registered, {}
+        if set(self.base_data['last_incremental']['source_ids']) != self.data['sources'].keys():
+            raise ValueError('最近增量批次已变化，请重新打开')
+        names = set(self.base_data['incremental_files'])
+        if not names <= registered.keys():
+            raise ValueError('上批导出文件登记不完整，请先核对原数据集')
+        retained = {name: value for name, value in registered.items() if name not in names}
+        return retained, {name: registered[name] for name in names}
 
     def _export_pairs(self, folders, *, verify_sources):
         """预览和写入使用相同的命名顺序，只有正式导出需要逐张核对源文件指纹。"""
-        sources = [s for s in self.data["sources"].values() if s.get("active", True)]
+        sources = self._export_sources()
         selected = []
         for source in sources:
             if source.get("error") or (verify_sources and (
@@ -736,6 +830,10 @@ class Run:
         if not selected:
             raise ValueError("没有可导出的图片")
         used_stems = {}
+        if self.base_data is not None:
+            retained, _ = self._incremental_outputs()
+            for name in retained:
+                used_stems[name.rpartition('/')[0].casefold(), Path(name).stem.casefold()] = 1
         pairs = []
         for source, candidate in sorted(selected, key=lambda pair: (pair[0]['relative'], pair[1]['id'])):
             image_path = asset(self.directory, candidate['tag']['image'])
@@ -750,13 +848,13 @@ class Run:
             image = Path(folder) / filename.replace('#', '_')
             # 替换后可能与已有文件同名，不同扩展名的图片也会争用同一个 TXT。
             stem = image.stem
-            key = folder, stem.casefold()
+            key = folder.casefold(), stem.casefold()
             index = used_stems.get(key, 1)
-            while (folder, image.stem.casefold()) in used_stems:
+            while (folder.casefold(), image.stem.casefold()) in used_stems:
                 index += 1
                 image = image.with_stem(f'{stem}_{index}')
             used_stems[key] = index
-            used_stems.setdefault((folder, image.stem.casefold()), 1)
+            used_stems.setdefault((folder.casefold(), image.stem.casefold()), 1)
             pairs.append(_ExportPair(source, candidate, image_path, filename, image, image.with_suffix(caption_suffix)))
         return pairs
 
@@ -768,6 +866,33 @@ class Run:
              'image': pair.image.as_posix(), 'caption': pair.caption.as_posix()}
             for pair in pairs
         ]}
+
+    def _prepare_incremental_export(self, output, pending, tag_counts):
+        # 统计时读取实际 TXT，保留用户在其他批次导出目录中的修订。
+        retained, replaced = self._incremental_outputs()
+        for relative in retained:
+            path = asset(output, relative)
+            if not path.is_file():
+                raise ValueError(f'原导出文件缺失，请先恢复文件再更新：{relative}')
+            if path.suffix.lower() == '.txt':
+                tag_counts.update(parse_caption_tags(path.read_text(encoding='utf-8-sig')))
+
+        # 重做中断时，同一文件可能仍是原版，或已被替换为本轮版本。两次登记之外的内容拒绝改写。
+        for relative in replaced.keys() | pending.keys():
+            path = asset(output, relative)
+            if not path.exists():
+                if not pending:
+                    raise ValueError(f'上批导出文件缺失，请先恢复：{relative}')
+                continue
+            if file_digest(path) not in (replaced.get(relative), pending.get(relative)):
+                raise ValueError(f'增量导出文件已被外部修改，请先备份并恢复：{relative}')
+        # 重试允许调整分档。撤回中断时已写入的新文件，避免后续清理遗漏上次的目标。
+        for relative in pending:
+            path = asset(output, relative)
+            if path.exists() and (relative not in replaced or file_digest(path) != replaced[relative]):
+                path.unlink()
+            asset(output, relative + '.tmp').unlink(missing_ok=True)
+        return retained, replaced
 
     def export(self, options=None):
         output, folders = self.export_target(options)
@@ -789,8 +914,9 @@ class Run:
                 previous_record['export_settings'] = {'tiers': self.data['export_settings']['tiers']}
             history[os.path.normcase(active)] = previous_record
         record = history.pop(os.path.normcase(output), {})
-        previous = record.get('exports', {})
-        pending = record.get('export_pending', {})
+        incremental = self.base_data is not None
+        previous = self.base_data.get('exports', {}) if incremental else record.get('exports', {})
+        pending = self.data.get('export_pending', {}) if incremental else record.get('export_pending', {})
         _check_export_files(output, previous, pending)
         with tempfile.TemporaryDirectory(dir=self.directory) as temporary:
             staging = Path(temporary) / 'output'
@@ -829,6 +955,10 @@ class Run:
                 tag_counts.update(parse_caption_tags(content.decode('utf-8-sig')))
             new_files = {p.relative_to(staging).as_posix(): file_digest(p)
                          for p in staging.rglob("*") if p.is_file()}
+            if incremental:
+                retained, previous = self._prepare_incremental_export(output, pending, tag_counts)
+                self.data['export_settings'] = options
+                pending = {}
             # 上轮中断后可能更改了档名或分档，清理已登记的临时文件并保留旧输出的归属。
             for relative in pending:
                 asset(output, relative + '.tmp').unlink(missing_ok=True)
@@ -836,11 +966,12 @@ class Run:
             self.data['export_dir'] = str(output)
             self.data['export_history'] = history
             self.data.pop('export_snapshot', None)
-            self.data['exports'] = previous
+            if not incremental:
+                self.data['exports'] = previous
             self.data["export_pending"] = new_files
             self.save()
             # Windows 创建同名目录时沿用旧拼写，单独处理只改大小写的档名。
-            if os.name == 'nt':
+            if os.name == 'nt' and not incremental:
                 old_folders = {Path(p).parent: Path(p).parent.name for p in previous}
                 for folder in set(folders.values()):
                     old = old_folders.get(Path(folder))
@@ -853,7 +984,17 @@ class Run:
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 temporary_file = destination.with_suffix(destination.suffix + ".tmp")
                 shutil.copyfile(staging / relative, temporary_file)
-                temporary_file.replace(destination)
+                if (incremental and relative in previous and destination.exists()
+                        and file_digest(destination) != previous[relative]):
+                    raise ValueError(f'更新期间文件被外部修改，已停止替换：{relative}')
+                if not incremental or relative in previous:
+                    temporary_file.replace(destination)
+                elif os.name == 'nt':
+                    # Windows rename 在目标已存在时失败，避免覆盖预检之后出现的文件。
+                    temporary_file.rename(destination)
+                else:
+                    os.link(temporary_file, destination)
+                    temporary_file.unlink()
             new_destinations = {Path(relative) for relative in new_files}
             obsolete_dirs = set()
             for relative in set(previous) - set(new_files):
@@ -863,12 +1004,18 @@ class Run:
                 if not inside(old_file, output):
                     raise ValueError("导出路径越界")
                 if old_file.is_file():
+                    if incremental and file_digest(old_file) != previous[relative]:
+                        raise ValueError(f'更新期间文件被外部修改，已停止移除：{relative}')
                     old_file.unlink()
                 obsolete_dirs.update(parent for parent in old_file.parents if output in parent.parents)
             for folder in sorted(obsolete_dirs, key=lambda p: len(p.parts), reverse=True):
                 if folder.is_dir() and not any(folder.iterdir()):
                     folder.rmdir()
-            self.data["exports"] = new_files
+            self.data["exports"] = {**retained, **new_files} if incremental else new_files
+            if incremental or 'last_incremental' in self.data:
+                ids = self.data['sources'].keys() if incremental else set(self.data['last_incremental']['source_ids'])
+                self.data['incremental_files'] = [path.as_posix() for pair in pairs if pair.source['id'] in ids
+                                                  for path in (pair.image, pair.caption)]
             self.data.pop("export_pending", None)
             if options is not None:
                 self.data['export_settings'] = {
@@ -879,16 +1026,31 @@ class Run:
                 }
             else:
                 self.data.pop('export_settings', None)
+            source_count = len(self._export_sources())
+            if incremental and self.base_data.get('exports'):
+                old_settings = self.base_data.get('export_settings', {})
+                self.data['export_settings']['assignments'].update(
+                    {key: tier for key, tier in old_settings.get('assignments', {}).items()
+                     if key.partition('/')[0] not in self.data['sources']})
+                old_count = self.base_data.get('export_snapshot', {}).get('source_count')
+                if old_count is None:
+                    old_count = sum(1 for s in self.base_data['sources'].values() if s.get('active', True))
+                source_count += old_count
+                if self.data.get('redo'):
+                    source_count -= len(self.base_data['last_incremental']['source_ids'])
             self.data['export_snapshot'] = {
                 'exported_at': time.time(),
-                'input_dir': self.config['input_dir'],
-                'source_count': sum(1 for s in self.data['sources'].values() if s.get('active', True)),
+                'input_dir': self.base_data['config']['input_dir'] if incremental else self.config['input_dir'],
+                'source_count': source_count,
                 'copyright': self.config['copyright'],
                 'drop_tags': list(extra_drop),
                 'tiers': copy.deepcopy(self.data.get('export_settings', {}).get('tiers', [])),
                 'tags': tag_counts,
             }
-            self.save()
+            if incremental:
+                self.finish_incremental()
+            else:
+                self.save()
         return len(pairs)
 
 

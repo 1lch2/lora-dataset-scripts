@@ -15,7 +15,9 @@ from PIL import Image
 
 from webui import launcher
 from dataset_pipeline.core import DEFAULTS, Run, file_digest, prepare
-from dataset_pipeline.datasets import import_config, import_sources, list_datasets
+from dataset_pipeline.datasets import (add_incremental, discard_incremental_redo, import_config, import_sources,
+                                       list_datasets, resume_incremental)
+from dataset_pipeline.tagging import DEFAULT_FILTERS, MODELS, restore_captions, tag_run
 from webui.server import make_server
 
 
@@ -74,6 +76,118 @@ class DatasetTests(unittest.TestCase):
                 return state
             time.sleep(.02)
         self.fail('Dataset job did not finish')
+
+    def incremental_fixture(self):
+        folder = self.root / 'base'
+        folder.mkdir()
+        Image.new('RGB', (100, 120), 'blue').save(folder / 'a.png')
+        (folder / 'a.txt').write_text('blue hair, ribbon, rating:g')
+        config = import_config({'directory': str(folder), 'identity': 'hero', 'cropMode': 'prepared'},
+                               {'min_area': 1, 'tags_csv': self.config['tags_csv']})
+        self.run, errors = import_sources(config)
+        self.assertFalse(errors)
+        extra = folder / 'extra'
+        (extra / 'sub').mkdir(parents=True)
+        (extra / 'same.png').write_bytes((folder / 'a.png').read_bytes())
+        Image.new('RGB', (100, 120), 'green').save(extra / 'sub' / 'a.png')
+        (extra / 'sub' / 'a.txt').write_text('ignore this')
+        return extra
+
+    def test_incremental_scope_survives_switch_and_first_export_merges_only_after_success(self):
+        extra = self.incremental_fixture()
+        self.server()
+        directory = str(self.run.directory)
+        original = next(iter(self.run.data['sources'].values()))
+        request = {'directory': str(extra), 'runDir': directory, 'recursive': False}
+        self.assertEqual(self.post('/api/datasets/incremental', request).status_code, 400)
+        request['recursive'] = True
+        result = self.post('/api/datasets/incremental', request).json()['incremental']
+        self.assertEqual((result['count'], result['skipped']), (1, 1))
+        self.assertEqual(self.post('/api/datasets/incremental', request).status_code, 400)
+        scope = {'runDir': directory, 'incrementalId': result['id']}
+        state = requests.get(self.url + '/api/state', timeout=5).json()
+        source, = state['sources'].values()
+        self.assertNotIn('tag', source['candidates'][0])
+        self.assertEqual(state['incremental']['references'][0]['tags'], ['blue hair', 'ribbon'])
+        crop = {'action': 'crop', 'source': source['id'], 'box': [0, 0, 80, 90], 'status': 'accepted'}
+        self.assertEqual(self.post('/api/edit', {**scope, **crop, 'source': original['id']}).status_code, 400)
+        self.assertEqual(self.post('/api/edit', {**scope, **crop}).status_code, 200)
+        self.assertEqual(self.post('/api/datasets/open', {'runDir': directory}).status_code, 202)
+        self.finished()
+        self.assertEqual(self.post('/api/edit', {**scope, 'action': 'start_tag'}).status_code, 400)
+        # 原目录同步不把待处理副本重复导入。
+        self.assertEqual(list(Run.load(directory).data['sources']), [original['id']])
+        extra.rename(self.root / 'moved-extra')
+        self.post('/api/edit', {'action': 'sync_sources'})
+        self.finished()
+        self.assertEqual(self.post('/api/datasets/incremental/open',
+                                   {'runDir': directory, 'id': result['id']}).status_code, 200)
+        tagging = {'mode': 'wd', 'filters': DEFAULT_FILTERS}
+        with patch('dataset_pipeline.forge.ForgeClient.request', return_value={'models': [MODELS['wd']]}), \
+                patch('dataset_pipeline.forge.ForgeClient.interrogate', return_value={'tag': {'green_hair': .9}}):
+            self.assertEqual(self.post('/api/edit', {**scope, 'action': 'start_tag', 'tagging': tagging}).status_code, 202)
+            self.assertEqual(self.finished()['done'], 2)
+        self.assertEqual(Run.load(directory).data['sources'][original['id']], original)
+        keys = [original['id'] + '/full', source['id'] + '/full', source['id'] + '/manual_1']
+        settings = {'parent': '', 'tiers': [{'id': 'h', 'repeat': 3, 'name': 'high'}],
+                    'assignments': dict.fromkeys(keys, 'h')}
+        self.assertEqual(self.post('/api/edit', {**scope, 'action': 'export', 'exportSettings': settings}).status_code, 202)
+        self.assertEqual(self.finished()['count'], 3)
+        self.assertEqual(self.post('/api/edit', {**scope, **crop}).status_code, 400)
+        base, errors = import_sources(self.run.config)
+        self.assertFalse(errors)
+        self.assertEqual(restore_captions(base)['changed'], 1)
+        self.assertEqual(base.locate(source['id'], 'full')[1]['tag']['tags'], ['green hair'])
+        self.assertEqual(len(base.data['incremental_files']), 4)
+        self.assertEqual(len(base.data['exports']), 6)
+
+    def test_incremental_append_and_redo_protect_other_files_and_external_changes(self):
+        extra = self.incremental_fixture()
+        base = self.run
+        tier = {'id': 'h', 'repeat': 3, 'name': 'high'}
+        settings = {'parent': str(self.root / 'custom'), 'tiers': [tier],
+                    'assignments': {next(iter(base.data['sources'])) + '/full': 'h'}}
+        base.export(settings)
+        output = Path(base.data['export_dir'])
+        original = output / '3_high' / 'a.txt'
+        original.write_text('external base edit')
+        batch = add_incremental(base, str(extra), True)
+        run = Run.load(base.directory, incremental_id=batch['id'])
+        sid, = run.data['sources']
+        run.client.request = lambda *_: {'models': [MODELS['wd']]}
+        run.client.interrogate = lambda *a, **k: {'tag': {'green_hair': .9}, 'rating': {'general': .95}}
+        self.assertFalse(tag_run(run, {'mode': 'wd', 'filters': DEFAULT_FILTERS}, lambda *_: None))
+        settings['assignments'] = {sid + '/full': 'h'}
+        run.export(settings)
+        added = output / '3_high' / 'a_2.txt'
+        self.assertEqual(added.read_text().strip(), 'hero (arknights), green hair')
+        with self.assertRaises(ValueError):
+            add_incremental(run, str(extra), True)
+        redo = resume_incremental(run, batch['id'])
+        run.edit_tags([[sid, 'full']], {'mode': 'add', 'tags': ['test']})
+        main = Run.load(base.directory)
+        self.assertNotIn('test', main.locate(sid, 'full')[1]['tag']['tags'])
+        discard_incremental_redo(main, redo['id'])
+        run = Run.load(base.directory)
+        resume_incremental(run, batch['id'])
+        run.edit_tags([[sid, 'full']], {'mode': 'add', 'tags': ['ribbon']})
+        before = added.read_bytes()
+        added.write_text('external edit')
+        with self.assertRaises(ValueError):
+            run.export(settings)
+        self.assertEqual(added.read_text(), 'external edit')
+        added.write_bytes(before)
+        settings['tiers'].append({'id': 'm', 'repeat': 2, 'name': 'medium'})
+        settings['assignments'][sid + '/full'] = 'm'
+        run.export(settings)
+        self.assertFalse(added.exists())
+        self.assertIn('ribbon', (output / '2_medium' / 'a.txt').read_text())
+        self.assertEqual(original.read_text(), 'external base edit')
+        Image.new('RGB', (110, 130), 'red').save(extra / 'new.png')
+        next_batch = add_incremental(run, str(extra), True)
+        self.assertEqual(next_batch['count'], 1)
+        self.assertIn(sid, run.data['sources'])
+        self.assertNotIn('last_incremental', run.data)
 
     def test_manual_thumbnail_uses_accepted_crop_without_tagging_or_switching(self):
         source = next(iter(self.run.data['sources'].values()))

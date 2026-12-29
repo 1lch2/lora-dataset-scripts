@@ -47,7 +47,9 @@ function Workspace({ session }: WorkspaceProps) {
   useEffect(() => {
     if (review.pendingChange) draftDialog.current?.showModal();
   }, [review.pendingChange]);
-  const runDirectory = review.state?.datasetLoaded ? review.state.config.run_dir : undefined;
+  const runDirectory = review.state?.datasetLoaded
+    ? `${review.state.config.run_dir}:${review.state.incremental?.id ?? ''}`
+    : undefined;
   return (
     <ReviewContext value={review}>
       <div className={styles.page} onPointerMove={handleStepperHover}>
@@ -64,7 +66,7 @@ function Workspace({ session }: WorkspaceProps) {
             active={review.stage === 'lora'}
             onToast={review.showToast}
           />
-          <CropPage />
+          <CropPage key={runDirectory} />
           {runDirectory && (
             <Activity
               key={`tagging:${runDirectory}`}
@@ -73,7 +75,7 @@ function Workspace({ session }: WorkspaceProps) {
               <TaggingPage />
             </Activity>
           )}
-          <Activity mode={review.stage === 'tag' ? 'visible' : 'hidden'}>
+          <Activity key={`tag:${runDirectory}`} mode={review.stage === 'tag' ? 'visible' : 'hidden'}>
             <TagEditorPage />
           </Activity>
           {runDirectory ? (

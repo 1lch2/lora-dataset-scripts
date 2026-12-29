@@ -1,0 +1,36 @@
+.dialog {
+  width: 660px;
+  height: fit-content;
+  margin: auto;
+  padding: var(--review-space-6);
+  border-radius: var(--review-panel-radius);
+  background: var(--color-review-surface);
+  color: var(--color-review-ink);
+  overflow-wrap: anywhere;
+}
+
+.dialog form {
+  display: grid;
+  gap: var(--review-space-4);
+}
+
+.dialog h2 {
+  margin-bottom: var(--review-space-1);
+  font-size: var(--review-text-lg);
+  font-weight: 600;
+}
+
+.dialog p:not([role='alert']) {
+  color: var(--color-review-muted);
+  line-height: 1.6;
+}
+
+.dialog .directoryRow {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--review-space-2);
+}

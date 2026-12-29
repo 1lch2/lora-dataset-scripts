@@ -29,7 +29,7 @@ features:
       - webui/server.py
   - id: tag-audit
     name: 标签检查、外部模型筛选与人工审核
-    keywords: [标签检查, 视觉模型, 外部模型, 人工审核]
+    keywords: [标签检查, 视觉模型, 外部模型, 人工审核, 增量比对]
     doc: docs/features/tag-audit.md
     entrypoints:
       - app/src/Pages/TagAuditPage/TagAuditPage.tsx
@@ -53,7 +53,7 @@ features:
       - tools/dataset.py
   - id: dataset-utilities
     name: 训练集导出、已导出数据集、角色标签整理与输出文件保护
-    keywords: [训练集导出, 已导出数据集, 角色标签整理, 输出文件保护]
+    keywords: [训练集导出, 已导出数据集, 角色标签整理, 输出文件保护, 增量更新]
     doc: docs/features/dataset-utilities.md
     entrypoints:
       - app/src/App/__internal__/ExportDialog/ExportDialog.tsx
@@ -71,7 +71,7 @@ features:
       - dataset_pipeline/forge.py
   - id: review-app
     name: 主页与数据集管理、裁切审核、标签编辑和快捷键
-    keywords: [审核工作台, 新手引导, 数据集管理, 裁切审核, 标签编辑, 预处理]
+    keywords: [审核工作台, 新手引导, 数据集管理, 增量数据, 裁切审核, 标签编辑, 预处理]
     doc: docs/features/review-app.md
     entrypoints:
       - app/src/App/App.tsx

@@ -73,6 +73,11 @@ export interface ExportPreview {
   files: ExportFile[];
 }
 export interface RunInfo {
+  incremental?: IncrementalInfo & {
+    references: IncrementalReference[];
+    baseSources?: Source[];
+    previousFiles?: string[];
+  };
   export_dir: string;
   export_locations: Record<string, { count: number; pending: boolean }>;
   export_settings?: ExportSettings;
@@ -98,6 +103,10 @@ export interface RunInfo {
 }
 export type CropMode = 'auto' | 'prepared' | 'manual';
 export interface DatasetInfo {
+  canAddIncremental: boolean;
+  incrementalUnavailable?: string;
+  incremental?: IncrementalInfo;
+  lastIncremental?: IncrementalInfo;
   danbooru_date: string;
   thumbnail?: string | null;
   thumbnailChoice: string | null;
@@ -108,6 +117,20 @@ export interface DatasetInfo {
   inputDir: string;
   name: string;
   cropMode: CropMode;
+}
+export interface IncrementalInfo {
+  id: string;
+  directory: string;
+  count: number;
+  skipped: number;
+  hasExport: boolean;
+  redo: boolean;
+  pending: boolean;
+}
+export interface DatasetIncrementalRequest {
+  runDir: string;
+  directory: string;
+  recursive: boolean;
 }
 export interface DatasetThumbnailOption {
   id: string;
@@ -132,6 +155,7 @@ export interface DatasetImportRequest {
 export interface DatasetOpenResult {
   ok: boolean;
   runDir: string;
+  incremental?: IncrementalInfo;
 }
 export interface SessionInfo {
   settingsEnabled?: boolean;
@@ -159,6 +183,7 @@ export interface AuditModelUsage {
   count: number;
 }
 export interface JobInfo {
+  incremental?: boolean;
   id?: string;
   status: string;
   action?: string;
@@ -220,6 +245,7 @@ export interface SharedModels {
   external: TagAuditCostumeDescriptionModelOptions | null;
 }
 export interface TagAuditOptions extends TagAuditModelOptions {
+  incrementalReferences?: Pick<IncrementalReference, 'source' | 'candidate' | 'version'>[];
   visual: boolean;
   sam3Enabled?: boolean;
   actionAudit?: boolean;
@@ -234,7 +260,7 @@ export interface TagAuditFinding {
   source: string;
   candidate: string;
   name: string;
-  category: 'framing' | 'angle' | 'action' | 'count' | 'rule' | 'feature' | 'costume';
+  category: 'framing' | 'angle' | 'action' | 'count' | 'rule' | 'feature' | 'costume' | 'reference';
   action?: 'add' | 'remove';
   tag?: string;
   tags?: string[];
@@ -245,6 +271,11 @@ export interface TagAuditFinding {
   executionId?: string;
 }
 export type TagAuditReference = Pick<TagAuditFinding, 'source' | 'candidate'>;
+export interface IncrementalReference extends TagAuditReference {
+  name: string;
+  tags: string[];
+  version: string;
+}
 export interface TagAuditActionObservation {
   state: 'yes' | 'no' | 'uncertain' | 'unobservable';
   reason: string;

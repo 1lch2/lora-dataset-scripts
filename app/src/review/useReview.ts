@@ -67,14 +67,14 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
   const runningAudit = useRef<string | undefined>(undefined);
   const lastReviewStage = useRef<ReviewStage | undefined>(undefined);
   const mutation = useMutation({
-    mutationFn: (data: EditRequest) => updateReview(data, session.token),
+    mutationFn: (data: EditRequest) => updateReview(data, session.token, state),
     onSuccess: async (_result, data) => {
       if (['export', 'sync_sources', 'start_upscale', 'start_detect'].includes(data.action)) return;
       await client.fetchQuery({ queryKey: ['run'], queryFn: getRunInfo });
     },
   });
   const previewMutation = useMutation({
-    mutationFn: (data: EditRequest) => updateReview(data, session.token),
+    mutationFn: (data: EditRequest) => updateReview(data, session.token, state),
   });
   const runQuery = useQuery({ queryKey: ['run'], queryFn: getRunInfo, enabled: reviewStarted });
   const jobQuery = useQuery({
@@ -183,7 +183,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
         hint: taggingFailed ? '成功项已保存，可在打标页查看结果或重试。' : undefined,
       });
     } else setFailure(undefined);
-    if (['start_tag', 'sync_sources', 'start_upscale', 'start_detect'].includes(job.action ?? ''))
+    if (['start_tag', 'sync_sources', 'start_upscale', 'start_detect', 'export'].includes(job.action ?? ''))
       void client.invalidateQueries({ queryKey: ['datasets'] });
     client
       .fetchQuery({ queryKey: ['run'], queryFn: getRunInfo })
@@ -191,7 +191,11 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
         // 刷新页面也会读到上一次完成的任务，只为当前弹窗的导出切换页面。
         if (exportOpen && job.action === 'export' && job.status === 'complete') {
           setExportOpen(false);
-          showToast(`导出完成，共 ${job.count} 组图片和标签。`, 'success');
+          if (job.incremental) resetReviewSelection();
+          showToast(
+            `${job.incremental ? '数据集更新' : '导出'}完成，共 ${job.count} 组图片和标签。`,
+            'success',
+          );
           setCompletedExport({ jobId, runDir: data.config.run_dir, outputDir: data.export_dir });
           setDatasetSection('exports');
           switchStage('tools');
@@ -209,7 +213,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
                     ? `按尺寸超分完成，共 ${job.total} 张图片。可继续识别并生成裁切候选。`
                     : job.action === 'start_detect'
                       ? `识别完成，共 ${job.total} 张图片。请审核生成的裁切候选。`
-                      : `已导出 ${job.count} 组图片和标签至 ${data.export_dir}`,
+                      : `已${job.incremental ? '更新' : '导出'} ${job.count} 组图片和标签至 ${data.export_dir}`,
         );
         if (job.status === 'complete' && job.action === 'start_tag')
           setStage((previous) =>
@@ -324,14 +328,14 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     setPreview(undefined);
     return result.data!;
   }
-  async function handleDatasetChange() {
-    handledJob.current = undefined;
+  function resetReviewSelection() {
     setFailure(undefined);
     setCropComplete(false);
     setFields(INITIAL_FIELDS);
     setSourceId(undefined);
     setCandidateId(undefined);
     setBox(null);
+    setSubjectBox(null);
     setPreview(undefined);
     setPreviewImage('');
     setJobStatus('');
@@ -341,6 +345,10 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     tags.setImageFilter(null);
     tags.setClickedTags(new Set());
     setFocusCrop(false);
+  }
+  async function handleDatasetChange(stayHome = false) {
+    handledJob.current = undefined;
+    resetReviewSelection();
     setReviewStarted(true);
     const [result] = await Promise.all([runQuery.refetch(), jobQuery.refetch()]);
     if (result.error) throw result.error;
@@ -356,7 +364,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     );
     const nextStage = data.config.crop_mode === 'prepared' && !hasPending ? 'tag' : 'crop';
     lastReviewStage.current = nextStage;
-    setStage(nextStage);
+    setStage(stayHome ? 'home' : nextStage);
   }
   function advanceReview(
     data: RunInfo,
@@ -548,7 +556,7 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     },
     openWorkdir: async () => {
       try {
-        await updateReview({ action: 'open_workdir' }, session.token);
+        await updateReview({ action: 'open_workdir' }, session.token, state);
       } catch (error) {
         showToast((error as Error).message, 'error');
       }

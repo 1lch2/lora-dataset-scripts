@@ -22,10 +22,13 @@ from .costume_audit import (COSTUME_INPUT, COSTUME_PROMPT, COSTUME_TAG, DESCRIPT
                             validate_specialty_observation)
 from .feature_audit import (FEATURE_PROMPT, check_feature_conflict, check_reference, feature_tags,
                             get_feature, image_version, validate_feature_observation)
+from .incremental_audit import reference_content, reference_suggestions, validate_incremental_references
 
 FEATURE_INPUT = 'target_only'
 OBSERVATION_PROTOCOLS = {'anomaly': 'count_framing_angle_v6', 'feature': 'target_only_v1', 'costume': COSTUME_INPUT}
 COUNT = re.compile(r'^(?:[1-6](?:girl|boy)s?|multiple (?:girls|boys)|solo|no humans)$')
+SHARED_SUPPLEMENTS = ('framing', 'angle', 'action', 'reference')
+VISUAL_CATEGORIES = ('count', *SHARED_SUPPLEMENTS)
 SAM_SETTINGS = ('sam3Enabled', 'manageLmStudio', 'sam3BatchSize', 'actionAudit')
 OUTFIT_TARGETS = ('jacket', 'coat', 'dress', 'skirt', 'shirt', 'pants', 'hat', 'hair accessory', 'shoes')
 
@@ -114,7 +117,12 @@ def validate_options(value):
     if (type(sam) is not bool or type(manage) is not bool or type(value.get('actionAudit', False)) is not bool
             or type(size) is not int or not 1 <= size <= 500):
         raise ValueError('SAM 3 开关或批次大小无效，每批应为 1–500 张')
+    references = value.get('incrementalReferences', [])
+    if not isinstance(references, list) or any(not isinstance(item, dict)
+                                               or set(item) != {'source', 'candidate', 'version'} for item in references):
+        raise ValueError('原数据集参考图参数无效')
     return {'visual': visual, 'forbidden': forbidden, 'concurrency': concurrency,
+            **({'incrementalReferences': references} if references else {}),
             **{k: value[k] for k in SAM_SETTINGS if k in value},
             'externalConcurrency': external_concurrency,
             **validate_model_options(value, visual)}
@@ -665,6 +673,16 @@ def finding_current(run, finding, audit, versions, checked):
             return False
         if finding['category'] == 'rule' and finding['tag'] not in options.get('forbidden', []):
             return False
+        if finding['category'] == 'reference':
+            key = ('reference', finding['executionId'])
+            if key not in checked:
+                execution = audit['executions'][finding['executionId']]['options']
+                try:
+                    checked[key] = bool(validate_incremental_references(run, execution))
+                except ValueError:
+                    checked[key] = False
+            if not checked[key]:
+                return False
         context = context_tags(candidate['tag']['tags'], finding['category'], finding['tag'])
         return finding['context'] == context
     except (KeyError, ValueError, OSError, StopIteration):
@@ -788,13 +806,13 @@ def clear_audit_results(run, status, category, audit_run_id=None):
     if status in ('uncertain', 'failed') and category == 'all':
         key = 'samples'
         remaining = [sample for sample in audit.get(key, []) if sample['status'] != status]
-    elif status in ('pending', 'stale') and category in ('all', 'count', 'framing', 'angle', 'action', 'rule', 'composition'):
+    elif status in ('pending', 'stale') and category in ('all', 'rule', 'composition', *VISUAL_CATEGORIES):
         key = 'findings'
         versions, checked = {}, {}
 
         def matches(finding):
             if category == 'composition':
-                return finding['category'] in ('framing', 'angle', 'action') and finding.get('action') == 'add'
+                return finding['category'] in SHARED_SUPPLEMENTS and finding.get('action') == 'add'
             return finding.get('action') != 'add' and category in ('all', finding['category'])
 
         remaining = [finding for finding in audit.get(key, [])
@@ -809,7 +827,7 @@ def clear_audit_results(run, status, category, audit_run_id=None):
     return {'changed': changed}
 
 
-def inspect_sample(run, source, candidate, options, external=None, stop=None, evidence=None):
+def inspect_sample(run, source, candidate, options, external=None, stop=None, evidence=None, references=None):
     sample = {'source': source['id'], 'candidate': candidate['id'], 'name': source['relative'], 'status': 'complete'}
     findings = []
     try:
@@ -859,12 +877,31 @@ def inspect_sample(run, source, candidate, options, external=None, stop=None, ev
                 if 'full body' in tags and geometry and geometry[0] == 'conflict':
                     proposed.append(('framing', 'full body', geometry[1]))
                 sample.update(status='failed', error=str(error))
+            if references and sample['status'] != 'failed':
+                # 单独请求参考比对，避免已知标签干扰构图、动作和人数的独立观察。
+                selected, parts = references
+                content = [*parts, {'type': 'text', 'text': 'TARGET tags: ' + json.dumps(tags, ensure_ascii=False)},
+                           image_part(path)]
+                try:
+                    compare = partial(reference_suggestions, selected=selected, tags=tags)
+                    decisions = request_observation(options, content, compare, stop=stop)
+                    sample['referenceChecked'] = True
+                    for name, reason in decisions.items():
+                        if COUNT.fullmatch(name) or name in FRAMING or name in ANGLES or name in ACTION_TAGS:
+                            continue
+                        proposed.append(('reference', name, reason))
+                except CancelledError:
+                    raise
+                except Exception as error:
+                    sample.update(status='failed', error=f'原数据集参考图比对失败：{error}')
         for category, name, reason in proposed:
-            if category in ('framing', 'angle', 'action') and name in options['forbidden']:
+            if category in SHARED_SUPPLEMENTS and name in options['forbidden']:
                 continue
             action = 'remove' if name in tags else 'add'
             context = context_tags(tags, category, name)
             identity = [source['id'], candidate['id'], version, category, name]
+            if category == 'reference':
+                identity.append(options['incrementalReferences'])
             fid = digest(identity + ['add'] if action == 'add' else identity)
             findings.append({'id': fid, 'source': source['id'], 'candidate': candidate['id'],
                              'name': f"{source['relative']} · {candidate['id']}", 'category': category,
@@ -1171,6 +1208,8 @@ def run_specialty_check(run, progress, report_failure, *, scope_id, options, pai
     if options:
         saved = audit.get('options', {})
         audit['options'] = {**options, 'visual': saved.get('visual', True), 'forbidden': saved.get('forbidden', [])}
+        if saved.get('incrementalReferences'):
+            audit['options']['incrementalReferences'] = saved['incrementalReferences']
     if full and scope.get('samResume') != resume:
         scope['samResume'] = resume
         for sample in scope['samples']:
@@ -1222,7 +1261,9 @@ def superseded_visual_findings(sample, previous, findings, executions):
     for finding in previous:
         if finding['id'] in current:
             continue
-        if finding['category'] == 'count':
+        if finding['category'] == 'reference':
+            confirmed = sample.get('referenceChecked')
+        elif finding['category'] == 'count':
             confirmed = observation['count_certain']
         elif finding['tag'] in HORIZONTAL and horizontal_conflict(finding['context'], observation):
             confirmed = True
@@ -1282,6 +1323,11 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
     samples = eligible_samples(run, retry_indices)
     if not samples:
         raise ValueError('没有符合条件的重试样本' if retry else '没有可检查的有效标签，请先完成打标或导入 TXT')
+    selected = validate_incremental_references(
+        run, options, bool(feature_id or costume_reference or routing or (retry and retry.category != 'anomaly')))
+    if selected:
+        validate_endpoint(options['endpoint'], allow_remote=False)
+    references = (selected, reference_content(selected)) if selected else None
     latest = None
     category = 'anomaly'
     reference_image = None
@@ -1362,8 +1408,11 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
         execution['provider'] = 'local'
         audit['executions'][external_id] = {**execution, 'provider': 'external', 'options': external_options}
     # 补标检查和样本重试始终使用视觉服务，保留全量异常检查的开关。
-    audit['options'] = ({**options, 'visual': audit.get('options', {}).get('visual', True)}
+    saved = audit.get('options', {})
+    audit['options'] = ({**options, 'visual': saved.get('visual', True)}
                         if latest or retry else options)
+    if latest and saved.get('incrementalReferences'):
+        audit['options']['incrementalReferences'] = saved['incrementalReferences']
     # 换装参考图保留在审核记录中，不占用请求并发和进度。
     if category == 'costume' and not retry and resumed is None:
         samples = [(s, c) for s, c in samples if (s['id'], c['id']) != (reference['source'], reference['candidate'])]
@@ -1377,7 +1426,7 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
     pending_visual = {}
     if latest is None and options['visual']:
         for finding in existing.values():
-            if finding['status'] == 'pending' and finding['category'] in ('count', 'framing', 'angle', 'action'):
+            if finding['status'] == 'pending' and finding['category'] in VISUAL_CATEGORIES:
                 pair = (finding['source'], finding['candidate'])
                 pending_visual.setdefault(pair, []).append(finding)
     ignored = {ignore_key(f): f for f in audit['findings']
@@ -1391,7 +1440,7 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
             result = inspect_addition_sample(run, source, candidate, model, latest, category, reference_image,
                                              external, stop, item)
         else:
-            result = inspect_sample(run, source, candidate, model, external, stop, item)
+            result = inspect_sample(run, source, candidate, model, external, stop, item, references)
         return (*result, external_id if external else local_id)
 
     extra = addition_tags(latest, category) if category == 'feature' else OUTFIT_TARGETS if category == 'costume' else ()
@@ -1430,7 +1479,7 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
             if prior is not None:
                 if (prior['status'] in ('pending', 'ignored')
                         and prior['context'] == finding['context']):
-                    if prior['status'] == 'pending' and finding['category'] in ('count', 'framing', 'angle', 'action'):
+                    if prior['status'] == 'pending' and finding['category'] in VISUAL_CATEGORIES:
                         prior.update(finding)
                     continue
                 audit['findings'].remove(prior)

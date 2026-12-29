@@ -20,7 +20,8 @@ from dataset_pipeline.audit_geometry import framing_evidence
 from dataset_pipeline.composition_audit import assess_composition
 from dataset_pipeline.core import DEFAULTS, Run, asset
 from dataset_pipeline.costume_audit import prepare_costume_reference
-from dataset_pipeline.datasets import import_sources
+from dataset_pipeline.datasets import add_incremental, import_sources
+from dataset_pipeline.incremental_audit import incremental_references
 from dataset_pipeline.feature_audit import edit_feature
 from webui.server import make_server
 from webui.settings import load_settings
@@ -70,6 +71,49 @@ class TagAuditTests(unittest.TestCase):
         with patch('dataset_pipeline.tag_audit.observe', return_value=OBSERVATION):
             self.assertEqual(audit_run(self.run, self.options, lambda *_: None), [])
         return self.run.data['tag_audit']['findings']
+
+    def test_incremental_references_limit_suggestions_and_keep_working_captions_separate(self):
+        second = self.caption.with_name('second.png')
+        Image.new('RGB', (100, 100), 'green').save(second)
+        second.with_suffix('.txt').write_text('ribbon, rating:g')
+        base, _ = import_sources(self.run.config)
+        extra = self.root / 'extra'
+        extra.mkdir()
+        Image.new('RGB', (100, 100), 'red').save(extra / 'target.png')
+        batch = add_incremental(base, str(extra), False)
+        run = Run.load(base.directory, incremental_id=batch['id'])
+        with patch.object(run.client, 'check'), patch.object(run.client, 'tag', return_value={'red_hair': .9}):
+            self.assertFalse(run.tag_all())
+        refs = incremental_references(run)
+        self.assertEqual(len(refs), 2)
+        options = {**self.options, 'incrementalReferences': [
+            {key: ref[key] for key in ('source', 'candidate', 'version')} for ref in refs]}
+
+        def compare(_options, content, validate, **_kwargs):
+            self.assertEqual(sum(part['type'] == 'image_url' for part in content), 3)
+            return validate({'add': [{'tag': 'ribbon', 'reference': 2, 'reason': '头上有丝带'},
+                                     {'tag': 'blue hair', 'reference': 2, 'reason': '引用了错误参考图'},
+                                     {'tag': 'rating:g', 'reference': 2, 'reason': '无效分级'}],
+                             'remove': [{'tag': 'red hair', 'reason': '可见发色和红色冲突'}]})
+
+        with patch('dataset_pipeline.tag_audit.observe', return_value=OBSERVATION), \
+                patch('dataset_pipeline.tag_audit.request_observation', side_effect=compare):
+            self.assertFalse(audit_run(run, options, lambda *_: None))
+        findings = [f for f in audit_view(run)['findings'] if f['category'] == 'reference']
+        self.assertEqual({(f['action'], f['tag']) for f in findings}, {('add', 'ribbon'), ('remove', 'red hair')})
+        target, = run.data['sources'].values()
+        caption = run.tag_file(target['candidates'][0]['tag'])
+        self.assertEqual(caption.read_text().strip(), 'red hair')
+        apply = {'action': 'apply_audit', 'ids': [f['id'] for f in findings]}
+        edit_audit(run, apply)
+        self.assertEqual(caption.read_text().strip(), 'ribbon')
+        edit_audit(run, {'action': 'undo_audit', 'batch': run.data['tag_audit']['batches'][-1]['id']})
+        self.assertEqual(caption.read_text().strip(), 'red hair')
+        reference = base.tag_file(base.locate(refs[1]['source'], 'full')[1]['tag'])
+        self.assertEqual(reference.read_text().strip(), 'ribbon, rating:g')
+        reference.write_text('red bow')
+        with self.assertRaises(ValueError):
+            edit_audit(Run.load(base.directory, incremental_id=batch['id']), apply)
 
     def test_sam_empty_boxes_survive_tag_edits_and_failed_targets_are_retried(self):
         options = {**self.options, 'sam3Enabled': True, 'manageLmStudio': False}

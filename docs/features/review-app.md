@@ -7,6 +7,7 @@ section_aliases:
   打开或切换数据集: [已有数据集, 全部分组, 继续工作, /api/datasets/open, handleDatasetChange]
   导入图片与选择目录: [角色名称必填, 角色补全, identity, selectDatasetDirectory, select-directory, 数据集目录, 接入, /api/datasets/import]
   导入类型与包含子目录: [递归遍历, 图片 + TXT, 原始素材, 完整打标, 待处理, 已裁切, cropMode]
+  管理数据集中的新增数据与重做增量: [增量集, 增量裁切, 增量打标, 继续处理增量, 放弃重做, incremental_batch, last_incremental, /api/datasets/incremental]
   数据集栏与同步: [DatasetToolbar, 单行数据集栏, sync_sources, import_sources, 原文件名, 扩展名, 打开工作目录]
   数据集缩略图与选择裁切图: [恢复自动, thumbnailChoice, thumbnail-options, 头部裁片, _head_crops]
   刷新列表与缩略图重试: [DatasetThumbnail, 白底剪影]
@@ -79,11 +80,19 @@ section_aliases:
 - [datasets.import_config](../../dataset_pipeline/datasets.py) 按目录、角色和模式生成独立运行路径。旧请求省略 `cropMode` 或传 `auto` 时，由扫描范围内是否有 TXT 决定模式。
 - 导入表单提供“包含子目录”，选择完整打标类型时默认开启，选择待处理类型时默认关闭，可手动调整。`DatasetImportRequest.recursive` 经 `/api/datasets/import` 保存到运行配置。`import_config` 的图片校验、旧请求的自动类型判断与 `import_sources` 的实际同步使用相同扫描范围，关闭时仅扫描所选目录的直接文件。重新导入会更新该范围，打开与数据集栏同步沿用已保存的值，主页“刷新列表”只更新运行列表。历史记录缺少此字段时继续递归扫描。
 
+## 管理数据集中的新增数据与重做增量
+
+- [主页](../../app/src/Pages/HomePage/HomePage.tsx)的“管理数据集 → 新增数据”打开[目录弹窗](../../app/src/Pages/HomePage/__internal__/IncrementalDialog/IncrementalDialog.tsx)。目标需有已打标的有效样本、可确定的角色且没有中断的导出。[datasets.py](../../dataset_pipeline/datasets.py) 的 `add_incremental` 只复制图片，按文件内容跳过与现有活跃源图或本批相同的文件。默认只扫描目录本层。整批为空、重复或复制失败时保留原重做入口。
+- [server.py](../../webui/server.py) 通过 `/api/datasets/incremental` 添加、`/api/datasets/incremental/open` 续做或重做、`/api/datasets/incremental/discard` 放弃重做。选中批次的 `/api/state` 提供 `incremental` 和本批源图。每次编辑和任务启动核对运行目录与 `incrementalId`。[Run.open_incremental](../../dataset_pipeline/core.py) 让裁切、超分、识别、打标、编辑与标签检查只处理批次，主记录保留在 `base_data`。状态栏标明“增量数据”或“增量数据 · 重做”，不提供原目录同步。
+- 一个数据集仅保留一个待处理批次 `incremental_batch`。点普通列表条目仍可打开完整数据集，切回管理页继续本批。可选择[原图辅助检查](tag-audit.md#增量数据的错标与漏标比对)。[更新数据集](dataset-utilities.md#增量更新数据集与重做上批)成功后合并源图，并用 `last_incremental` 保留最近一批的源图 ID 和工作设置。后续原目录同步和迁移跳过 `managed_copy` 工作副本，重新导入源 TXT 也不改动它们。
+- `resume_incremental` 从最近一批的当前样本复制审核记录，隔离可写 TXT，复用只读底图。重做更新成功才替换原样本。放弃重做保留上次成功结果。已开始写入的中断批次需先恢复更新。下一批新增成功后，旧样本仍属于完整数据集，旧批次不再单独保留。
+- [数据集回归测试](../../tests/test_datasets.py)覆盖目录范围、切换与续做、首次合并、追加、重做及文件保护。[审核测试](../../tests/test_tag_audit.py)覆盖参考图比对、人工应用与撤销。
+
 ## 数据集栏与同步
 
 - [DatasetToolbar](../../app/src/App/__internal__/DatasetToolbar/DatasetToolbar.tsx) 在裁切、打标、标签编辑和标签检查页显示单行数据集栏，含目录名、导入类型、样本和标签进度、打开工作目录及同步。悬停目录名查看输入路径。主页与数据集栏统一使用「原始素材」和「图片 + TXT」。待处理模式的裁切页提供超分和主体识别按钮，范围见[按尺寸超分与识别](crop-processing.md)。
 - [server.py](../../webui/server.py) 对导入、打开和数据集栏同步启动 `sync_sources`，任务运行期间再次请求同步不会另开任务。主页刷新列表只重读运行列表。
-- [datasets.import_sources](../../dataset_pipeline/datasets.py) 按相对路径识别源图，未再扫描到的记录标为非活跃。文件指纹不变且底图和工作图仍在时保留审核及编辑。已有工作标签不会仅因源 TXT 改动而重置，主动替换见[重新导入源 TXT](tagging.md#重新导入源-txt)。
+- [datasets.import_sources](../../dataset_pipeline/datasets.py) 按相对路径识别原目录源图，未再扫描到的原目录记录标为非活跃。增量副本不受此规则影响。文件指纹不变且底图和工作图仍在时保留审核及编辑。已有工作标签不会仅因源 TXT 改动而重置，主动替换见[重新导入源 TXT](tagging.md#重新导入源-txt)。
 - `import_sources` 用 `preserve_filename` 标记导入素材，并在版本父目录中保留 `relative` 记录的名称、扩展名大小写与层级。`caption_name` 和标签的 `caption` 路径记录原 TXT 名称。旧记录同步时更新存储路径并保留当前编辑。`Run.tag_file` 统一读写已登记的标签路径。完整图和裁片的输出路径及覆盖规则见[训练集导出](dataset-utilities.md)。
 
 ## 数据集缩略图与选择裁切图
@@ -100,7 +109,7 @@ section_aliases:
 
 - 作品名（版权名）由 `HomePage` 通过 `DatasetImportRequest.copyright` 传入。[datasets.py](../../dataset_pipeline/datasets.py) 的 `import_config` 为新数据集设置默认值 `arknights`。重复导入仅在显式传值时更新。主页“管理数据集”中的 [CopyrightDialog](../../app/src/Pages/HomePage/__internal__/CopyrightDialog/CopyrightDialog.tsx) 从列表预填作品名和 Danbooru 词表版本，通过 `/api/datasets/copyright` 提交选中条目的运行目录和新值。[server.py](../../webui/server.py) 检查任务互斥，`update_dataset_copyright` 核对数据集列表并在运行锁内更新 `manifest.json` 的 `config.copyright`，供[导出](dataset-utilities.md)使用。保存不会切换数据集或同步素材。保存后刷新列表，若改的是当前数据集则一并刷新工作记录。
 - 数据集设置通过 [updateDatasetSettings](../../app/src/api/client.ts) 同时提交 `config.danbooru_date` 对应的日期。[core.py](../../dataset_pipeline/core.py) 定义 `DANBOORU_DATES` 和默认版本。列表返回可选日期和每条记录的当前版本，`/api/state` 返回当前数据集配置。`/api/danbooru/<日期>.csv` 只提供登记的[内置词表](../../data/tags/danbooru/README.md)。
-- 数据集设置还允许修改“原始导入来源”，复用 `selectDatasetDirectory` 回填目录，通过原设置接口的可选 `input_dir` 提交。`update_dataset_copyright` 校验新目录存在、目录不与工作或输出路径重叠，以及当前递归范围内有支持的图片，再更新 `config.input_dir` 和各源图按 `relative` 映射的 `source_path`。保存不触发同步，保留工作和输出目录、审核及标签记录。`import_sources` 同步时也刷新已有源图的 `source_path`。路径未变化时不因旧目录缺失阻止修改其他设置。迁移后同步和失败不写入由 [test_datasets.py](../../tests/test_datasets.py) 覆盖。
+- 数据集设置还允许修改“原始导入来源”，复用 `selectDatasetDirectory` 回填目录，通过原设置接口的可选 `input_dir` 提交。`update_dataset_copyright` 校验新目录存在、目录不与工作或输出路径重叠，以及当前递归范围内有支持的图片，再更新 `config.input_dir` 和原目录源图按 `relative` 映射的 `source_path`。保存不触发同步，保留工作和输出目录、审核及标签记录。`import_sources` 同步时也刷新原目录源图的 `source_path`。两者均保留增量工作副本的路径。路径未变化时不因旧目录缺失阻止修改其他设置。迁移后同步和失败不写入由 [test_datasets.py](../../tests/test_datasets.py) 覆盖。
 
 ## 删除数据集
 

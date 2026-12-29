@@ -31,6 +31,7 @@ export function AuditUploadDialog({
         await updateReview(
           { action: 'save_local_only', runDir: v.state?.config.run_dir, image, enabled: !permanent.has(key) },
           v.session.token,
+          v.state,
         );
         await client.invalidateQueries({ queryKey: ['run'] });
       } else if (!temporary.has(key)) {

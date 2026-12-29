@@ -16,6 +16,8 @@ section_aliases:
 
 ## 首次打标和重新打标
 
+在[增量批次](review-app.md#管理数据集中的新增数据与重做增量)中，打标、重新打标和阈值写入的范围均限本批样本。合并后从完整数据集重新打标将包含已合并样本。如需仅重打最近一批，从管理页进入“重做增量”。
+
 [TaggingPage](../../app/src/Pages/TaggingPage/TaggingPage.tsx) 从[顶栏](../../app/src/App/__internal__/Header/Header.tsx)进入。设置接口确认未配置 Forge 时，打标按钮禁用，点击“设置 Forge”可打开[系统设置](launcher.md#通用设置与数据集配置)。当前数据集有已接受样本且裁框已处理完才能启动。`handleStart` 拦截未保存的裁框。有工作标签时先确认覆盖人工编辑和已应用的检查修订，可按 Esc 取消。已有有效结果时从“打标设置”重新打标。
 
 [server.py](../../webui/server.py) 的 `start_job` 校验图片准备状态、待审裁框和覆盖确认 `replaceConfirmed`。打标页提交 `start_tag` 和 `tagging` 参数，由 `process_job` 调用 [tag_run](../../dataset_pipeline/tagging.py) 处理全部活跃源图的已接受样本。省略 `tagging` 的旧请求仍走 `Run.tag_all`。打标、阈值写入和恢复源 TXT 均受会话与任务互斥保护。
@@ -43,6 +45,8 @@ section_aliases:
 [apply_filters](../../dataset_pipeline/tagging.py) 先去重并检查全部目标，再用已保存分数重建工作标签，保留分级和自动移除项，清空原编辑操作。写入会覆盖人工编辑和已应用的检查修订。降低阈值可恢复留存在证据中的标签。
 
 ## 重新导入源 TXT
+
+合并后的增量工作副本没有导入来源 TXT，`restore_captions` 会跳过这些副本。
 
 仅“图片 + TXT”数据集提供此操作。[handleRestore](../../app/src/Pages/TaggingPage/TaggingPage.tsx) 确认后提交 `restore_captions`。[后端](../../dataset_pipeline/tagging.py) 先校验所有活跃源图，若已替换主体底图或源图指纹变化则拒绝恢复。跳过缺少同名 TXT 的图片，全部缺少时报错。只覆盖有同名 TXT 的完整图工作标签，恢复后的记录不含模型分数。裁片和导入来源文件不变。成功后清除分级筛选并刷新结果，保留仍可用的当前图片。[普通刷新与重复导入](review-app.md)保留未变化样本的工作编辑。
 

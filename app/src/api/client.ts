@@ -1,5 +1,6 @@
 import type {
   DatasetImportRequest,
+  DatasetIncrementalRequest,
   DatasetDirectorySelection,
   DatasetListInfo,
   DatasetThumbnailOption,
@@ -75,12 +76,28 @@ export const importDataset = (data: DatasetImportRequest, token: string) =>
   request<DatasetOpenResult>('/api/datasets/import', data, token);
 export const openDataset = (runDir: string, token: string) =>
   request<DatasetOpenResult>('/api/datasets/open', { runDir }, token);
-export const updateReview = (data: EditRequest, token: string) =>
-  request<EditResult>('/api/edit', data, token);
-export const previewExport = async (runDir: string, exportSettings: ExportSettings, token: string) => {
+export const addIncrementalDataset = (data: DatasetIncrementalRequest, token: string) =>
+  request<DatasetOpenResult>('/api/datasets/incremental', data, token);
+export const openIncrementalDataset = (runDir: string, id: string, token: string) =>
+  request<DatasetOpenResult>('/api/datasets/incremental/open', { runDir, id }, token);
+export const discardIncrementalRedo = (runDir: string, id: string, token: string) =>
+  request<{ ok: boolean; currentChanged: boolean }>(
+    '/api/datasets/incremental/discard',
+    { runDir, id },
+    token,
+  );
+
+/** 同一运行目录可切换完整数据集和增量批次，提交时核对操作范围。 */
+function reviewScope(state?: RunInfo) {
+  return { runDir: state?.config.run_dir, incrementalId: state?.incremental?.id };
+}
+
+export const updateReview = (data: EditRequest, token: string, state: RunInfo | undefined) =>
+  request<EditResult>('/api/edit', { ...reviewScope(state), ...data }, token);
+export const previewExport = async (state: RunInfo, exportSettings: ExportSettings, token: string) => {
   const { result } = await request<{ result: ExportPreview }>(
     '/api/edit',
-    { action: 'preview_export', runDir, exportSettings },
+    { action: 'preview_export', ...reviewScope(state), exportSettings },
     token,
   );
   return result;
@@ -101,7 +118,7 @@ export const getAllAuditModelList = (
   );
 
 export const describeAuditCostume = (
-  runDir: string,
+  state: RunInfo,
   costumeReference: TagAuditReference,
   audit: TagAuditOptions,
   token: string,
@@ -110,25 +127,40 @@ export const describeAuditCostume = (
 ) =>
   request<{ result: { description: string } }>(
     '/api/edit',
-    { action: 'describe_costume', runDir, costumeReference, audit, externalConsent, credential },
+    {
+      action: 'describe_costume',
+      ...reviewScope(state),
+      costumeReference,
+      audit,
+      externalConsent,
+      credential,
+    },
     token,
   );
 
-export const addAuditFeature = (runDir: string, fields: TagAuditFeatureFields, token: string) =>
-  request<EditResult>('/api/tag-audit/feature', { action: 'save_feature', runDir, ...fields }, token);
+export const addAuditFeature = (state: RunInfo, fields: TagAuditFeatureFields, token: string) =>
+  request<EditResult>(
+    '/api/tag-audit/feature',
+    { action: 'save_feature', ...reviewScope(state), ...fields },
+    token,
+  );
 export const updateAuditFeature = (
-  runDir: string,
+  state: RunInfo,
   featureId: string,
   fields: TagAuditFeatureFields,
   token: string,
 ) =>
   request<EditResult>(
     '/api/tag-audit/feature',
-    { action: 'save_feature', runDir, featureId, ...fields },
+    { action: 'save_feature', ...reviewScope(state), featureId, ...fields },
     token,
   );
-export const deleteAuditFeature = (runDir: string, featureId: string, token: string) =>
-  request<EditResult>('/api/tag-audit/feature', { action: 'delete_feature', runDir, featureId }, token);
+export const deleteAuditFeature = (state: RunInfo, featureId: string, token: string) =>
+  request<EditResult>(
+    '/api/tag-audit/feature',
+    { action: 'delete_feature', ...reviewScope(state), featureId },
+    token,
+  );
 
 export const getLoraFilesInfo = (directory: string) =>
   request<LoraFilesInfo>(`/api/lora/files?directory=${encodeURIComponent(directory)}`);

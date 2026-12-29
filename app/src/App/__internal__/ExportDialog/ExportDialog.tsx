@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { previewExport, selectDatasetDirectory } from '../../../api/client';
-import type { ExportPreview, QualityTier, RunInfo } from '../../../api/types';
+import type { ExportPreview, QualityTier, RunInfo, Source } from '../../../api/types';
 import { NavigationIcon } from '../../../components/NavigationIcon';
 import { Select } from '../../../components/Select';
 import form from '../../../components/FormControls/styles.module.css';
@@ -21,10 +21,12 @@ const SECTIONS = [
 interface TierEditorProps {
   tiers: QualityTier[];
   counts: Map<string, number>;
+  incremental: boolean;
+  locked: Set<string>;
   onChange: (tiers: QualityTier[]) => void;
 }
 
-function TierEditor({ tiers, counts, onChange }: TierEditorProps) {
+function TierEditor({ tiers, counts, incremental, locked, onChange }: TierEditorProps) {
   const newInput = useRef<HTMLInputElement>(null);
   function handleAdd() {
     onChange([...tiers, { id: crypto.randomUUID(), name: '', repeat: 1 }]);
@@ -51,11 +53,13 @@ function TierEditor({ tiers, counts, onChange }: TierEditorProps) {
       {tiers.map((tier, index) => {
         const count = counts.get(tier.id) ?? 0;
         const folder = tierFolder(tier);
+        const fixed = locked.has(tier.id);
         return (
           <div key={tier.id} className={styles.tierRow}>
             <input
               ref={index === tiers.length - 1 ? newInput : undefined}
               aria-label={`分档名称 ${index + 1}`}
+              readOnly={fixed}
               value={tier.name}
               placeholder='输入名称'
               onChange={(event) => handleEdit(tier.id, { name: event.target.value })}
@@ -65,6 +69,7 @@ function TierEditor({ tiers, counts, onChange }: TierEditorProps) {
               min={1}
               step={1}
               aria-label={`重复次数 ${index + 1}`}
+              readOnly={fixed}
               value={Number.isNaN(tier.repeat) ? '' : tier.repeat}
               onChange={(event) => handleEdit(tier.id, { repeat: event.target.valueAsNumber })}
             />
@@ -75,8 +80,10 @@ function TierEditor({ tiers, counts, onChange }: TierEditorProps) {
             <button
               className={styles.iconButton}
               aria-label={`删除分档 ${tier.name}`}
-              title={count ? '请先在质量分档中移出该档图片' : '删除分档'}
-              disabled={count > 0}
+              title={
+                (fixed && '更新时保留原有分档') || (count > 0 && '请先在质量分档中移出该档图片') || '删除分档'
+              }
+              disabled={fixed || count > 0}
               onClick={() => onChange(tiers.filter((item) => item.id !== tier.id))}
             >
               <NavigationIcon name='trash' />
@@ -84,25 +91,60 @@ function TierEditor({ tiers, counts, onChange }: TierEditorProps) {
           </div>
         );
       })}
-      <p>在「质量分档」中选择图片。未分档的图片与 TXT 直接放在数据集根目录，空档不建目录。</p>
+      <p>
+        {incremental
+          ? '请在「质量分档」中为本次写入的每张图片指定档位。'
+          : '在「质量分档」中选择图片。未分档的图片与 TXT 直接放在数据集根目录，空档不建目录。'}
+        {locked.size > 0 && '原有分档保持不变，可添加新档。'}
+      </p>
     </section>
   );
 }
 
+interface ReplacementNoticeProps {
+  previous: string[];
+  files: ExportPreview['files'];
+}
+
+/**
+ * 标出重做涉及的旧文件，便于核对改档或删除裁片的影响。
+ */
+function ReplacementNotice({ previous, files }: ReplacementNoticeProps) {
+  const next = new Set(files.flatMap((file) => [file.image, file.caption]));
+  const removed = previous.filter((path) => !next.has(path));
+  return (
+    <details>
+      <summary>
+        仅重做上批数据，将替换 {previous.length - removed.length} 个文件、移除 {removed.length}{' '}
+        个失效文件。查看明细
+      </summary>
+      <p>若下列文件已被外部修改，更新将停止。其他批次的文件保持不变。</p>
+      {previous.map((path) => (
+        <div key={path}>
+          {next.has(path) ? '替换' : '移除'}　{path}
+        </div>
+      ))}
+    </details>
+  );
+}
+
 interface ExportCheckProps extends ExportDialogProps {
+  sources: Source[];
   samples: { key: string; name: string; kind: string }[];
   preview?: ExportPreview;
   output: string;
   problem: string;
 }
 
-function ExportCheck({ state, samples, preview, output, problem }: ExportCheckProps) {
-  const v = useReviewContext();
+function ExportCheck({ state, sources, samples, preview, output, problem }: ExportCheckProps) {
   const [filter, setFilter] = useState('all');
-  const { config } = state;
-  const roles = new Set(v.sources.map((source) => source.group));
-  const missing = v.samples.filter((candidate) => !candidate.tag).length;
-  const errors = v.sources.filter((s) => s.error).length;
+  const { config, incremental } = state;
+  const roles = new Set(sources.map((source) => source.group));
+  const candidates = sources.flatMap((source) => source.candidates);
+  const pending = candidates.filter((candidate) => candidate.status === 'pending').length;
+  const invalid = candidates.filter((candidate) => candidate.status === 'accepted' && !candidate.tag_current);
+  const missing = invalid.filter((candidate) => !candidate.tag).length;
+  const errors = sources.filter((s) => s.error).length;
   const extra = state.drop_tags_override ?? config.drop_tags;
   const byKey = new Map(samples.map((sample) => [sample.key, sample]));
   const rows = (preview?.files ?? []).map((file) => {
@@ -124,13 +166,16 @@ function ExportCheck({ state, samples, preview, output, problem }: ExportCheckPr
   ];
   const visible = filters.find((item) => item.id === filter)!.rows;
   const previous = registeredFiles(state, output);
+  let scope = '';
+  if (incremental) scope = incremental.hasExport ? '仅追加本批 · ' : '首次导出新旧样本 · ';
+  if (incremental?.redo) scope = '重做上批 · ';
   return (
     <div className={styles.checkPage}>
       <div className={styles.summary}>
         <dl className={styles.checks}>
-          <dt>来源目录</dt>
-          <dd className={styles.ellipsis} title={config.input_dir}>
-            {config.input_dir}
+          <dt>{incremental ? '增量目录' : '来源目录'}</dt>
+          <dd className={styles.ellipsis} title={incremental?.directory ?? config.input_dir}>
+            {incremental?.directory ?? config.input_dir}
           </dd>
           <dt>导出目录</dt>
           <dd className={styles.ellipsis} title={output}>
@@ -138,20 +183,22 @@ function ExportCheck({ state, samples, preview, output, problem }: ExportCheckPr
           </dd>
           <dt>导出范围</dt>
           <dd>
-            {v.sources.length} 张源图 · {samples.length} 份已接受样本 · {samples.length - v.untagged}{' '}
+            {scope}
+            {sources.length} 张源图 · {samples.length} 份已接受样本 · {samples.length - invalid.length}{' '}
             份有效标签，不受标签页筛选影响
           </dd>
-          {(errors > 0 || v.pending > 0 || v.untagged > 0) && (
+          {(errors > 0 || pending > 0 || invalid.length > 0) && (
             <>
               <dt>待处理</dt>
               <dd className='bad'>
-                源图异常 {errors} · 待审裁框 {v.pending} · 未打标 {missing} · 标签过期 {v.untagged - missing}
+                源图异常 {errors} · 待审裁框 {pending} · 未打标 {missing} · 标签过期{' '}
+                {invalid.length - missing}
               </dd>
             </>
           )}
           <dt>首个标签</dt>
           <dd>
-            {roles.size === 1 ? v.sources[0].group : '各自的角色名'} ({config.copyright})
+            {roles.size === 1 ? sources[0].group : '各自的角色名'} ({config.copyright})
           </dd>
           <dt>标签清理</dt>
           <dd>
@@ -181,7 +228,13 @@ function ExportCheck({ state, samples, preview, output, problem }: ExportCheckPr
               </p>
             )}
             {previous?.pending && <p className='bad'>检测到未完成的导出，将重新写入。</p>}
-            {!!previous?.count && (
+            {incremental?.redo && (
+              <ReplacementNotice previous={incremental.previousFiles ?? []} files={preview.files} />
+            )}
+            {incremental && !incremental.redo && (
+              <p>更新成功后，本批数据将并入原数据集，已有导出文件保持不变。</p>
+            )}
+            {!incremental && !!previous?.count && (
               <p>此目录已登记 {previous.count} 个文件，重新导出会更新或移除这些文件，包括外部修改。</p>
             )}
           </div>
@@ -209,7 +262,7 @@ function ExportCheck({ state, samples, preview, output, problem }: ExportCheckPr
             <thead>
               <tr>
                 <th>源文件</th>
-                <th>类型</th>
+                <th className={incremental?.baseSources ? styles.combinedKind : undefined}>类型</th>
                 <th>导出图片（配同名 TXT）</th>
                 <th>存放目录</th>
                 <th>文件名调整</th>
@@ -219,7 +272,7 @@ function ExportCheck({ state, samples, preview, output, problem }: ExportCheckPr
               {visible.map((row) => (
                 <tr key={row.key}>
                   <td title={row.sample.name}>{row.sample.name}</td>
-                  <td>{row.sample.kind}</td>
+                  <td title={row.sample.kind}>{row.sample.kind}</td>
                   <td title={`${row.image}\n${row.caption.split('/').pop()}`}>{row.image}</td>
                   <td title={row.folder || '未分档，保存在根目录'}>{row.folder || '根目录'}</td>
                   <td>{row.changes || '—'}</td>
@@ -247,28 +300,39 @@ export function ExportDialog({ state }: ExportDialogProps) {
   const [section, setSection] = useState<(typeof SECTIONS)[number]>(SECTIONS[0]);
   const defaults = splitOutput(state.config.output_dir);
   const saved = state.export_settings;
-  const [parent, setParent] = useState(saved?.parent || defaults.parent);
+  const { incremental } = state;
+  const lockedParent = !!(incremental?.hasExport || incremental?.pending);
+  const lockedTiers = new Set(incremental?.hasExport ? saved?.tiers.map((tier) => tier.id) : []);
+  const [parent, setParent] = useState(
+    lockedParent ? splitOutput(state.export_dir).parent : saved?.parent || defaults.parent,
+  );
   const [tiers, setTiers] = useState(saved?.tiers ?? DEFAULT_TIERS);
+  const sources = useMemo(
+    () => (incremental?.baseSources ? [...v.sources, ...incremental.baseSources] : v.sources),
+    [v.sources, incremental?.baseSources],
+  );
   const samples = useMemo(
     () =>
-      v.sources.flatMap((source) =>
-        source.candidates
+      sources.flatMap((source) => {
+        let origin = '';
+        if (incremental?.baseSources) origin = state.sources[source.id] ? '新增 · ' : '原有 · ';
+        return source.candidates
           .filter((candidate) => candidate.status === 'accepted')
           .map((candidate) => ({
             key: imageKey(source, candidate),
             name: source.relative,
-            kind: CROP_NAMES[candidate.kind] ?? candidate.kind,
+            kind: origin + (CROP_NAMES[candidate.kind] ?? candidate.kind),
             url: imageUrl(source, 'thumbnail', state.updated_at, candidate),
-          })),
-      ),
-    [v.sources, state.updated_at],
+          }));
+      }),
+    [sources, state.updated_at, state.sources, incremental?.baseSources],
   );
   const [assignments, setAssignments] = useState<Record<string, string>>(() => {
     const active = new Set(samples.map((sample) => sample.key));
     return Object.fromEntries(Object.entries(saved?.assignments ?? {}).filter(([key]) => active.has(key)));
   });
   const [selected, setSelected] = useState(new Set<string>());
-  const [filter, setFilter] = useState('root');
+  const [filter, setFilter] = useState(incremental?.redo ? 'all' : 'root');
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string>();
   const picker = useMutation({
@@ -286,8 +350,17 @@ export function ExportDialog({ state }: ExportDialogProps) {
   const counts = new Map<string, number>();
   for (const id of Object.values(assignments)) counts.set(id, (counts.get(id) ?? 0) + 1);
   const rootCount = samples.length - Object.keys(assignments).length;
+  const needsAssignment = !!incremental && rootCount > 0;
   const tierNames = new Map(tiers.map((tier) => [tier.id, tier.name.trim()]));
   const invalidTier = tierError(tiers);
+  const baseInvalid = incremental?.baseSources?.some(
+    (source) =>
+      source.error ||
+      source.candidates.some(
+        (candidate) =>
+          candidate.status === 'pending' || (candidate.status === 'accepted' && !candidate.tag_current),
+      ),
+  );
   const ready = v.ready && samples.length > 0 && !v.untagged;
   const settingsProblem = !state.export_locations
     ? '请重启 WebUI 服务以使用新版导出。'
@@ -295,9 +368,14 @@ export function ExportDialog({ state }: ExportDialogProps) {
       ? '请输入导出位置。'
       : invalidTier;
   const checking = section.id === 'check';
+  // 更新成功后服务端已切回完整数据集，等新状态到达再关闭弹窗，避免对旧批次重复预览。
+  const merged =
+    !!incremental && v.job.action === 'export' && v.job.status === 'complete' && v.job.incremental;
   const problem =
     settingsProblem ||
+    (baseInvalid ? '原数据集还有异常、待审或未打标的样本，请先返回原数据集处理。' : '') ||
     (selected.size ? `还有 ${selected.size} 张已选图片，请在「质量分档」中设置分档或清空选择。` : '') ||
+    (needsAssignment ? `还有 ${rootCount} 张图片未分档，请在「质量分档」中指定档位。` : '') ||
     (!ready ? '请在「导出检查」中核对源图、裁框和标签。' : '');
   const exportSettings = {
     parent: parent.trim() === defaults.parent ? '' : parent.trim(),
@@ -305,10 +383,16 @@ export function ExportDialog({ state }: ExportDialogProps) {
     assignments,
   };
   const preview = useQuery({
-    queryKey: ['exportPreview', state.config.run_dir, state.updated_at, checking ? exportSettings : null],
-    enabled: checking && !problem && !v.processing,
+    queryKey: [
+      'exportPreview',
+      state.config.run_dir,
+      incremental?.id,
+      state.updated_at,
+      checking ? exportSettings : null,
+    ],
+    enabled: checking && !problem && !v.processing && !merged,
     queryFn: async () => {
-      const result = await previewExport(state.config.run_dir, exportSettings, v.session.token);
+      const result = await previewExport(state, exportSettings, v.session.token);
       const keys = new Set(samples.map((sample) => sample.key));
       if (keys.size !== result.files.length || result.files.some((file) => !keys.has(file.key)))
         throw Error('数据集样本已变化，请刷新后重新导出。');
@@ -356,7 +440,8 @@ export function ExportDialog({ state }: ExportDialogProps) {
     const message = await v.confirmExport(exportSettings);
     setError(message);
   }
-  const disabled = v.processing || picker.isPending;
+  const disabled = v.processing || picker.isPending || merged;
+  const submitLabel = incremental ? '更新数据集' : '导出';
   return (
     <dialog
       ref={dialog}
@@ -369,7 +454,7 @@ export function ExportDialog({ state }: ExportDialogProps) {
     >
       <div className={layout.form}>
         <div className={layout.sidebar}>
-          <h2 id='exportTitle'>导出训练集</h2>
+          <h2 id='exportTitle'>{incremental ? '更新数据集' : '导出训练集'}</h2>
           <nav role='tablist' aria-label='导出分类' aria-orientation='vertical' onKeyDown={handleTabKeys}>
             {SECTIONS.map((item) => (
               <button
@@ -427,6 +512,7 @@ export function ExportDialog({ state }: ExportDialogProps) {
                   <div className={styles.pathRow}>
                     <input
                       id='exportParent'
+                      readOnly={lockedParent}
                       placeholder='输入导出父目录的完整路径'
                       value={parent}
                       title={parent}
@@ -435,12 +521,12 @@ export function ExportDialog({ state }: ExportDialogProps) {
                         setParent(event.target.value);
                       }}
                     />
-                    <button className='withIcon' onClick={() => picker.mutate()}>
+                    <button className='withIcon' disabled={lockedParent} onClick={() => picker.mutate()}>
                       <NavigationIcon name='folderOpen' />
                       选择目录
                     </button>
                     <button
-                      disabled={parent === defaults.parent}
+                      disabled={lockedParent || parent === defaults.parent}
                       onClick={() => {
                         picker.reset();
                         setParent(defaults.parent);
@@ -451,6 +537,16 @@ export function ExportDialog({ state }: ExportDialogProps) {
                     </button>
                   </div>
                   <p>数据集目录　{parent.trim() ? output : '—'}</p>
+                  {incremental?.redo && (
+                    <p>仅替换最近一批的导出结果，移除失效的图片和 TXT。检查页可核对涉及的旧文件。</p>
+                  )}
+                  {incremental && !incremental.redo && (
+                    <p>
+                      {incremental.hasExport
+                        ? '仅向最近一次导出目录追加本批数据。已有图片和 TXT 保持不变，重名时自动加序号。'
+                        : '该数据集尚未导出，请将原有样本和本批新增样本一起分档并首次导出。'}
+                    </p>
+                  )}
                   <p>导出时，图片和同名 TXT 文件名中的 # 会替换为下划线（_），原文件不变。</p>
                   {picker.error && (
                     <p role='alert' className='bad'>
@@ -458,11 +554,20 @@ export function ExportDialog({ state }: ExportDialogProps) {
                     </p>
                   )}
                 </section>
-                <TierEditor tiers={tiers} counts={counts} onChange={handleTiers} />
+                <TierEditor
+                  tiers={tiers}
+                  counts={counts}
+                  incremental={!!incremental}
+                  locked={lockedTiers}
+                  onChange={handleTiers}
+                />
                 <p className={styles.note}>
                   {previous?.pending && '检测到未完成的导出，将重新写入。'}
                   {!!previous?.count && `此目录已登记 ${previous.count} 个文件。`}
-                  重新导出会更新或移除该目录中已登记的文件（含外部修改）。发现未登记文件时停止导出。
+                  {!incremental && '重新导出会更新或移除该目录中已登记的文件（含外部修改）。'}
+                  {incremental && !incremental.redo && '更新成功后，本批数据将并入原数据集。'}
+                  {incremental?.redo && '若上批导出文件被外部修改，更新会停止。'}
+                  发现未登记文件时停止导出。
                 </p>
               </div>
             )}
@@ -538,6 +643,7 @@ export function ExportDialog({ state }: ExportDialogProps) {
             {checking && (
               <ExportCheck
                 state={state}
+                sources={sources}
                 samples={samples}
                 preview={preview.data}
                 output={preview.data?.output ?? (parent.trim() ? output : '')}
@@ -561,12 +667,16 @@ export function ExportDialog({ state }: ExportDialogProps) {
                 onClick={handleExport}
               >
                 <NavigationIcon name='export' />
-                {v.processing ? '正在导出…' : '导出'}
+                {v.processing ? '正在写入…' : submitLabel}
               </button>
             ) : (
               <button
                 className='primary'
-                disabled={disabled || !!settingsProblem || (section.id === 'quality' && !!selected.size)}
+                disabled={
+                  disabled ||
+                  !!settingsProblem ||
+                  (section.id === 'quality' && (!!selected.size || needsAssignment))
+                }
                 onClick={() => setSection(section.id === 'settings' ? SECTIONS[1] : SECTIONS[2])}
               >
                 下一步

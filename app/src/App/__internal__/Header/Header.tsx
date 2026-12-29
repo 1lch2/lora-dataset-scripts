@@ -132,7 +132,7 @@ export function Header() {
             onClick={() => v.handleAction('exportDataset')}
           >
             <NavigationIcon name='export' />
-            导出训练集
+            {v.state?.incremental ? '更新数据集' : '导出训练集'}
           </button>
         </div>
       )}

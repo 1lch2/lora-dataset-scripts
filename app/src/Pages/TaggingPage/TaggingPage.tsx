@@ -200,7 +200,7 @@ export function TaggingPage() {
   }
 
   const mutation = useMutation({
-    mutationFn: (data: EditRequest) => updateReview(data, v.session.token),
+    mutationFn: (data: EditRequest) => updateReview(data, v.session.token, v.state),
     onMutate: () => v.setDatasetSwitching(true),
     onSuccess: async (_result, data) => {
       if (data.action === 'restore_captions') {
@@ -282,6 +282,7 @@ export function TaggingPage() {
       );
     });
   const prepared = v.state?.config.crop_mode === 'prepared';
+  const datasetScope = v.state?.incremental ? '本批增量数据' : '当前数据集';
   const hasResults = samples.length > 0 && !tagging && !awaitingResults;
   const hasExistingTags = v.samples.some((candidate) => candidate.tag);
   const needsForge = v.settings.data?.configured === false;
@@ -316,7 +317,7 @@ export function TaggingPage() {
   function handleRestore() {
     if (
       !window.confirm(
-        '重新读取导入来源中的同名 TXT，替换当前完整图的工作标签？\n源文件不变；裁片标签不受影响。',
+        '重新读取原始导入目录中的同名 TXT，替换对应完整图的工作标签？\n源文件、裁片和已合并的增量图片不受影响。',
       )
     )
       return;
@@ -417,11 +418,11 @@ export function TaggingPage() {
         >
           <h1 id={retagTitle}>确认重新打标</h1>
           <p id={retagDescription}>
-            将重新打标当前数据集全部 {v.samples.length} 份已接受样本，并<strong>覆盖工作标签</strong>
+            将重新打标{datasetScope}全部 {v.samples.length} 份已接受样本，并<strong>覆盖工作标签</strong>
             ，包括「标签编辑」中已保存的修改和「标签检查」中已应用的修订。
           </p>
           <p className={styles.retagDirectory}>{v.state?.config.run_dir}</p>
-          {prepared ? <p>可通过「重新导入源 TXT」恢复完整图的导入标签。</p> : null}
+          {prepared ? <p>「重新导入源 TXT」仅可恢复原始导入目录中有同名 TXT 的完整图标签。</p> : null}
           <form className={styles.retagActions} method='dialog'>
             <button type='submit' value='cancel' autoFocus>
               取消
@@ -432,7 +433,9 @@ export function TaggingPage() {
           </form>
         </dialog>
       ) : null}
-      <p>打标范围为当前数据集全部 {v.samples.length} 份 已接受样本。</p>
+      <p>
+        打标范围为{datasetScope}全部 {v.samples.length} 份已接受样本。
+      </p>
       {needsForge && (
         <div className='flex items-center gap-2'>
           <p>打标前请安装并启用 WD14 Tagger 插件，填写 Forge Neo 目录。</p>

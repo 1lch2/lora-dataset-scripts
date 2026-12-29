@@ -127,7 +127,7 @@ export function SpecialtyAudit({
       if (data.action === 'start_specialty_audit' && options.sam3Enabled && runDir) {
         if (!(await v.ensureModels({ scope: 'audit', runDir }))) return;
       }
-      return updateReview({ ...data, runDir }, v.session.token);
+      return updateReview({ ...data, runDir }, v.session.token, v.state);
     },
     onMutate: () => v.setDatasetSwitching(true),
     onSuccess: async (response, data) => {

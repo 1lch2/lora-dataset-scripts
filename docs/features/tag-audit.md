@@ -12,6 +12,7 @@ section_aliases:
   SAM 3 视觉证据与检测缓存: [Sam3Detector, LM Studio, sam3BatchSize, audit_sam, count_framing_angle_v6_sam3]
   动作专项: [actionAudit, 站立, 坐姿, 跪姿, 举手, 手持物]
   错标检查与禁用标签: [异常, virtual youtuber, start_audit, 仅规则检查]
+  增量数据的错标与漏标比对: [原数据集参考图, 多张参考图, 增量参考图, 参考标签, incrementalReferences]
   构图与角度: [构图范围, 身体部位可见性, 拍摄角度, cowboy shot, upper body, full body, head out of frame, feet out of frame, from above, from below, from side, from behind, shoulder_view, waist_view, pitch_basis, count_framing_angle_v6]
   姿势检测与构图复核: [OpenPose, DWPose, framing_evidence]
   人物数量与旧建议失效: [solo, 此前检查, count_framing_angle_v5, count_framing_angle_v5_sam3]
@@ -101,9 +102,17 @@ section_aliases:
 
 [TagAuditPage](../../app/src/Pages/TagAuditPage/TagAuditPage.tsx) 的 `handleStartAudit` 用不带特征 ID 的 `start_audit` 启动错标检查。[tag_audit.py](../../dataset_pipeline/tag_audit.py) 的 `inspect_sample` 先执行禁用规则。身份和来源类使用用户明确填写的当前数据集禁用标签，按规范化后的完整标签匹配。禁用列表默认空，填写后可关闭错标视觉检查，仅顺序执行禁用规则。自定义特征、换装、专项和样本重试仍需视觉模型。视觉服务失败时仍保存本图规则结果。若已标 `full body` 且几何证据明确冲突，视觉请求失败时仍可生成该项删除建议。
 
+## 增量数据的错标与漏标比对
+
+从[管理数据集](review-app.md)进入增量批次后，“错标检查”和“漏标补充 → 构图、角度、动作与参考图”共用[原数据集参考图选择器](../../app/src/Pages/TagAuditPage/__internal__/IncrementalReferences/IncrementalReferences.tsx)。开启视觉检查后，可按文件名或工作标签搜索，选一张或多张供整批使用。候选限于原数据集中活跃、已接受且工作标签有效的样本，过滤分级标签后没有标签的图片不列出。重做已合并批次时排除本批样本。
+
+[incremental_audit.py](../../dataset_pipeline/incremental_audit.py) 的 `validate_incremental_references` 校验来源、图像版本和工作标签。选图后整轮仅使用本地模型，不参与外部分流。[inspect_sample](../../dataset_pipeline/tag_audit.py) 完成常规视觉观察后，另发一次请求，将所选图片及各自的工作标签与当前增量图和标签比对。模型须依据目标图可见细节说明增删理由，遮挡或不确定的细节应跳过。补标只接受指定参考图含有且目标图缺少的标签，删除只接受已有的目标标签。人数、构图、角度、动作及禁用标签沿用原有检查规则。未选择参考图时沿用常规检查。
+
+删除建议在“错标检查”按“原数据集参考图”筛选，补标建议在“漏标补充”审核。仅在人工确认后修改增量样本工作 TXT，可按应用批次撤销。参考图或其工作标签变动会使旧建议过期。比对失败时可从“错标检查”重试，参考图不会被写入或列入目标进度。
+
 ## 构图与角度
 
-启用视觉检查后，“错标检查”和“漏标补充 → 构图、角度与动作”从任一入口运行一次即可。两者都使用不带特征 ID 的 `start_audit`，无需参考图。每张训练图一次视觉模型请求。`count_framing_angle_v6` 要求模型分别报告人数、身体部位可见性、构图、大腿是否明显入镜、躯干朝向、俯仰及侧背方向。构图字段只接受下列主景别标签或空值，特写和头部出框另行判断。依据用中文描述可见部位和画面边缘。旧记录保留当时的原始判断。`migrate_audit` 用同一次执行、同一张图的已有观察复核旧版待处理建议，将仅依据性别少计或缺少腰胯证据的侧背冲突标为已过期。重新运行可补取新的观察字段。
+启用视觉检查后，“错标检查”和“漏标补充 → 构图、角度与动作”从任一入口运行一次即可。两者都使用不带特征 ID 的 `start_audit`，无需参考图。每张训练图的构图观察使用一次视觉模型请求。`count_framing_angle_v6` 要求模型分别报告人数、身体部位可见性、构图、大腿是否明显入镜、躯干朝向、俯仰及侧背方向。构图字段只接受下列主景别标签或空值，特写和头部出框另行判断。依据用中文描述可见部位和画面边缘。旧记录保留当时的原始判断。`migrate_audit` 用同一次执行、同一张图的已有观察复核旧版待处理建议，将仅依据性别少计或缺少腰胯证据的侧背冲突标为已过期。重新运行可补取新的观察字段。
 
 [composition_audit.py](../../dataset_pipeline/composition_audit.py) 按 [Danbooru 构图分组](https://danbooru.donmai.us/wiki_pages/tag_group%3Aimage_composition) 中的景别与视角释义组织提示词。按标签核对 `assess_composition` 的结果，不要求每图都有景别或角度标签。
 
@@ -132,7 +141,7 @@ DWPose 使用 OpenPose 身体点位顺序。对单个人物，`_waist_edge` 按�
 
 ### 按筛选清空检查结果
 
-[TagAuditPage](../../app/src/Pages/TagAuditPage/TagAuditPage.tsx) 的 `handleClearResults` 打开确认弹窗，由 [tag_audit.py](../../dataset_pipeline/tag_audit.py) 执行 `clear_audit_results`。错标检查、漏标补充和换装检查可从操作行右侧清空“不确定”“失败”及“待处理”或“待补标”筛选。错标检查和漏标补充还可按“已过期”筛选清空。确认后，`clear_audit_results` 校验当前数据集并清除当前检查符合筛选条件的所有分页记录。错标检查的建议还受类型筛选约束。内置构图、角度与动作使用 `category=composition` 仅清空相应状态的补标建议。自定义特征和换装校验当前轮次 ID，按主清单显示的有效状态移除对应观察及其关联的补标建议。清空只写入检查记录，已应用批次的撤销依据保留在批次历史中。
+[TagAuditPage](../../app/src/Pages/TagAuditPage/TagAuditPage.tsx) 的 `handleClearResults` 打开确认弹窗，由 [tag_audit.py](../../dataset_pipeline/tag_audit.py) 执行 `clear_audit_results`。错标检查、漏标补充和换装检查可从操作行右侧清空“不确定”“失败”及“待处理”或“待补标”筛选。错标检查和漏标补充还可按“已过期”筛选清空。确认后，`clear_audit_results` 校验当前数据集并清除当前检查符合筛选条件的所有分页记录。错标检查的建议还受类型筛选约束。内置构图、角度、动作及增量参考图使用 `category=composition` 仅清空相应状态的补标建议。自定义特征和换装校验当前轮次 ID，按主清单显示的有效状态移除对应观察及其关联的补标建议。清空只写入检查记录，已应用批次的撤销依据保留在批次历史中。
 
 ## 漏标补充与自定义特征
 

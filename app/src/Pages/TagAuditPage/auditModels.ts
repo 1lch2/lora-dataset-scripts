@@ -20,7 +20,7 @@ function configuredModels(section: AuditSection, audit: TagAuditInfo | undefined
   if (section === 'anomaly' && !options.visual) return '仅规则检查';
   const local = `本地模型：${options.model}`;
   const external = audit?.costumeDescriptionModel?.model;
-  if (!external) return local;
+  if (!external || options.incrementalReferences?.length) return local;
   const filter = audit?.externalFilter;
   if (filter?.all) return `外部模型：${external}（全部启用）`;
   return `外部模型：${external}（${filter ? '按图片筛选' : '仅手动'}） · ${local}`;

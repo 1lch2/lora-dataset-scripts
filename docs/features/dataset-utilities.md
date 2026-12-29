@@ -2,6 +2,7 @@
 section_aliases:
   训练集导出入口和草稿确认: [导出训练集, 导出按钮不显示, missing_caption, guardDraft]
   导出设置、质量分档和未分档图片: [导出位置, dataset-ready, 平铺, 重复次数, lora-scripts, export_settings, ExportDialog]
+  增量更新数据集与重做上批: [更新数据集, 追加导出, 增量导出, 初次合并导出, 重做替换, incremental_files]
   导出检查、清单预览和文件名调整: [导出确认, 导出清单, preview_export, 井号替换, 原文件名, 文件重名]
   工作标签、首个标签和角色触发词: [edit_caption, drop_tags, 角色标签, 作品名, 版权名, 分级标签]
   导出失败、覆盖与中断恢复: [Run.export, 导出覆盖, export_history, export_pending, 重新导出, 未登记文件]
@@ -12,7 +13,7 @@ section_aliases:
 
 [返回功能导航](../feature-map.yaml)
 
-从顶栏导出当前数据集的全部有效已接受样本，在“数据集 → 已导出数据集”查看各位置的成功记录。仅需另存部分图片时可使用[批量图片处理](dataset-tools.md)。
+从顶栏导出当前数据集的全部有效已接受样本，或在[增量批次](review-app.md)中更新数据集。在“数据集 → 已导出数据集”查看各位置的成功记录。仅需另存部分图片时可使用[批量图片处理](dataset-tools.md)。
 
 ## 训练集导出入口和草稿确认
 
@@ -26,7 +27,17 @@ section_aliases:
 
 [Run.export_target](../../dataset_pipeline/core.py) 校验父目录并追加默认数据集目录名。默认位置由 [datasets.py](../../dataset_pipeline/datasets.py) 的 `config.output_dir` 指向 `dataset-ready` 下的目录，供导入和[删除数据集](review-app.md)使用。自定义位置需填绝对路径，各导出目录不能互相包含。
 
-`_quality_folders` 将已分档样本放入 `<重复次数>_<档名>` 子目录，未分档样本平铺在数据集根目录。[训练估算](dataset-tools.md#训练估算与每轮步数)只计入带有效重复次数的一级子目录。
+`_quality_folders` 将已分档样本放入 `<重复次数>_<档名>` 子目录，普通导出时未分档样本平铺在数据集根目录。[训练估算](dataset-tools.md#训练估算与每轮步数)只计入带有效重复次数的一级子目录。
+
+## 增量更新数据集与重做上批
+
+[ExportDialog](../../app/src/App/__internal__/ExportDialog/ExportDialog.tsx) 在增量模式显示“更新数据集”。本次写入的所有样本都要完成质量分档，沿用普通导出的角色触发词和标签清理规则。[Run.export_target 和 _export_sources](../../dataset_pipeline/core.py) 同时校验预览和正式写入的范围。
+
+- 从未导出时，分档页同时列出原有和新增样本，首次导出一起写入所选位置。若原有样本还有异常、待审裁框或失效标签，先返回原数据集处理。
+- 已经导出时，仅向最近一次成功导出的目录追加本批样本。保留原有档名和重复次数，可添加新档。原文件不改写，重名时为新图片和 TXT 一起加序号。成功后合并分档和文件登记，并按保留的 TXT 与本批新 TXT 统计标签。
+- 重做最近一批时默认展示全部本批样本，检查页可展开查看将替换和移除的旧文件。[Run._incremental_outputs](../../dataset_pipeline/core.py) 只允许替换 `incremental_files` 登记的本批文件。原批次工作记录或待替换文件被外部修改时停止更新。重新分档或删除裁片后清理失效文件，保留其他样本及其分档。后续普通全量导出也会按最近一批源图更新这份清单。
+
+[Run.export](../../dataset_pipeline/core.py) 在写入前将目标、分档和待写文件保存到当前批次。中断后从同一批次和位置继续，核对已写入文件与登记摘要后重试。重做期间或批次写入中断时，普通全量导出暂不可用。成功后由 `finish_incremental` 将工作样本和导出记录一同并入主数据集。
 
 ## 导出检查、清单预览和文件名调整
 
@@ -46,7 +57,7 @@ section_aliases:
 
 [useReview](../../app/src/review/useReview.ts) 的 `confirmExport` 通过 `/api/edit` 提交 `action=export`、运行目录和导出设置。启动请求被拒绝时错误留在弹窗。[server.py](../../webui/server.py) 预检后在运行锁内执行后台任务，失败时通过任务状态返回错误明细，由 `showFailure` 展示。
 
-[Run.export](../../dataset_pipeline/core.py) 正式写入前要求源文件指纹一致、标签词表可读。`_check_export_files` 拒绝输出目录中的未登记文件、符号链接和目录联接。同一位置的已登记文件即使有外部修改，也会被更新或移除。更换位置时，旧目录保留原结果，各位置的登记分别存入 `export_history`，缺少位置记录时按默认位置处理。
+[Run.export](../../dataset_pipeline/core.py) 正式写入前要求源文件指纹一致、标签词表可读。`_check_export_files` 拒绝输出目录中的未登记文件、符号链接和目录联接。普通全量导出时，同一位置的已登记文件即使有外部修改，也会被更新或移除。更换位置时，旧目录保留原结果，各位置的登记分别存入 `export_history`，缺少位置记录时按默认位置处理。
 
 完成暂存后先保存目标位置及 `export_pending` 清单，再逐文件复制到 `.tmp` 并替换目标，移除过期登记文件和留下的空目录。中断后在同一位置重新导出会清理登记的临时文件并重新写入。成功时更新 `exports`、保存设置和快照，清除 `export_pending`。
 

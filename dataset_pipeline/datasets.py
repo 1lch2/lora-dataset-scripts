@@ -4,7 +4,9 @@ import hashlib
 import json
 import re
 import shutil
+import tempfile
 import time
+import uuid
 from collections import Counter
 from pathlib import Path
 
@@ -91,7 +93,12 @@ def list_datasets(current=None, *, thumbnails=None):
             if images:
                 thumbnail = digest([str(run.directory), images])
                 thumbnails[thumbnail] = (run.directory, images)
+        reason = incremental_unavailable(run)
         datasets.append({'runDir': str(run.directory), 'inputDir': run.config['input_dir'],
+                         'canAddIncremental': not reason, 'incrementalUnavailable': reason,
+                         **({'incremental': incremental_info(run.data)} if 'incremental_batch' in run.data else {}),
+                         **({'lastIncremental': incremental_info(run.data)}
+                            if 'last_incremental' in run.data and 'incremental_batch' not in run.data else {}),
                          'thumbnail': thumbnail, 'thumbnailChoice': choice,
                          'name': run.config['identity'] or Path(run.config['input_dir']).name,
                          'cropMode': run.config.get('crop_mode', 'auto'),
@@ -102,11 +109,172 @@ def list_datasets(current=None, *, thumbnails=None):
     return {'datasets': datasets, 'currentRunDir': str(current) if current else None, 'danbooru_dates': DANBOORU_DATES}
 
 
+def incremental_unavailable(run):
+    if 'incremental_batch' in run.data:
+        return '请先完成当前增量批次'
+    if 'export_pending' in run.data:
+        return '上次导出中断，请先重新导出'
+    active = [s for s in run.data['sources'].values() if s.get('active', True)]
+    if not any(not s.get('error') and s.get('prepare_key') and c['status'] == 'accepted'
+               and run.current_tag(s, c) and c['tag']['tags'] for s in active for c in s.get('candidates', [])):
+        return '请先完成原数据集打标'
+    if not run.config['identity'] and len({s['group'] for s in active}) != 1:
+        return '原数据集包含多个角色，无法确定新增图片的角色'
+    return ''
+
+
+def incremental_info(data):
+    batch = data.get('incremental_batch') or data['last_incremental']
+    return {'id': batch['id'], 'directory': batch['directory'],
+            'count': len(batch['sources'] if 'sources' in batch else batch['source_ids']),
+            'redo': batch.get('redo', False), 'pending': 'export_pending' in batch,
+            'skipped': batch['skipped'], 'hasExport': bool(data.get('exports'))}
+
+
+def _initialize_image(source, fingerprint, original, size):
+    full = {'id': 'full', 'kind': 'full', 'box': None, 'aliases': [], 'status': 'accepted'}
+    source.update(fingerprint=fingerprint, original=original, working=original, scale=1,
+                  original_size=size, working_size=size, prepare_key=digest([fingerprint, 'import-v1']),
+                  candidates=[full], detection={'persons': [], 'heads': []}, notes=[])
+    return full
+
+
+def add_incremental(run, directory, recursive):
+    """只登记本次扫描的新图片。后续处理以工作副本为源，不依赖新增目录继续存在。"""
+    reason = incremental_unavailable(run)
+    if reason:
+        raise ValueError(reason)
+    if not isinstance(directory, str) or not directory.strip() or type(recursive) is not bool:
+        raise ValueError('请选择新增素材目录及子目录范围')
+    folder = Path(directory.strip()).expanduser().resolve()
+    if not folder.is_dir():
+        raise ValueError(f'新增素材目录不存在：{folder}')
+    validate_config({**run.config, 'input_dir': str(folder)})
+    for output in [run.data.get('export_dir', run.config['output_dir']), *run.data.get('export_history', {})]:
+        if inside(folder, output) or inside(output, folder):
+            raise ValueError('新增素材目录不能与导出目录重叠')
+    active = [s for s in run.data['sources'].values() if s.get('active', True)]
+    group = run.config['identity'] or active[0]['group']
+    known = {s.get('fingerprint') for s in active}
+    batch_id = uuid.uuid4().hex
+    batch_dir = asset(run.directory, f'original/incremental-{batch_id}')
+    sources = {}
+    skipped = 0
+    entries = folder.rglob('*') if recursive else folder.iterdir()
+    files = sorted(p for p in entries if p.is_file() and p.suffix.lower() in EXTENSIONS)
+    if not files:
+        raise ValueError('目录内没有支持的图片，请检查是否需要包含子目录')
+    # 所有副本通过校验后才登记批次，坏图或复制失败不会留下半批待处理数据。
+    with tempfile.TemporaryDirectory(dir=run.directory) as temporary:
+        staging = Path(temporary) / 'images'
+        for path in files:
+            relative = path.relative_to(folder).as_posix()
+            if not inside(path, folder):
+                raise ValueError(f'图片路径越出新增目录：{relative}')
+            fingerprint = file_digest(path)
+            if fingerprint in known:
+                skipped += 1
+                continue
+            known.add(fingerprint)
+            source_id = digest(['incremental', batch_id, relative])[:20]
+            copy_path = staging / source_id / path.name
+            copy_path.parent.mkdir(parents=True)
+            shutil.copyfile(path, copy_path)
+            if file_digest(copy_path) != fingerprint:
+                raise ValueError(f'复制时源图片发生变化：{relative}')
+            try:
+                with Image.open(copy_path) as image:
+                    size = list(ImageOps.exif_transpose(image).size)
+            except (OSError, ValueError) as error:
+                raise ValueError(f'无法读取新增图片：{relative}，{error}') from error
+            original = batch_dir / source_id / path.name
+            source = {'id': source_id, 'relative': relative, 'source_path': str(original), 'group': group,
+                      'active': True, 'managed_copy': True, 'manual_processing': True,
+                      'preserve_filename': True, 'caption_name': path.with_suffix('.txt').name}
+            _initialize_image(source, fingerprint, original.relative_to(run.directory).as_posix(), size)
+            sources[source_id] = source
+        if not sources:
+            raise ValueError(f'所选目录的 {skipped} 张图片均已存在，没有新增素材')
+        batch_dir.parent.mkdir(parents=True, exist_ok=True)
+        staging.rename(batch_dir)
+    batch = {'id': batch_id, 'directory': str(folder), 'recursive': recursive, 'sources': sources,
+             'updated_at': time.time(), 'skipped': skipped}
+    for key in ('tagging_options', 'drop_tags_override'):
+        if key in run.data:
+            batch[key] = copy.deepcopy(run.data[key])
+    audit = run.data.get('tag_audit', {})
+    if audit:
+        batch['tag_audit'] = {'findings': [], 'batches': []}
+        for key in ('options', 'externalFilter', 'costumeDescriptionModel'):
+            if key in audit:
+                batch['tag_audit'][key] = copy.deepcopy(audit[key])
+    run.data.pop('last_incremental', None)
+    run.data.pop('incremental_files', None)
+    run.data['incremental_batch'] = batch
+    run.save()
+    return incremental_info(run.data)
+
+
+def resume_incremental(run, batch_id):
+    """打开未完成批次，或基于最近合并的当前样本新建一次可放弃的重做。"""
+    if not isinstance(batch_id, str) or not batch_id:
+        raise ValueError('请选择增量批次')
+    if 'incremental_batch' in run.data:
+        run.open_incremental(batch_id)
+        return incremental_info(run.base_data)
+    if run.data.get('last_incremental', {}).get('id') != batch_id:
+        raise ValueError('最近增量批次已变化，请刷新列表')
+    reason = incremental_unavailable(run)
+    if reason:
+        raise ValueError(reason)
+    batch = copy.deepcopy(run.data['last_incremental'])
+    sources = {sid: run.data['sources'][sid] for sid in batch.pop('source_ids')}
+    batch.update(id=uuid.uuid4().hex, sources=copy.deepcopy(sources), redo=True, redo_baseline=digest(sources))
+    # 在完整数据集页调整过的仅限本地标记也必须继续生效。
+    local_only = [item for item in run.data.get('tag_audit', {}).get('localOnly', []) if item['source'] in sources]
+    if local_only or 'tag_audit' in batch:
+        batch.setdefault('tag_audit', {'findings': [], 'batches': []})['localOnly'] = local_only
+    run.data['incremental_batch'] = batch
+    run.open_incremental(batch['id'])
+    for source in batch['sources'].values():
+        for candidate in source['candidates']:
+            if candidate.get('tag'):
+                run.write_tag_file(candidate['tag'])
+    run.save()
+    return incremental_info(run.base_data)
+
+
+def discard_incremental_redo(run, batch_id):
+    batch = run.data.get('incremental_batch', {})
+    if not batch.get('redo') or batch.get('id') != batch_id:
+        raise ValueError('重做批次已变化，请刷新列表')
+    if 'export_pending' in batch:
+        raise ValueError('更新已开始写入，请先完成中断的更新')
+    del run.data['incremental_batch']
+    run.save()
+    # 放弃已经生效。仅移除本次登记过的隔离 TXT，不触碰用户放入工作目录的其他文件。
+    captions = run.directory / 'captions' / batch_id
+    if re.fullmatch('[0-9a-f]{32}', batch_id) and captions.resolve() == captions:
+        for source in batch['sources'].values():
+            for candidate in source['candidates']:
+                if tag := candidate.get('tag'):
+                    path = run.tag_file(tag)
+                    if path.is_relative_to(captions) and path.suffix == '.txt':
+                        try:
+                            path.unlink(missing_ok=True)
+                        except OSError:
+                            # 编辑器仍占用文件时保留副本，避免界面继续引用已放弃的批次。
+                            pass
+
+
 def _completed_exports(current, requested=None):
     for run in _dataset_runs(current, requested):
         records = dict(run.data.get('export_history', {}))
         records[run.data.get('export_dir', run.config['output_dir'])] = run.data
         for path, record in records.items():
+            batch = record.get('incremental_batch', {})
+            if batch.get('redo') and 'export_pending' in batch:
+                continue
             if record.get('exports') and 'export_pending' not in record:
                 yield run, record.get('export_dir', path), record
 
@@ -273,7 +441,8 @@ def update_dataset_copyright(requested, value, current=None, *, danbooru_date=No
                     raise ValueError('目录内没有支持的图片，请检查目录及子目录范围')
                 run.config['input_dir'] = str(folder)
                 for source in run.data['sources'].values():
-                    source['source_path'] = str(folder / source['relative'])
+                    if not source.get('managed_copy'):
+                        source['source_path'] = str(folder / source['relative'])
         run.config['copyright'] = copyright_name
         if danbooru_date is not None:
             run.config['danbooru_date'] = danbooru_date
@@ -329,22 +498,33 @@ def import_sources(config):
         run.data['config'] = run.config = config
     else:
         run = Run(directory, {'version': 1, 'config': config, 'sources': {}})
+    # 新增目录可以是原始目录的一部分。已登记的副本不随原目录失活，也不重复接入。
+    retained = {s['fingerprint'] for s in run.data.get('incremental_batch', {}).get('sources', {}).values()}
     for source in run.data['sources'].values():
-        source['active'] = False
+        if source.get('managed_copy'):
+            retained.add(source['fingerprint'])
+        else:
+            source['active'] = False
     failures = []
     captions_by_directory = {}
     entries = folder.rglob('*') if config.get('recursive', True) else folder.iterdir()
     files = sorted(p for p in entries if p.is_file() and p.suffix.lower() in EXTENSIONS)
+    if retained:
+        scanned = set(files)
+        retained.update(s['fingerprint'] for s in run.data['sources'].values()
+                        if not s.get('managed_copy') and s.get('fingerprint') and Path(s['source_path']) in scanned)
     for path in files:
         relative = path.relative_to(folder)
         source_id = digest(relative.as_posix())[:20]
-        source = run.data['sources'].setdefault(source_id, {
+        source = run.data['sources'].get(source_id, {
             'id': source_id, 'relative': relative.as_posix(), 'source_path': str(path), 'candidates': [],
         })
         source.update(active=True, source_path=str(path),
                       group=config['identity'] or (relative.parts[0] if len(relative.parts) > 1 else folder.name))
         try:
             fingerprint = file_digest(path)
+            if source_id not in run.data['sources'] and fingerprint in retained:
+                continue
             if path.parent not in captions_by_directory:
                 captions_by_directory[path.parent] = {p.stem.casefold(): p for p in path.parent.iterdir()
                                                       if p.suffix.lower() == '.txt' and p.is_file()}
@@ -366,10 +546,7 @@ def import_sources(config):
                 if source['candidates']:
                     source.setdefault('history', []).append({'at': time.time(), 'working': source.get('working'),
                                                             'candidates': copy.deepcopy(source['candidates'])})
-                full = {'id': 'full', 'kind': 'full', 'box': None, 'aliases': [], 'status': 'accepted'}
-                source.update(fingerprint=fingerprint, original=original, working=original, scale=1,
-                              original_size=size, working_size=size, prepare_key=digest([fingerprint, 'import-v1']),
-                              candidates=[full], detection={'persons': [], 'heads': []}, notes=[])
+                full = _initialize_image(source, fingerprint, original, size)
                 source.pop('scale_override', None)
                 source.pop('person_index', None)
                 source.pop('original_backup', None)
@@ -421,6 +598,7 @@ def import_sources(config):
         except Exception as error:
             source['error'] = str(error)
             failures.append(f'{relative}: {error}')
+        run.data['sources'][source_id] = source
         run.save()
     run.save()
     return run, failures
@@ -428,7 +606,8 @@ def import_sources(config):
 
 def check_source(run, source):
     path = Path(source['source_path'])
-    if not inside(path, run.config['input_dir']) or not path.is_file() or file_digest(path) != source['fingerprint']:
+    root = run.directory if source.get('managed_copy') else run.config['input_dir']
+    if not inside(path, root) or not path.is_file() or file_digest(path) != source['fingerprint']:
         raise ValueError('源文件已变化，请先刷新数据集')
 
 

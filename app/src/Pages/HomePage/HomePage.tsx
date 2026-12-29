@@ -3,10 +3,13 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import formStyles from '../../components/FormControls/styles.module.css';
 import { NavigationIcon } from '../../components/NavigationIcon';
 import {
+  addIncrementalDataset,
   deleteDataset,
+  discardIncrementalRedo,
   getAllDatasetList,
   importDataset,
   openDataset,
+  openIncrementalDataset,
   selectDatasetDirectory,
 } from '../../api/client';
 import type { DatasetImportRequest, DatasetInfo } from '../../api/types';
@@ -15,13 +18,24 @@ import { useReviewContext } from '../../review/context';
 import { imageUrl } from '../../review/utils';
 import { CopyrightDialog } from './__internal__/CopyrightDialog';
 import { DatasetThumbnail } from './__internal__/DatasetThumbnail';
+import { IncrementalDialog } from './__internal__/IncrementalDialog';
 import styles from './styles.module.css';
+import type { DatasetSelection, IncrementalSelection } from './types';
+
+/**
+ * 批次处理期间不可再新增，已合并的数据可单独重做。
+ */
+function incrementalAction(batch: DatasetInfo['incremental']) {
+  if (!batch) return '新增数据';
+  return batch.redo ? '继续重做增量' : '继续处理增量';
+}
 
 export function HomePage() {
   const v = useReviewContext();
   const [importing, setImporting] = useState(false);
   const [managing, setManaging] = useState(false);
   const [editing, setEditing] = useState<DatasetInfo>();
+  const [adding, setAdding] = useState<DatasetInfo>();
   const [cropMode, setCropMode] = useState<DatasetImportRequest['cropMode']>();
   const [recursive, setRecursive] = useState(true);
   const [directory, setDirectory] = useState('');
@@ -40,19 +54,35 @@ export function HomePage() {
     enabled: !v.session.analysisOnly && v.stage === 'home',
   });
   const mutation = useMutation({
-    mutationFn: (data: DatasetImportRequest | string) =>
-      typeof data === 'string' ? openDataset(data, v.session.token) : importDataset(data, v.session.token),
+    mutationFn: (data: DatasetSelection) => {
+      const { token } = v.session;
+      if (typeof data === 'string') return openDataset(data, token);
+      if ('cropMode' in data) return importDataset(data, token);
+      if ('id' in data) return openIncrementalDataset(data.runDir, data.id, token);
+      return addIncrementalDataset(data, token);
+    },
     onMutate: () => v.setDatasetSwitching(true),
-    onSuccess: async () => {
+    onSuccess: async (result, data) => {
+      setAdding(undefined);
       await v.handleDatasetChange();
       await list.refetch();
+      if (typeof data !== 'string' && 'runDir' in data) {
+        const batch = result.incremental;
+        if ('directory' in data && batch) {
+          const skipped = batch.skipped ? `，跳过 ${batch.skipped} 张重复图片` : '';
+          v.showToast(`已新增 ${batch.count} 张图片${skipped}。`, 'success');
+        }
+        return;
+      }
       setIdentity('');
       setCopyright('');
       setCopyrightEdited(false);
       setImporting(false);
       v.showToast('已选择数据集，正在同步文件。', 'info');
     },
-    onError: (error: Error) => v.showToast(error.message, 'error'),
+    onError: (error: Error) => {
+      if (!adding) v.showToast(error.message, 'error');
+    },
     onSettled: () => v.setDatasetSwitching(false),
   });
   const deletion = useMutation({
@@ -69,6 +99,20 @@ export function HomePage() {
     },
     onSettled: () => v.setDatasetSwitching(false),
   });
+  const discardRedo = useMutation({
+    mutationFn: ({ runDir, id }: IncrementalSelection) => discardIncrementalRedo(runDir, id, v.session.token),
+    onMutate: () => v.setDatasetSwitching(true),
+    onSuccess: async (result) => {
+      if (result.currentChanged) await v.handleDatasetChange(true);
+      await list.refetch();
+      v.showToast('已放弃重做，保留上次合并结果。', 'success');
+    },
+    onError: async (error: Error) => {
+      await list.refetch();
+      v.showToast(error.message, 'error');
+    },
+    onSettled: () => v.setDatasetSwitching(false),
+  });
   const directoryPicker = useMutation({
     mutationFn: () => selectDatasetDirectory(v.session.token),
     onSuccess: (result) => {
@@ -77,7 +121,11 @@ export function HomePage() {
     onError: (error: Error) => v.showToast(error.message, 'error'),
   });
   const disabled =
-    v.processing || v.busy || mutation.isPending || deletion.isPending || directoryPicker.isPending;
+    v.processing ||
+    mutation.isPending ||
+    deletion.isPending ||
+    discardRedo.isPending ||
+    directoryPicker.isPending;
   const missingDirectory = !directory.trim();
   const missingIdentity = !identity.trim();
   const missingFields = [missingDirectory && '数据集目录', missingIdentity && '角色名称'].filter(Boolean);
@@ -96,11 +144,40 @@ export function HomePage() {
     setImporting(false);
     importButtonRef.current?.focus();
   }
-  function handleDelete(dataset: DatasetInfo) {
-    if (disabled || !dataset.deletable) return;
+  /**
+   * 继续当前批次或重做最近已合并批次，新增时再选择素材目录。
+   */
+  function handleIncremental(dataset: DatasetInfo, redo = false) {
+    const batch = redo ? dataset.lastIncremental : dataset.incremental;
+    if (batch) {
+      mutation.mutate({ runDir: dataset.runDir, id: batch.id });
+      return;
+    }
+    mutation.reset();
+    setAdding(dataset);
+  }
+  /**
+   * 仅丢弃尚未更新到导出目录的重做内容。
+   */
+  function handleDiscardRedo(dataset: DatasetInfo) {
+    const batch = dataset.incremental;
+    if (disabled || !batch?.redo || batch.pending) return;
     if (
       !window.confirm(
-        `永久移除“${dataset.name}”？\n\n将清理工作记录、临时数据及导出产物：\n${dataset.runDir}\n${dataset.outputDir}\n\n导入来源的原始素材将保留。此操作无法撤销。`,
+        `放弃“${dataset.name}”的增量重做？\n\n本次对 ${batch.count} 张图片的修改将丢失，已合并的数据和导出文件会保留。此操作无法撤销。`,
+      )
+    )
+      return;
+    discardRedo.mutate({ runDir: dataset.runDir, id: batch.id });
+  }
+  function handleDelete(dataset: DatasetInfo) {
+    if (disabled || !dataset.deletable) return;
+    const warning = dataset.incremental
+      ? `当前批次的 ${dataset.incremental.count} 张增量数据也会被清理。\n`
+      : '';
+    if (
+      !window.confirm(
+        `永久移除“${dataset.name}”？\n\n将清理工作记录、临时数据及导出产物：\n${dataset.runDir}\n${dataset.outputDir}\n\n${warning}导入来源的原始素材将保留。此操作无法撤销。`,
       )
     )
       return;
@@ -112,13 +189,16 @@ export function HomePage() {
   const currentRun = v.state?.datasetLoaded ? v.state : undefined;
   const currentRunDir = currentRun?.config.run_dir;
   const currentConfig = currentRun?.config;
-  const currentInputDir = currentConfig?.input_dir;
+  const currentInputDir = currentRun?.incremental?.directory ?? currentConfig?.input_dir;
+  const currentType = currentConfig?.crop_mode === 'prepared' ? '图片 + TXT' : '原始素材';
+  const incrementalType = currentRun?.incremental?.redo ? '增量数据 · 重做' : '增量数据';
   const currentIdentity = currentConfig && 'identity' in currentConfig ? currentConfig.identity : undefined;
+  const currentItem = list.data?.datasets.find((dataset) => dataset.runDir === currentRunDir);
   const currentName =
     (typeof currentIdentity === 'string' && currentIdentity) ||
+    currentItem?.name ||
     currentInputDir?.split(/[\\/]/).filter(Boolean).at(-1) ||
     currentInputDir;
-  const currentItem = list.data?.datasets.find((dataset) => dataset.runDir === currentRunDir);
   // Vite 热更新后旧服务可能仍在运行。缺少字段时仅对当前数据集使用原有的裁片接口。
   const legacyList = list.data?.datasets.some((dataset) => dataset.thumbnail === undefined);
   const fallback =
@@ -196,9 +276,7 @@ export function HomePage() {
             <div className={styles.currentDetails}>
               <div className={styles.datasetHeading}>
                 <h2 title={currentName}>{currentName}</h2>
-                <span className={styles.badge}>
-                  {currentRun.config.crop_mode === 'prepared' ? '图片 + TXT' : '原始素材'}
-                </span>
+                <span className={styles.badge}>{currentRun.incremental ? incrementalType : currentType}</span>
                 <span className={styles.currentLabel}>当前</span>
               </div>
               <p className={styles.datasetMeta}>
@@ -215,7 +293,7 @@ export function HomePage() {
               disabled={v.busy || mutation.isPending || deletion.isPending}
               onClick={v.handleResumeDataset}
             >
-              继续当前数据集
+              {currentRun.incremental ? incrementalAction(currentRun.incremental) : '继续当前数据集'}
               <NavigationIcon name='arrowUpRight' />
             </button>
           </section>
@@ -454,7 +532,9 @@ export function HomePage() {
                     <button
                       type='button'
                       className={styles.dataset}
-                      aria-current={dataset.runDir === currentRunDir ? 'true' : undefined}
+                      aria-current={
+                        dataset.runDir === currentRunDir && !currentRun?.incremental ? 'true' : undefined
+                      }
                       disabled={disabled}
                       onClick={() => mutation.mutate(dataset.runDir)}
                     >
@@ -464,7 +544,12 @@ export function HomePage() {
                         <span className={styles.badge}>
                           {dataset.cropMode === 'prepared' ? '图片 + TXT' : '原始素材'}
                         </span>
-                        {dataset.runDir === currentRunDir ? (
+                        {dataset.incremental && (
+                          <span className={styles.badge} title={dataset.incremental.directory}>
+                            {dataset.incremental.redo ? '重做增量' : '增量'} {dataset.incremental.count} 张
+                          </span>
+                        )}
+                        {dataset.runDir === currentRunDir && !currentRun?.incremental ? (
                           <span className={styles.currentLabel}>当前</span>
                         ) : null}
                       </span>
@@ -481,7 +566,42 @@ export function HomePage() {
                           {dataset.deletable
                             ? `导出目录：${dataset.outputDir}`
                             : '此数据集不在项目独立管理目录内，无法删除'}
+                          {!dataset.incremental && dataset.incrementalUnavailable && (
+                            <span className='block'>{dataset.incrementalUnavailable}</span>
+                          )}
                         </span>
+                        {dataset.lastIncremental && (
+                          <button
+                            type='button'
+                            aria-label={`重做增量 ${dataset.name}`}
+                            title={`上批来源：${dataset.lastIncremental.directory}`}
+                            disabled={disabled || !dataset.canAddIncremental}
+                            onClick={() => handleIncremental(dataset, true)}
+                          >
+                            重做增量 · {dataset.lastIncremental.count} 张
+                          </button>
+                        )}
+                        <button
+                          type='button'
+                          aria-label={`${incrementalAction(dataset.incremental)} ${dataset.name}`}
+                          aria-haspopup={dataset.incremental ? undefined : 'dialog'}
+                          disabled={disabled || (!dataset.incremental && !dataset.canAddIncremental)}
+                          title={dataset.incremental?.directory ?? dataset.incrementalUnavailable}
+                          onClick={() => handleIncremental(dataset)}
+                        >
+                          {incrementalAction(dataset.incremental)}
+                        </button>
+                        {dataset.incremental?.redo && (
+                          <button
+                            type='button'
+                            aria-label={`放弃重做 ${dataset.name}`}
+                            disabled={disabled || dataset.incremental.pending}
+                            title={dataset.incremental.pending ? '上次更新中断，请先完成更新' : undefined}
+                            onClick={() => handleDiscardRedo(dataset)}
+                          >
+                            放弃重做
+                          </button>
+                        )}
                         <button
                           type='button'
                           aria-label={`数据集设置 ${dataset.name}`}
@@ -520,6 +640,15 @@ export function HomePage() {
           ) : null}
         </section>
       </div>
+      {adding && (
+        <IncrementalDialog
+          dataset={adding}
+          pending={mutation.isPending}
+          error={mutation.error?.message}
+          onAdd={mutation.mutate}
+          onClose={() => setAdding(undefined)}
+        />
+      )}
       {editing && list.data && (
         <CopyrightDialog
           dataset={editing}
