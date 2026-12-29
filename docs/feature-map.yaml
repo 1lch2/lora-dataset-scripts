@@ -1,10 +1,10 @@
 path_base: repository-root
-scope: 覆盖 WebUI 启动与设置、数据集导入与同步、裁切、打标、标签编辑与视觉检查、训练集导出，以及独立分析、训练估算、批量图片处理、降噪和 LoRA 文件工具的主要调用链。
+scope: 覆盖 WebUI 启动与设置、数据集导入与同步、裁切、打标、标签编辑与视觉检查、训练集导出，以及独立分析、训练估算与角色触发词、批量图片处理、图像降噪、实验性去水印和 LoRA 文件工具的主要调用链。
 not_yet_mapped: []
 features:
   - id: scunet-denoise
     name: 图像降噪（Forge 1× 与双模型融合）
-    keywords: [图像降噪, ScuNET, Manhwa Null, Forge 超分, 降噪设置, 双模型融合, 低频校色, 单图降噪, 文件夹批量降噪, 保留排线, 亮度混合, 色度, 递归, 包含子目录, PNG]
+    keywords: [图像降噪, ScuNET, Forge 1×]
     doc: docs/features/scunet-denoise.md
     entrypoints:
       - app/src/Pages/DatasetToolsPage/ScunetPage/ScunetPage.tsx
@@ -12,7 +12,7 @@ features:
       - webui/server.py
   - id: image-denoise
     name: 去除GPT水印（实验性）
-    keywords: [去除GPT水印, gpt-image-2, 鱼鳞, 伪影, L0, FFT, BOX, 预缩放, Alpha, PNG, 超分模型, 分割对比]
+    keywords: [去除GPT水印, 实验性降噪]
     doc: docs/features/image-denoise.md
     entrypoints:
       - app/src/Pages/DatasetToolsPage/DenoisePage/DenoisePage.tsx
@@ -20,57 +20,40 @@ features:
       - webui/server.py
   - id: tag-audit
     name: 标签检查、外部模型筛选与人工审核
-    keywords: [标签检查, 检查进度, AuditProgress, auditStage, SAM 3, 动作专项, actionAudit, 站立, 坐姿, 跪姿, 举手, 手持物, Sam3Detector, LM Studio, sam3BatchSize, audit_sam, 续跑, count_framing_angle_v6_sam3, count_framing_angle_v6, count_framing_angle_v5_sam3, shoulder_view, waist_view, pitch_basis, 此前检查, 身体部位可见性, 构图复核, 构图与角度, 拍摄角度, cowboy shot, upper body, head out of frame, feet out of frame, from above, from below, from side, from behind, count_framing_angle_v5, OpenPose, DWPose, framing_evidence, 停止检查, stop_audit, externalConcurrency, 标签自动补全, 包含任一标签, 排除任一标签, 检查模型, 模型处理数量, auditModels, 左侧导航, 导航图标, 检查设置, 错标检查, 漏标补充, 换装检查, 基准过期, 外套专项, 模型判断冲突, 本次仅本地处理, 始终仅本地处理, save_local_only, excludeImages, 批次撤销, 外部视觉模型, SFW, externalConsent, prepare_external_batch, 按图片筛选, rating, 未分级图片, 外部检查范围, save_external_filter, externalFilter, preview_external_audit, LLM 代理, API 地址, 模型端点, 核心特征, 漏标, 补标, 补标确认, 换装, 标准服装描述, 原设外套, 部分脱下, 标志性配饰, 明显换款, 外部复核, specialtyRuns, start_specialty_audit, save_specialty_review, DeepSeek, 外部模型, API Key, 服装部位可见性, alternate costume, 双图比较, start_costume_audit, describe_costume, 数据集参考图, 参考图选择弹窗, 标签组合, 多选, 多特征检查, featureRuns, 可观察描述, 工作标签, 目标标签, 视觉模型, 默认模型, 模型配置快照, 输出 token, max_tokens, 采样参数, top_k, top_p, min_p, repeat_penalty, presence_penalty, 观察协议版本, 逐部位原始观察, qwen3.5, 人物数量, solo, full body, 构图范围, 禁用标签, virtual youtuber, 异常, 撤销, 并发, 并发滑杆, 并发请求数, 失败原因, 不确定样本, 单项重试, 重试失败项, retry_audit_samples, retry_audit_failed, 筛选全选, 空结果, 原始判断, 审核卡片, 固定批量审核栏, 清空检查结果, clear_audit_results, 卸载 Forge 生图模型, unload-checkpoint, 显存]
+    keywords: [标签检查, 视觉模型, 外部模型, 人工审核]
     doc: docs/features/tag-audit.md
     entrypoints:
       - app/src/Pages/TagAuditPage/TagAuditPage.tsx
-      - app/src/Pages/TagAuditPage/externalFilter.ts
-      - app/src/Pages/TagAuditPage/__internal__/SpecialtyAudit/SpecialtyAudit.tsx
-      - app/src/Pages/TagAuditPage/__internal__/AuditSettings/AuditSettings.tsx
       - core/dataset_pipeline/tag_audit.py
-      - core/dataset_pipeline/composition_audit.py
-      - core/dataset_pipeline/audit_geometry.py
-      - core/dataset_pipeline/audit_evidence.py
-      - core/dataset_pipeline/sam_worker.py
-      - core/dataset_pipeline/composition_evidence.py
-      - core/dataset_pipeline/action_audit.py
-      - install-sam3.bat
-      - core/dataset_pipeline/feature_audit.py
-      - core/dataset_pipeline/costume_audit.py
       - webui/server.py
   - id: tagging
     name: 独立打标、WD 与 PixAI 阈值合并、标签色阶与内容分级
-    keywords: [打标, 标签字体, Fira Sans, start_tag, filter_tagging, restore_captions, tag.evidence, tagger, WD, PixAI, 混合, meta, highres, masterpiece, rating, 内容分级, NSFW, 置信度, 共同支持, 阈值, 色阶, 图例, 阈值调整, 写入范围, 当前筛选, 置信度条, 多列标签, 打标设置, 标签排序, 按数量排序, 字母顺序, 全部结果, 图片 + TXT, 重新导入源 TXT, 恢复TXT, 首次打标, 打标失败, 重新打标, 确认覆盖, 缩略图, 过滤标签]
+    keywords: [打标, WD, PixAI, 混合, tagger]
     doc: docs/features/tagging.md
     entrypoints:
       - app/src/Pages/TaggingPage/TaggingPage.tsx
-      - app/src/Pages/TaggingPage/taggingUtils.ts
       - core/dataset_pipeline/tagging.py
-      - core/dataset_pipeline/forge.py
   - id: dataset-tools
     name: 数据集导航、训练估算与批量处理
-    keywords: [数据集, 已导出数据集, 左侧导航, 二级导航, 导航图标, 训练估算, Max Epoch, Batch Size, repeat, 检查点, 例图, 角色触发词, 例图提示词, 标签频次, 标准参考图, training-triggers, 批量处理, 处理工具, 范围, 子目录, 勾选, resize, reverse, deduplicate, 缩放, 镜像, 去重, 另存]
+    keywords: [数据集工具, 训练估算, 角色触发词, 批量处理, 已导出数据集]
     doc: docs/features/dataset-tools.md
     entrypoints:
       - app/src/Pages/DatasetToolsPage/DatasetToolsPage.tsx
       - app/src/Pages/DatasetToolsPage/TrainingPage/TrainingPage.tsx
-      - webui/training.py
       - app/src/Pages/DatasetToolsPage/BatchProcessingPage/BatchProcessingPage.tsx
       - tools/dataset.py
-      - webui/server.py
   - id: dataset-utilities
     name: 训练集导出、已导出数据集、角色标签整理与输出文件保护
-    keywords: [导出, 训练集, 已导出数据集, 导出记录, 标签频次, 文件清单, ExportsPage, /api/exports, export_snapshot, dataset-ready, 导出设置, 导出位置, 平铺, 质量分档, 重复次数, lora-scripts, export_settings, export_history, export_pending, 导出确认, 导出检查, 导出清单, 文件名调整, 井号替换, 未分档, preview_export, ExportDialog, 导出覆盖, 原文件名, Run.export, exports, edit_caption, drop_tags, 角色标签, 触发词, 作品名, 版权名, 首个标签, 中断恢复]
+    keywords: [训练集导出, 已导出数据集, 角色标签整理, 输出文件保护]
     doc: docs/features/dataset-utilities.md
     entrypoints:
       - app/src/App/__internal__/ExportDialog/ExportDialog.tsx
+      - core/dataset_pipeline/core.py
       - app/src/Pages/DatasetToolsPage/ExportsPage/ExportsPage.tsx
       - core/dataset_pipeline/datasets.py
-      - core/dataset_pipeline/core.py
-      - core/dataset_pipeline/edit_caption.py
   - id: crop-processing
     name: 工作图超分、人物检测、几何裁框与 Forge 客户端
-    keywords: [工作图, 超分, 倍率, start_upscale, start_detect, 主体识别, 人物检测, 头部检测, DWPose, imgutils, waifuc, 关键点, 裁框候选, IoU, 坐标映射, full_body_conflict, ForgeClient, upscalers, extra-single-image]
+    keywords: [工作图, 超分, 主体检测, 裁框, Forge]
     doc: docs/features/crop-processing.md
     entrypoints:
       - core/dataset_pipeline/datasets.py
@@ -79,35 +62,27 @@ features:
       - core/dataset_pipeline/forge.py
   - id: review-app
     name: 主页与数据集管理、裁切审核、标签编辑和快捷键
-    keywords: [React, Vite, app/src, 主页, 已有数据集, 数据集缩略图, 选择裁切图, 恢复自动, thumbnailChoice, thumbnail-options, 缩略图重试, 刷新列表, DatasetThumbnail, 头部裁片, _head_crops, 导入, 角色名称必填, 角色补全, 全部分组, identity, 选择目录, selectDatasetDirectory, select-directory, 作品名, 版权名, copyright, 管理数据集, 数据集设置, 原始导入来源, 目录迁移, input_dir, source_path, Danbooru, 历史词表, 标签类别背景色, useTagCategories, 标签自动补全, TagAutocomplete, searchDanbooruTags, danbooru_date, 别名查询, checkDanbooruTags, CopyrightDialog, update_dataset_copyright, DatasetToolbar, 删除数据集, sync_sources, import_sources, delete_dataset, 递归遍历, 子目录, 图片 + TXT, 原始素材, 完整打标, 待处理, 单行数据集栏, 专注裁切, 裁切操作说明, focusCrop, 固定操作栏, 返回选标, 图片列表, 序号, 裁框, 删除裁切, 标签, 标签编辑, 标签字体, Fira Sans, TagInput, 快捷清空, 清除筛选, 未保存, 草稿, 快捷键, useReviewKeys, 虚线, 保存并继续, 页签切换, 批量编辑, 批量删除, 批量替换, 搜索替换, 恢复原始打标, restore_raw, 单步撤销, undo_tag_edit, 标签去重, 重复标签, 筛选, 全部复位, 筛选外, 仅看勾选, 追加选择, 操作范围, 缩略图大小, 筛选条件, 放大镜, 裁切缩略图, thumbnail, 审核状态, 保存为待审, 撤销选框, 重做选框, 滚轮缩放, 空格平移, 预览, PreviewDialog, 导出, 数据集目录, 接入, 已裁切, 同步, 预处理, 放大, 倍率, 批量超分, 单图识别, 主体, 裁切主体, 替换完整图, 恢复原始图, 原文件名, 扩展名, Toast, 通知, 浮动提示, 保存并接受, 前往打标, 状态栏, 任务进度, 错误详情]
+    keywords: [审核工作台, 数据集管理, 裁切审核, 标签编辑, 预处理]
     doc: docs/features/review-app.md
     entrypoints:
       - app/src/App/App.tsx
+      - app/src/review/useReview.ts
       - app/src/Pages/HomePage/HomePage.tsx
-      - app/src/Pages/HomePage/__internal__/DatasetThumbnail/DatasetThumbnail.tsx
-      - app/src/Pages/HomePage/__internal__/CopyrightDialog/CopyrightDialog.tsx
-      - app/src/danbooru/client.ts
-      - app/src/components/TagAutocomplete/TagAutocomplete.tsx
       - app/src/Pages/CropPage/CropPage.tsx
       - app/src/Pages/TagEditorPage/TagEditorPage.tsx
-      - app/src/review/useTags.ts
-      - app/src/review/useReview.ts
-      - app/src/review/useReviewKeys.ts
       - core/dataset_pipeline/datasets.py
-      - webui/server.py
   - id: dataset-analysis
     name: 本地数据集分析
-    keywords: [分析, analysisOnly, AnalysisJob, analyze_directory, csv_report, pair_limit, worker, 包含子目录, 亮度, DWPose, HF_HOME, 姿势, 重复, 采样, 标签统计, 报告, JSON, CSV, 对照]
+    keywords: [数据集分析, 离线分析, 分析报告]
     doc: docs/features/dataset-analysis.md
     entrypoints:
       - app/src/Pages/DatasetToolsPage/AnalysisPage/AnalysisPage.tsx
       - app/src/Pages/DatasetToolsPage/AnalysisPage/useAnalysis.ts
       - tools/analysis/job.py
-      - tools/analysis/worker.py
       - tools/analysis/analysis.py
   - id: lora-files
     name: LoRA 文件重命名与效果对比提示词
-    keywords: [LoRA, output, safetensors, rename, generate_lora_tags, plan_renames, 重命名, 提示词]
+    keywords: [LoRA, 文件工具]
     doc: docs/features/lora-files.md
     entrypoints:
       - app/src/Pages/LoraToolsPage/LoraToolsPage.tsx
@@ -115,21 +90,10 @@ features:
       - tools/lora/prompts.py
   - id: launcher
     name: 依赖安装、WebUI 启动、Forge 与系统设置
-    keywords: [按需下载检测模型, 模型来源说明, ModelDownloadDialog, detection-models, 网络代理, install-deps.bat, install-dev-deps.bat, 安装, 依赖, uv, venv, Python, Node.js, start-webui.bat, start-dev-webui.bat, python -m webui, 普通模式, 开发模式, --dev, app/dist, 静态资源, Vite, 热更新, 目录结构, 后端分层, npm run dev, Forge, 启动, 等待, 端口, 独立终端, 系统设置, 通用设置, 设置弹窗, 侧边栏, 共享模型, 本地模型, 外部模型, model_settings, .local/webui.json, RUNTIME_KEYS, 本机代理, LLM 代理, llm_proxy_url, CSV, tagger, 1lch2]
+    keywords: [WebUI, 启动, Forge, 系统设置, 检测模型]
     doc: docs/features/launcher.md
     entrypoints:
-      - webui/detection_models.py
-      - app/src/review/useDetectionModels.ts
-      - app/src/App/__internal__/ModelDownloadDialog/ModelDownloadDialog.tsx
-      - install-deps.bat
-      - install-dev-deps.bat
-      - start-webui.bat
-      - start-dev-webui.bat
-      - webui/__main__.py
       - webui/launcher.py
       - webui/server.py
       - app/src/App/__internal__/Settings/Settings.tsx
-      - app/src/App/__internal__/Settings/__internal__/ModelSettings/ModelSettings.tsx
-      - app/src/review/models.ts
       - webui/settings.py
-      - webui/frontend.py

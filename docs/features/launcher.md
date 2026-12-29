@@ -1,37 +1,66 @@
-# BAT 与 Forge 启动链
+---
+section_aliases:
+  安装运行依赖与开发依赖: [install-deps.bat, install-dev-deps.bat, uv, venv, Python, Node.js]
+  启动工作台与复用端口: [start-webui.bat, start-dev-webui.bat, python -m webui, --port, /api/session, 目录结构, 后端分层]
+  普通模式与开发模式热更新: [--dev, app/dist, 静态资源, Vite, npm run dev, --frontend-port, 缺少前端编译产物]
+  Forge 按需启动与等待超时: [启动失败, 独立终端, ensure_forge, --forge-dir, --api]
+  通用设置与数据集配置: [设置弹窗, 侧边栏, .local/webui.json, RUNTIME_KEYS, /api/settings, CSV, tagger, 1lch2]
+  共享模型与网络代理: [本地模型, 外部模型, model_settings, 本机代理, LLM 代理, llm_proxy_url, API Key]
+  按需下载检测模型: [模型来源说明, ModelDownloadDialog, detection-models, 下载失败]
+---
+
+# 依赖安装、WebUI 启动、Forge 与系统设置
 
 [返回功能导航](../feature-map.yaml)
 
-2026-12-22 核对检测模型按需下载与网络代理。2026-12-17 核对了两种模式的安装、启动、静态资源托管与端口复用。按需启动 Forge 的主链路于 2026-10-29 核对。
+安装与启动命令见 [README](../../README.md)，环境配置和排错见[预处理说明](../../PREPROCESS.md)。本专题涵盖本机服务、模型下载和设置的生效范围。页面切换与数据集同步见[审核工作台](review-app.md)。
 
-## 安装和启动
+## 安装运行依赖与开发依赖
 
-- [install-deps.bat](../../install-deps.bat) 通过 uv 创建或复用 Python 3.10 环境 `.venv-preprocess`，通过清华 PyPI 镜像安装 [requirements-preprocess.txt](../../requirements-preprocess.txt)。不要求预装系统 Python，不自动删除旧环境，也不安装 Forge、插件或模型权重。
-- [useDetectionModels](../../app/src/review/useDetectionModels.ts) 为主体识别、需要本地检测的全身构图复核和姿势分析检查模型。缺少时由 [ModelDownloadDialog](../../app/src/App/__internal__/ModelDownloadDialog/ModelDownloadDialog.tsx) 显示来源、缺失大小和当前代理开关，取消则不启动原任务。
-- [server.py](../../webui/server.py) 的 `/api/detection-models/status` 和 `/api/detection-models/download` 使用会话令牌。下载前核对缺失范围和代理开关。[detection_models.py](../../webui/detection_models.py) 只从[固定上游版本](../model-sources.md)下载缺少的文件，使用已保存的网络代理，关闭时直连，按模型校验 SHA-256 后写入缓存。验证见 [test_model_install.py](../../tests/test_model_install.py)。
-- [install-dev-deps.bat](../../install-dev-deps.bat) 将 `--dev` 传给同一安装脚本。开发模式先检查 Node.js 22.12+ 和 npm，装好 Python 依赖后执行 `npm ci --prefix app`。
+[install-deps.bat](../../install-deps.bat) 通过 uv 创建或复用 Python 3.10 环境 `.venv-preprocess`，从清华 PyPI 镜像安装 [requirements-preprocess.txt](../../requirements-preprocess.txt)。已有环境的版本不符时脚本停止，保留原环境。Forge、插件与模型权重另行准备。
 
-1. [start-webui.bat](../../start-webui.bat) 切换到仓库根目录，用 `.venv-preprocess` 执行 `python -m webui` 并透传参数。[start-dev-webui.bat](../../start-dev-webui.bat) 额外传入 `--dev`。[webui/__main__.py](../../webui/__main__.py) 调用启动器，Forge 独立子窗口也使用同一模块入口。
-2. [launcher.py](../../webui/launcher.py) 从内置默认值与 `.local/webui.json` 加载设置，不再要求根目录 JSON 或硬编码 Forge 目录。以 `serve(None, config=...)` 启动空白审核会话，不扫描默认目录或加载默认 manifest；通过 `/api/session` 的 `manualWorkflow`、`settingsEnabled` 与本项目 `settingsPath` 核对服务复用。Forge API 复用、占用端口等待、独立终端与原参数读取保留，但延迟到模型操作需要时执行。
-3. [server.py](../../webui/server.py) 的 `make_server` 在同一端口提供 API、图片、`/` 对应的 `app/dist/index.html` 和 `/assets/` 下的构建资源。`model_setup` 由工作图放大、打标、图像降噪和实验性去水印按需调用，导入与识别不启动 Forge。
-4. 新建和复用 API 都通过 [frontend.py](../../webui/frontend.py) 的 `start_frontend` 打开页面。普通模式检查构建入口和资源目录后使用 Python 地址。开发模式在 `app/` 执行 `npm run dev`，通过 `REVIEW_API_URL` 配置 [Vite 代理](../../app/vite.config.ts)，确认会话和 Vite 客户端可用后打开开发地址。
-5. 退出时只停止本次创建的 Vite 进程树和 Python 服务，保留独立 Forge 和复用的服务。
+[install-dev-deps.bat](../../install-dev-deps.bat) 向同一脚本传入 `--dev`，先检查 Node.js 22.12+ 和 npm，安装 Python 依赖后再执行 `npm ci --prefix app`。可选的 SAM 3 独立环境见[标签检查](tag-audit.md#sam-3-视觉证据与检测缓存)。
 
-Python 默认端口为 8765，可用 `--port` 修改。仅开发模式使用 Vite 端口，默认为 5173，可用 `--frontend-port` 修改。两种模式均支持 `--no-browser`。升级前不支持 `manualWorkflow` 的审核进程需关闭或使用新端口。页面选择与后台同步见[审核专题](review-app.md)。
+## 启动工作台与复用端口
 
-已有验证：[test_launcher.py](../../tests/test_launcher.py)。安装与启动命令见 [README](../../README.md)，配置和排错见[预处理说明](../../PREPROCESS.md)。
+[start-webui.bat](../../start-webui.bat) 切到仓库根目录，用预处理环境执行 `python -m webui` 并透传参数。[start-dev-webui.bat](../../start-dev-webui.bat) 额外传入 `--dev`。[webui/__main__.py](../../webui/__main__.py) 调用 [launcher.py](../../webui/launcher.py) 的 `main`。
 
-## 网页配置
+`launch` 读取本机设置，检查 Python 服务端口（默认 8765）。已占用时通过 `/api/session` 核对手动工作流、设置已启用、非纯分析会话和设置文件绝对路径。匹配时复用，否则提示更换 `--port`。新服务调用 [server.py](../../webui/server.py) 的 `serve(None, config=...)`，初始不加载数据集。HTTP 路由在 `webui/`，数据集流水线在 `core/dataset_pipeline/`，独立分析和文件工具在 `tools/`。
 
-2026-12-20 核对了系统设置与数据集配置的边界。`load_settings` 在启动时读取可选的 `.local/webui.json`，`save_settings` 仅持久化 `EDITABLE` 字段。前端通过 `/api/settings` 读写。Forge、超分、裁框、默认清理列表及兼容旧打标流程的 `tag_threshold` 随运行参数传入。数据集的 `drop_tags_override` 优先于默认清理列表。旧文件的 `copyright` 在加载时忽略，下次保存系统设置时移除。[作品名](review-app.md)属于数据集，排除在 `RUNTIME_KEYS` 之外。
+## 普通模式与开发模式热更新
 
-[标签检查](tag-audit.md)与[角色触发词](dataset-tools.md)共用 `model_settings`、`llm_proxy_enabled` 和 `llm_proxy_url`。这些字段不进入数据集导入模板。代理用于外部请求、获取模型列表和下载检测模型。未保存共享模型时，`model_settings` 为 `null`，由 [models.ts](../../app/src/review/models.ts) 从当前数据集的旧配置或默认值回填。首次保存模型设置后，所有数据集使用共享参数，`external: null` 表示明确停用外部模型。检查范围、禁用标签和视觉检查开关仍按数据集管理。
+[frontend.py](../../webui/frontend.py) 的 `start_frontend` 处理新建和复用的服务。两种模式都可用 `--no-browser` 禁止自动打开浏览器。
 
-- [settings.py](../../webui/settings.py)：设置白名单、类型和数值验证、原子保存；未配置 Forge 时可以单独保存模型。填写目录后检查 Forge 根目录与已启用的 `1lch2/stable-diffusion-webui-wd14-tagger` Git origin，固定 EVA02-Large v3 模型和项目内置 CSV。不会安装插件或移动模型。
-- [Settings](../../app/src/App/__internal__/Settings/Settings.tsx)：未配置 Forge 时自动打开弹窗。左侧可切换 Forge 服务、图片处理、标签整理、本地模型、外部模型和网络代理。[useReview](../../app/src/review/useReview.ts) 共享设置查询和弹窗入口，保存后刷新当前数据集。
-- [ModelSettings](../../app/src/App/__internal__/Settings/__internal__/ModelSettings/ModelSettings.tsx) 管理模型地址、ID、生成参数和外部模型列表。高级选项的步长在 `GENERATION_FIELDS` 中定义，`localStep` 仅用于本地模型，允许手动输入非整步数值。API Key 按端点保存在当前浏览器，确认删除后随弹窗保存生效。
-- [server.py](../../webui/server.py)：`GET/POST /api/settings`，写入受本地 Host、会话 token 与任务互斥保护；读取运行时覆盖处理参数，保留数据集路径与身份。独立分析和未启用设置的入口不显示设置控件。
-- [core.py](../../core/dataset_pipeline/core.py)：`Run.load(config_overrides=...)` 在创建模型客户端前应用当前配置；词表使用内置资源。
-- [词表来源](../../data/tags/README.md)：固定 revision、文件用途与 SHA-256。
+- 普通模式检查 `app/dist/index.html` 和资源目录，由 [make_server](../../webui/server.py) 在 Python 端口提供页面、`/assets/`、图片和 API。
+- 开发模式使用 Vite，默认端口 5173，仅此模式接受 `--frontend-port`。启动时在 `app/` 执行 `npm run dev`，通过 `REVIEW_API_URL` 设置 [Vite 代理](../../app/vite.config.ts)。复用或启动后都要确认代理返回同一会话令牌且 `/@vite/client` 可用。
+- 退出时只清理本次创建的 Vite 进程树与 Python 服务，保留独立 Forge 和复用的服务。
 
-独立[打标页](tagging.md)按任务明确选择 WD、PixAI 或混合模型；设置中的固定 WD 模型及 CSV 仍供历史流程和标签整理使用，不限制新打标页选择。PixAI 的 meta 类别资源与当前插件 HTTP 过滤限制见该专题。
+## Forge 按需启动与等待超时
+
+[launcher.py](../../webui/launcher.py) 的 `setup` 先校验 Forge 目录和插件，再由 `ensure_forge` 探测 `/sdapi/v1/upscalers`。可用时直接复用。未就绪时，远程或 HTTPS 服务需要手动启动。本机 HTTP 端口已占用时只等待，空闲时在 Windows 独立终端运行 `webui.bat`，沿用可静态读取的启动参数并追加 API 与端口参数。超时检查独立终端日志、`--api` 和端口占用。[test_launcher.py](../../tests/test_launcher.py) 覆盖占用端口与参数传递。
+
+[server.py](../../webui/server.py) 将 `model_setup` 用于[工作图放大和单张倍率调整](crop-processing.md)、[打标](tagging.md)、[图像降噪任务](scunet-denoise.md)、[实验性去水印与模型刷新](image-denoise.md)。导入和主体识别无需启动 Forge。ScuNET 模型列表和[卸载生图模型](tag-audit.md#卸载-forge-生图模型)直接访问现有 API。
+
+## 通用设置与数据集配置
+
+[Settings](../../app/src/App/__internal__/Settings/Settings.tsx) 在设置可用且尚未配置 Forge 时自动打开，可切换 Forge、图片处理、标签整理、模型和代理。[useReview](../../app/src/review/useReview.ts) 共享设置查询和弹窗入口。保存成功后更新设置缓存并刷新当前数据集。
+
+[settings.py](../../webui/settings.py) 从默认值和可选的 `.local/webui.json` 加载配置，`save_settings` 只原子写入 `EDITABLE` 字段。未配置 Forge 时允许单独保存模型。配置 Forge 后校验根目录及已启用的 `1lch2/stable-diffusion-webui-wd14-tagger` 的 Git origin。固定 EVA02-Large v3 与[内置 CSV](../../data/tags/README.md) 用于历史流程和标签整理，[独立打标](tagging.md)按任务选择模型。
+
+[server.py](../../webui/server.py) 提供 `GET/POST /api/settings`，写入时校验本地 Host、会话令牌和当前工作任务状态。`load_run` 将 `RUNTIME_KEYS` 交给 [Run.load](../../core/dataset_pipeline/core.py) 覆盖运行参数。数据集的 `drop_tags_override` 优先于默认清理列表。[作品名](review-app.md)随数据集保存，旧系统设置中的作品名在加载时忽略，下次保存时移除。
+
+## 共享模型与网络代理
+
+[ModelSettings](../../app/src/App/__internal__/Settings/__internal__/ModelSettings/ModelSettings.tsx) 管理模型地址、ID、生成参数与模型列表。高级参数步长见 `GENERATION_FIELDS`，`localStep` 仅作用于本地模型。外部 API Key 按端点保存在[当前浏览器](../../app/src/Pages/TagAuditPage/costumeDescriptionKey.ts)，确认删除后随设置保存生效。
+
+[models.ts](../../app/src/review/models.ts) 在 `model_settings` 为空时从数据集或默认值回填。保存后，[标签检查](tag-audit.md)与[角色触发词](dataset-tools.md)共用模型设置，`external: null` 表示关闭外部模型。检查范围、禁用标签与视觉检查开关仍归数据集管理。
+
+[server.py](../../webui/server.py) 将共享模型和代理从数据集导入模板中分离。`llm_proxy_enabled` 开启时，外部请求、外部模型列表和检测模型下载使用已保存的 `llm_proxy_url`。[设置校验](../../webui/settings.py)要求填写带端口的本机 HTTP 代理。
+
+## 按需下载检测模型
+
+[useDetectionModels](../../app/src/review/useDetectionModels.ts) 先请求 `POST /api/detection-models/status`。存在缺项时，[ModelDownloadDialog](../../app/src/App/__internal__/ModelDownloadDialog/ModelDownloadDialog.tsx) 显示来源、下载大小和代理开关。取消会中止原操作，下载失败可在弹窗中重试。
+
+[server.py](../../webui/server.py) 的 `detection_models` 区分[主体识别](crop-processing.md)、[姿势分析](dataset-analysis.md)和[标签检查](tag-audit.md)。姿势分析可指定模型缓存，检查任务按当前数据集及重试样本判断是否需要本地检测。提交 `POST /api/detection-models/download` 后重新核对缺失范围与代理开关，信息变化时返回新状态供再次确认。
+
+[detection_models.py](../../webui/detection_models.py) 从[固定上游版本](../model-sources.md)下载缺失或校验不符的文件，按模型校验 SHA-256 后写入缓存。关闭代理时直连。[test_model_install.py](../../tests/test_model_install.py) 覆盖共享缓存、代理与下载失败时的文件保护。

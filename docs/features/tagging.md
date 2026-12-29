@@ -1,42 +1,57 @@
+---
+section_aliases:
+  首次打标和重新打标: [start_tag, 确认覆盖, 打标设置, 打标失败, Forge 缺少打标模型]
+  分数与工作标签: [tag.evidence, meta, highres, masterpiece, 共同支持, 过滤标签, /tagger/v1/interrogate]
+  全部结果与单图标签排序: [缩略图, 按数量排序, 字母顺序, 置信度条, 多列标签, 色阶, 图例, 标签字体, Fira Sans]
+  阈值调整与写入范围: [filter_tagging, 当前筛选, 应用至]
+  重新导入源 TXT: [restore_captions, 图片 + TXT, 恢复TXT]
+  图片内容分级: [rating, NSFW, 未分级]
+---
+
 # 单模型与混合打标
 
 [返回功能导航](../feature-map.yaml)
 
-导入标签展示与恢复核对日期为 2026-12-18，打标失败提示核对日期为 2026-12-17，其余入口核对日期为 2026-12-12。覆盖独立打标页、Forge 模型调用、阈值合并、置信度色阶、源 TXT 恢复及 PixAI 内容分级。
+覆盖 WD、PixAI 单模型与混合打标、分数预览、工作标签写入及源 TXT 恢复。已有标签可直接进入[标签编辑](review-app.md)和[标签检查](tag-audit.md)。
 
-## 入口与实现
+## 首次打标和重新打标
 
-- [Header](../../app/src/App/__internal__/Header/Header.tsx)：打标 tab 位于裁切之后、标签编辑之前；未加载数据集时禁用。页头不再直接启动打标。
-- 打标结果和分级标签与[标签编辑](review-app.md)共用[标签字体样式](../../app/src/App/styles.module.css) `reviewTagFont`。项目随附 Fontsource 的 [Fira Sans 400 拉丁字符 WOFF2](../../app/public/assets/fonts/fira-sans/fira-sans-latin-400-normal.woff2) 和 [OFL 许可证](../../app/public/assets/fonts/fira-sans/OFL.txt)，中文回退到系统字体。字体范围核对于 2026-12-29。
-- [TaggingPage](../../app/src/Pages/TaggingPage/TaggingPage.tsx) 提供 WD EVA02 Large v3、PixAI v1.0 和混合打标。打标覆盖当前数据集全部已接受样本，需先处理待审裁框。有工作标签记录时，“重新打标”先弹出确认框，说明会覆盖标签编辑中已保存的修改和标签检查中已应用的修订。确认后才启动任务，取消或按 Esc 可关闭。已接受样本有有效工作标签记录时直接展示结果区。没有有效记录时居中显示模型、保留下限和开始按钮。任务结束后读取完整状态，显示左侧缩略图和右侧工作区，右侧顶部切换全部结果与当前图片，按需展开打标设置，点击“调整阈值”后选择写入范围。按数据集保留局部浏览状态。[结果区样式](../../app/src/Pages/TaggingPage/styles.module.css) 保留标签区最小高度，展开设置时由右栏整体滚动。读取失败可重试，任务部分失败时仍可查看有效结果。启动请求失败和后台任务失败均通过[工作台错误弹窗](review-app.md)展示详情。
-- [taggingUtils](../../app/src/Pages/TaggingPage/taggingUtils.ts) 有模型证据时根据原始分数和裁框冲突记录计算预览，否则直接展示工作标签。
-- [tagging.py](../../core/dataset_pipeline/tagging.py)：输入校验、双模型同图推理、完整证据保存、合并和源标签恢复。任一模型失败保留该样本原有标签并报告错误；任务逐样本写入，已成功样本不会因后续样本失败回滚。重新运行会重新请求全部已接受样本，不复用旧标签跳过推理。
-- [forge.py](../../core/dataset_pipeline/forge.py)：单次调用接受明确模型及采集阈值；使用现有 `/tagger/v1/interrogators` 和 `/tagger/v1/interrogate`。
-- [server.py](../../webui/server.py)：`start_tag` 的 `tagging` 参数开启新流程，`replaceConfirmed` 防止未确认覆盖；`filter_tagging` 和 `restore_captions` 均受会话、运行锁及后台任务互斥保护。旧的无 `tagging` 参数调用仍保留历史行为。
-- [PixAI 类别资源](../../data/tags/pixai-tagger-v1.0/README.md)：固定版本完整 meta 表。客户端在普通标签证据与 TXT 合并前过滤 PixAI meta 和 `masterpiece`，内容分级走独立于普通阈值的生成逻辑。
+[TaggingPage](../../app/src/Pages/TaggingPage/TaggingPage.tsx) 从[顶栏](../../app/src/App/__internal__/Header/Header.tsx)进入。当前数据集有已接受样本且裁框已处理完才能启动。`handleStart` 拦截未保存的裁框。有工作标签时先确认覆盖人工编辑和已应用的检查修订，可按 Esc 取消。已有有效结果时从“打标设置”重新打标。
+
+[server.py](../../webui/server.py) 的 `start_job` 校验图片准备状态、待审裁框和覆盖确认 `replaceConfirmed`。打标页提交 `start_tag` 和 `tagging` 参数，由 `process_job` 调用 [tag_run](../../core/dataset_pipeline/tagging.py) 处理全部活跃源图的已接受样本。省略 `tagging` 的旧请求仍走 `Run.tag_all`。打标、阈值写入和恢复源 TXT 均受会话与任务互斥保护。
+
+任务先查询 Forge 的 `/tagger/v1/interrogators`，缺少所选模型时启动推理前即报错。逐图检查源图指纹并使用同一底图推理。任一模型失败保留该样本旧标签，已成功样本逐个保存。再次打标会重新请求全部已接受样本。启动请求异常由页面报告，后台任务失败由 [useReview](../../app/src/review/useReview.ts) 打开[工作台错误弹窗](review-app.md)。任务结束后重新读取完整状态，读取失败可重试，部分成功时仍可查看有效结果。
 
 ## 分数与工作标签
 
-两模型均以 0.01 作为请求的采集下限。后端规范化标签名，并把高于 0.01 的有效分数按模型分别保存到 `tag.evidence.scores`。达到任一模型独立接受下限，或同时达到两项共同支持下限，即进入合并结果。裁框几何冲突沿用[检测与裁框规则](crop-processing.md)。
+[ForgeClient.interrogate](../../core/dataset_pipeline/forge.py) 通过 `/tagger/v1/interrogate` 请求 WD EVA02 Large v3 或 PixAI v1.0。两模型均以 0.01 为采集下限。[tagging.py](../../core/dataset_pipeline/tagging.py) 的 `normalize_scores` 规范化后只保留高于 0.01 的有效分数。PixAI 分数另按[类别表](../../data/tags/pixai-tagger-v1.0/README.md)排除 `highres` 等 meta 标签及 `masterpiece`，该过滤不作用于 WD。
 
-四项下限可在 0.01–1.00 间调整，先预览再应用到当前图片、当前分级筛选或全部有效模型结果。“全部结果”默认写入全部有效样本，有分级筛选时默认写入当前筛选。选择单图时默认只写入当前图，分级筛掉当前图时回到全部结果并改为写入当前筛选。`filter_tagging` 用 `selections` 明确列出目标。取消恢复面板打开时的阈值。当前范围内至少有一份样本的已保存阈值与预览不同，才能点击“应用至 N 张”。应用时用保存的分数重新计算标签。重新打标或应用阈值前，界面会确认覆盖工作标签，包括人工编辑和已应用的检查修订。降低下限可以恢复留存在模型证据里的条目。人工审核在标签编辑页进行。
+原始分数按模型存入 `tag.evidence.scores`。`merged_tags` 保留达到任一模型独立下限或同时达到两项共同支持下限的标签。随后按[裁框冲突规则](crop-processing.md)移除冲突的 `full body`。打标模式和过滤参数存入 `tagging_options`，工作 TXT 和 manifest 保留当前结果，旧标签记录进入 `tag_history`。
 
-从“图片 + TXT”导入的样本可直接查看缩略图、全部去重标签和单图工作标签。重新导入源 TXT 后刷新结果，保留当前图片并清除分级筛选。“全部结果”在标签后用方括号显示包含该标签的样本数，同一样本只计一次。默认按数量降序，同数按字母升序。单图默认按字母升序，两个视图分别保留排序选择。没有模型分数的标签不显示置信度条。阈值调整仅写入有模型证据的样本。重新打标入口位于“打标设置”中。
+## 全部结果与单图标签排序
 
-对有模型证据的样本，“全部结果”以只读置信度条预览当前下限下会保留的标签。同名标签只显示一次，取各样本保留结果里的最高原始分数。点击左侧缩略图或使用左右方向键可切到单图预览，查看该图的保留与过滤计数，按空格预览大图。[共享预览](review-app.md) 按左侧分级筛选结果切图，预览导航不改变阈值应用对象。两种范围均可按字母顺序排列，有模型分数时还可按置信度排序。结果按可用宽度自动分列，从左到右逐行排列。标签名可换行，右侧分数保留两位小数，底部蓝色细条的长度和深浅表示置信度。切换样本、排序字段或顺序后从列表顶部开始查看。双模型取已返回的较高分，单模型直接使用该模型分数。更改下限会重算预览，点击“应用至 N 张”并确认后才将结果写入当前范围的工作标签。
+[TaggingPage](../../app/src/Pages/TaggingPage/TaggingPage.tsx) 只展示已接受且 `tag_current` 的样本。[previewSampleTags](../../app/src/Pages/TaggingPage/taggingUtils.ts) 对有模型证据的样本按预览阈值和裁框冲突重算，单个标签取两模型较高分。无模型证据时展示去重后的工作标签，无置信度条。
 
-工作 TXT 和当前 manifest 标签同步写入，历史记录保留；导入来源图片及 TXT 不写入。完整打标数据集的“重新导入源 TXT”重新读取同名标签，恢复完整图工作标签，不处理裁片；源图片变化或主体底图被替换时拒绝恢复，避免套错标签。普通刷新及主页重复导入仍按既有规则保留工作编辑，不等于恢复。
+“全部结果”逐图汇总，方括号显示包含标签的图片数，取保留结果中最高的分数。默认按数量降序，同数按字母升序。点击缩略图或按左右方向键切到单图，默认按字母升序。两种视图分别保存排序，有分数时可按置信度排序。按空格打开[共享预览](review-app.md)，按当前分级筛选切图，不改变阈值应用对象。[App](../../app/src/App/App.tsx) 按运行目录为页面指定 `Activity` 的 key，切页保留浏览状态，切换数据集重建页面。
 
-标签成功写入后沿用现有 `tag_current` 和导出协议。完成打标保留在打标 tab；前往标签页可继续既有编辑和导出。模式与过滤参数记录在运行的 `tagging_options` 中。
+[结果区样式](../../app/src/Pages/TaggingPage/styles.module.css) 让标签自动分列，蓝色细条的长度和深浅表示置信度，展开设置时右栏整体滚动。打标结果和分级标签与[标签编辑](review-app.md)共用[标签字体样式](../../app/src/App/styles.module.css) `reviewTagFont`。项目随附 Fontsource 的 [Fira Sans 400 拉丁字符 WOFF2](../../app/public/assets/fonts/fira-sans/fira-sans-latin-400-normal.woff2) 和 [OFL 许可证](../../app/public/assets/fonts/fira-sans/OFL.txt)，中文回退到系统字体。
 
-打标或导入 TXT 后可从顶栏进入“标签检查”。可观察人数与构图、核对数据集禁用标签，也可按选中的核心特征为缺少目标标签的图片生成补标建议。[错标检查与漏标补充](tag-audit.md)
+## 阈值调整与写入范围
+
+[TaggingPage](../../app/src/Pages/TaggingPage/TaggingPage.tsx) 的 `ranges` 仅包含有模型证据的样本。四项下限可在 0.01–1.00 间调整，先预览再应用到当前图片、当前分级筛选或全部有效模型结果。“全部结果”默认写入全部有效样本，有分级筛选时默认写入当前筛选。选择单图时默认只写入当前图，分级筛掉当前图时回到全部结果并改为写入当前筛选。取消时恢复面板打开前的阈值。至少一个目标的已存阈值与预览不同才可应用。确认后发送 `filter_tagging`，由 `selections` 列出目标。
+
+[apply_filters](../../core/dataset_pipeline/tagging.py) 先去重并检查全部目标，再用已保存分数重建工作标签，保留分级和自动移除项，清空原编辑操作。写入会覆盖人工编辑和已应用的检查修订。降低阈值可恢复留存在证据中的标签。
+
+## 重新导入源 TXT
+
+仅“图片 + TXT”数据集提供此操作。[handleRestore](../../app/src/Pages/TaggingPage/TaggingPage.tsx) 确认后提交 `restore_captions`。[后端](../../core/dataset_pipeline/tagging.py) 先校验所有活跃源图，若已替换主体底图或源图指纹变化则拒绝恢复。跳过缺少同名 TXT 的图片，全部缺少时报错。只覆盖有同名 TXT 的完整图工作标签，恢复后的记录不含模型分数。裁片和导入来源文件不变。成功后清除分级筛选并刷新结果，保留仍可用的当前图片。[普通刷新与重复导入](review-app.md)保留未变化样本的工作编辑。
 
 ## 图片内容分级
 
-`ForgeClient.interrogate` 读取单图响应的 `caption.tag` 和 `caption.rating`。单模型打标使用该模型的分级，混合打标使用 PixAI 分级。以达到 0.41 的唯一最高分为准，将结果映射为 `rating:g`、`rating:s`、`rating:q` 或 `rating:e`，并随工作标签写入 TXT。缺少有效分数或最高分并列时，样本显示未分级。现有数据集可通过正常打标生成分级。
+[ForgeClient.interrogate](../../core/dataset_pipeline/forge.py) 读取单图响应的 `caption.tag` 和 `caption.rating`。单模型打标使用该模型的分级，混合打标使用 PixAI 分级。[rating_tag](../../core/dataset_pipeline/tagging.py) 以达到 0.41 的唯一最高分为准，将结果映射为 `rating:g`、`rating:s`、`rating:q` 或 `rating:e`，并随工作标签写入 TXT。缺少有效分数或最高分并列时，样本显示未分级。现有数据集可通过正常打标生成分级。
 
-分级筛选限制缩略图列表和“当前筛选”的写入范围。“全部结果”仍汇总所有有效模型结果。标签编辑与检查结果隐藏四种分级标签，编辑和应用阈值保留已有分级。[外部模型筛选](tag-audit.md)独立读取工作分级，不沿用打标页选择。`Run.export` 从最终训练集 TXT 过滤这四个标签。[训练集导出](dataset-utilities.md)
+分级筛选限制缩略图列表和“当前筛选”的写入范围。“全部结果”仍汇总所有有效样本，包括导入的工作标签。[server.py](../../webui/server.py) 在 `/api/state` 中将四种分级标签拆到 `ratingTags`，编辑和应用阈值保留已有分级。[外部模型筛选](tag-audit.md#外部检查范围)独立读取工作分级，不沿用打标页选择。[Run.export](../../core/dataset_pipeline/core.py) 从最终训练集 TXT 过滤这四个标签。清理与写入规则见[训练集导出](dataset-utilities.md#工作标签首个标签和角色触发词)。
 
 ## 验证边界
 
-现有回归入口：[test_preprocess.py](../../tests/test_preprocess.py)、[test_tag_editing.py](../../tests/test_tag_editing.py)、[test_datasets.py](../../tests/test_datasets.py)。这些测试聚焦打标、标签编辑与导出主流程，以及导入图片原格式与传输保留；双模型推理与阈值交互需另做 HTTP 和浏览器验证，不能由前端构建推断已运行模型。
+现有回归入口：[test_preprocess.py](../../tests/test_preprocess.py)、[test_tag_editing.py](../../tests/test_tag_editing.py)、[test_datasets.py](../../tests/test_datasets.py)。这些测试聚焦打标、标签编辑与导出主流程，以及导入图片原格式与传输保留。双模型推理与阈值交互需另做 HTTP 和浏览器验证，不能由前端构建推断已运行模型。
