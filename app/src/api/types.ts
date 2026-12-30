@@ -87,7 +87,7 @@ export interface RunInfo {
   export_settings?: ExportSettings;
   exports?: Record<string, string>;
   export_pending?: Record<string, string>;
-  tag_edit_undo?: { id: string; mode: 'remove' | 'replace'; count: number };
+  tag_edit_undo?: { id: string; mode: 'add' | 'remove' | 'replace'; count: number };
   tag_audit?: TagAuditInfo;
   tagging_options?: { mode: TaggingMode; filters: TaggingFilters };
   datasetLoaded: boolean;

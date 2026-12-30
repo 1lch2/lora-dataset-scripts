@@ -19,12 +19,12 @@ section_aliases:
   专注裁切与倍率设置: [focusCrop, 裁切操作说明, 放大, 批量超分, 单图识别]
   保存为待审、保存并接受与删除裁切: [前往打标, 接受本图全部待审裁框, accept_source, delete_crop]
   裁切主体与恢复原始图: [替换完整图, crop_subject, restore_original]
-  图片筛选、勾选与操作范围: [虚线, 全部复位, 筛选外, 仅看勾选, 追加选择, 缩略图大小, 筛选条件, 放大镜, 清除筛选]
+  图片筛选、勾选与操作范围: [虚线, 全部复位, 筛选外, 仅看勾选, 追加选择, 缩略图大小, 筛选条件, 放大镜, 清除筛选, 正选和反选互斥, 包含标签, 排除标签]
   标签分类与输入框: [标签类别背景色, useTagCategories, 标签字体, Fira Sans, TagInput, 快捷清空]
   单图编辑与保存并继续: [saveSingleNext, 单图保存]
   批量编辑与搜索替换: [固定操作栏, 返回选标, 批量删除, 批量替换, 正则表达式, 预览修改]
   标签去重与恢复原始打标: [重复标签, restore_raw, dedupeTags]
-  标签撤销: [单步撤销, undo_tag_edit, 撤销上次批量删除, 撤销上次批量替换]
+  标签撤销: [单步撤销, undo_tag_edit, 撤销上次批量添加, 撤销上次批量删除, 撤销上次批量替换, Ctrl+Z]
   工作记录与文件写入: [manifest.json, atomic_json, 工作 TXT]
   开发与验证: [Vite]
 ---
@@ -155,6 +155,7 @@ section_aliases:
 
 ## 图片筛选、勾选与操作范围
 
+- 标签筛选与批量编辑共用包含和排除条件。点击标签或「−」可切换对应条件，再点同一侧取消。点击和手动输入都通过 [useReview.setField](../../app/src/review/useReview.ts) 从另一侧移除相同的完整筛选词，忽略大小写并把下划线视为空格。[TagChoices](../../app/src/Pages/TagEditorPage/__internal__/TagChoices/TagChoices.tsx) 直接按两侧条件显示选中状态，批量删除模式仍只切换待删标签。
 - [useTags](../../app/src/review/useTags.ts) 管理筛选、选择、图片过滤篮、标签统计与操作范围。`filteredKeys` 和 `checkedImages` 只计算标签有效的样本，`outside` 列出筛选外勾选项，`editedCount` 统计目标中具有手动编辑记录的样本（不计去重和检查应用、撤销）。`targets` 由用户选择的“当前筛选”或“已勾选”决定，勾选不会自动切换范围。标签频次按图片过滤后的集合统计，共同标签按实际操作目标统计。
 - [ImageFilter](../../app/src/Pages/TagEditorPage/__internal__/ImageFilter/ImageFilter.tsx) 管理待过滤列表，点击“应用图片过滤”后与标签条件共同生效。标签编辑左栏提供仅选、追加、清空选择、缩略图大小和勾选预览。预览只读，可单看筛选外勾选项。
 - [TagCards](../../app/src/Pages/TagEditorPage/__internal__/TagCards/TagCards.tsx) 以虚线和“当前”标记表示聚焦，以实心复选框和浅底表示批量勾选。过期标签显示状态并禁用编辑与勾选。右上角放大镜可在原列表内切换大图，不改变编辑对象和勾选。单图编辑时可显式切换到预览图。
@@ -183,8 +184,9 @@ section_aliases:
 
 ## 标签撤销
 
-- [Run.edit_tags](../../dataset_pipeline/core.py) 只为实际改变标签的删除或替换保存最近一份 `tag_edit_undo`，记录批次样本、操作索引与签名。[BatchEditor](../../app/src/Pages/TagEditorPage/__internal__/BatchEditor/BatchEditor.tsx) 根据 `/api/state` 返回的摘要显示撤销按钮和图片数，撤销范围由原批次决定。[标签检查的批次撤销](tag-audit.md#工作标签写入与批次撤销)使用独立的应用历史。
-- [useReview 中的 undoTagEdit](../../app/src/review/useReview.ts) 将运行目录和批次 ID 交给 [server.py](../../webui/server.py) 的 `/api/edit`。服务端先校验目录，`Run.undo_tag_edit` 再核对批次、全部样本、操作签名和工作 TXT。允许保留后续添加和去重，其余修改或外部 TXT 冲突会整批拒绝。写入中断时尝试恢复本次已写入的工作标签。
+- [Run.edit_tags](../../dataset_pipeline/core.py) 为批量添加、替换和删除共用一份 `tag_edit_undo`，记录实际变化的样本、操作索引与签名。替换内容留空计为删除。新批次覆盖旧记录，预览和无变化的操作不覆盖，撤销成功后记录清空。[标签检查的批次撤销](tag-audit.md#工作标签写入与批次撤销)使用独立的应用历史。
+- [BatchEditor](../../app/src/Pages/TagEditorPage/__internal__/BatchEditor/BatchEditor.tsx) 根据 `/api/state` 返回的摘要显示操作类型和图片数。[TagCards](../../app/src/Pages/TagEditorPage/__internal__/TagCards/TagCards.tsx) 在批量编辑面板启用 Ctrl + Z，与撤销按钮共用 [useReview 中的 undoTagEdit](../../app/src/review/useReview.ts)。撤销范围由原批次决定，不受当前筛选和勾选影响。
+- [server.py](../../webui/server.py) 的 `/api/edit` 先校验运行目录，`Run.undo_tag_edit` 再核对批次 ID、全部样本、操作签名和工作 TXT。保留后续去重及旧记录中的后续添加，其余修改或外部 TXT 冲突会整批拒绝。写入中断时尝试恢复本次已写入的工作标签。
 
 ## 工作记录与文件写入
 

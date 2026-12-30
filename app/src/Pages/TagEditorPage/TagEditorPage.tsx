@@ -111,14 +111,7 @@ export function TagEditorPage() {
                     data-tag-category={categoryOf(term)}
                     disabled={v.busy}
                     aria-label={`移除${include ? '包含' : '排除'}条件 ${term}`}
-                    onClick={() => {
-                      const next = terms.filter((t) => t !== term);
-                      v.setField(name, next.join(', '));
-                      if (include)
-                        v.tags.setClickedTags(
-                          (previous) => new Set([...previous].filter((t) => next.includes(t))),
-                        );
-                    }}
+                    onClick={() => v.tags.handleToggleFilter(name, term)}
                   >
                     {i === 0 ? (include ? '包含 ' : '排除 ') : logic === 'all' ? '且 ' : '或 '}
                     <span className='reviewTagFont'>{term}</span> <NavigationIcon name='close' />

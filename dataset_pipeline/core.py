@@ -742,26 +742,27 @@ class Run:
                 tag.setdefault("edit_history", []).append(copy.deepcopy(tag["operations"]))
                 tag.update(operations=[], restore_raw=True)
             else:
-                if mode in ("match", "replace", "remove", "sort", "dedupe") and change["before"] == change["after"]:
+                if mode in ("add", "match", "replace", "remove", "sort", "dedupe") and change["before"] == change["after"]:
                     if mode == "dedupe":
                         self.write_tag_file(tag)
                     continue
                 tag["operations"].append(copy.deepcopy(operation))
             tag["tags"] = edited_tags(tag)
             self.write_tag_file(tag)
-            if mode in ("remove", "match", "replace"):
+            if mode in ("add", "remove", "match", "replace"):
                 index = len(tag["operations"]) - 1
                 undo_rows.append({"source": change["source"], "candidate": change["candidate"],
                                   "index": index, "signature": tag_edit_signature(tag, index)})
         if undo_rows:
-            deleting = mode == "remove" or (mode == "match" and not operation.get("new"))
-            self.data["tag_edit_undo"] = {"id": uuid.uuid4().hex, "mode": "remove" if deleting else "replace",
-                                          "rows": undo_rows}
+            undo_mode = mode
+            if mode == "match":
+                undo_mode = "replace" if operation.get("new") else "remove"
+            self.data["tag_edit_undo"] = {"id": uuid.uuid4().hex, "mode": undo_mode, "rows": undo_rows}
         self.save()
         return result
 
     def undo_tag_edit(self, batch_id):
-        """只移除最近批次对应的操作，保留之后的添加与去重。"""
+        """只撤销最近一次实际修改标签的添加、删除或替换。"""
         batch = self.data.get("tag_edit_undo")
         if not batch or batch["id"] != batch_id:
             raise ValueError("可撤销的批次已变化，请刷新后重试")

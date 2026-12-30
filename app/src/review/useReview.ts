@@ -15,7 +15,7 @@ import type {
   Source,
 } from '../api/types';
 import type { ToastMessage, ToastVariant } from '../components/Toast';
-import { CROP_NAMES, imageKey, splitTags } from './utils';
+import { CROP_NAMES, imageKey, splitTags, tagFilterKey } from './utils';
 import { cropStatus, useTags } from './useTags';
 import { useDetectionModels } from './useDetectionModels';
 import { INITIAL_FIELDS } from './constants';
@@ -95,7 +95,16 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     setToast((current) => (current === message ? null : current));
   }, []);
   function setField(name: FieldName, value: string) {
-    setFields((previous) => ({ ...previous, [name]: value }));
+    setFields((previous) => {
+      const next = { ...previous, [name]: value };
+      if (name !== 'hasTag' && name !== 'notTag') return next;
+      const opposite = name === 'hasTag' ? 'notTag' : 'hasTag';
+      const keys = new Set(splitTags(value).map(tagFilterKey));
+      const terms = splitTags(previous[opposite]);
+      const remaining = terms.filter((term) => !keys.has(tagFilterKey(term)));
+      if (remaining.length !== terms.length) next[opposite] = remaining.join(', ');
+      return next;
+    });
     setPreview(undefined);
   }
   const sources = useMemo(() => Object.values(state?.sources || {}).filter((s) => s.active), [state]);
@@ -343,7 +352,6 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     tags.setSingleKey(undefined);
     tags.setImageBasket(new Set());
     tags.setImageFilter(null);
-    tags.setClickedTags(new Set());
     setFocusCrop(false);
   }
   async function handleDatasetChange(stayHome = false) {
@@ -615,7 +623,6 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     },
     resetTagFilters: () => {
       tags.setImageFilter(null);
-      tags.setClickedTags(new Set());
       setFields((p) => ({
         ...p,
         frequencySearch: '',
@@ -723,7 +730,6 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
         (name === 'search' && !editingSource.relative.toLowerCase().includes(value.toLowerCase())))
     )
       return guardDraft(() => setField(name, value));
-    if (name === 'hasTag') tags.setClickedTags(new Set());
     setField(name, value);
   }
   const visiblePreview = previewValidSignature.current === previewSignature ? preview : undefined;

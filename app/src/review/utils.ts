@@ -18,8 +18,8 @@ export const splitTags = (value: string) => [
       .filter(Boolean),
   ),
 ];
-export const tagContains = (tag: string, term: string) =>
-  tag.replaceAll('_', ' ').toLowerCase().includes(term.toLowerCase());
+export const tagFilterKey = (tag: string) => tag.replaceAll('_', ' ').toLowerCase();
+export const tagContains = (tag: string, term: string) => tagFilterKey(tag).includes(term.toLowerCase());
 export const imageKey = (s: Source, c: Candidate) => `${s.id}/${c.id}`;
 export const imageUrl = (s: Source, kind: string, updated: string, c?: Candidate) =>
   `/image?source=${encodeURIComponent(s.id)}&kind=${kind}&candidate=${encodeURIComponent(c?.id || '')}&v=${updated}`;

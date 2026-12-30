@@ -10,6 +10,8 @@ import { useReviewContext } from '../../../../review/context';
 import { handleTabKeys, splitTags } from '../../../../review/utils';
 import { TagChoices } from '../TagChoices';
 
+const UNDO_LABELS = { add: '批量添加', remove: '批量删除', replace: '批量替换' };
+
 export function BatchEditor() {
   const v = useReviewContext();
   const [typing, setTyping] = useState(false);
@@ -60,10 +62,11 @@ export function BatchEditor() {
             <button
               id='undoTagEdit'
               disabled={v.processing}
-              title='仅撤销上一次实际修改标签的删除或替换，保留之后的添加和去重'
+              title='Ctrl + Z 撤销最近一次实际生效的批量添加、替换或删除'
+              aria-keyshortcuts='Control+Z'
               onClick={() => v.handleAction('undoTagEdit')}
             >
-              撤销上次{undo.mode === 'remove' ? '批量删除' : '批量替换'} · {undo.count} 张
+              撤销上次{UNDO_LABELS[undo.mode]} · {undo.count} 张
             </button>
           )}
         </div>

@@ -30,6 +30,10 @@ export function TagCards() {
   }
   useReviewKeys(v.stage === 'tag' && !v.busy, {
     preview: active ? handlePreview : undefined,
+    undo:
+      v.tool === 'batch' && !v.processing && v.state?.tag_edit_undo
+        ? () => v.handleAction('undoTagEdit')
+        : undefined,
     save:
       v.tool === 'single'
         ? (advance) => {

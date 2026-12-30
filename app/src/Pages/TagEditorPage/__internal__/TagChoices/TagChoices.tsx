@@ -1,6 +1,6 @@
 import formStyles from '../../../../components/FormControls/styles.module.css';
 import { useReviewContext } from '../../../../review/context';
-import { splitTags } from '../../../../review/utils';
+import { splitTags, tagFilterKey } from '../../../../review/utils';
 import { useTagCategories } from '../../useTagCategories';
 import type { TagChoicesProps } from './types';
 
@@ -9,13 +9,15 @@ export function TagChoices({ frequency = false }: TagChoicesProps) {
   const categoryOf = useTagCategories();
   const rows = frequency ? v.tags.frequencies : v.tags.vocabulary;
   const removing = frequency && v.mode === 'remove';
-  const negative = splitTags(v.fields.notTag),
-    removals = splitTags(v.fields.removalTags);
+  const positive = new Set(splitTags(v.fields.hasTag).map(tagFilterKey));
+  const negative = new Set(splitTags(v.fields.notTag).map(tagFilterKey));
+  const removals = splitTags(v.fields.removalTags);
   return (
     <>
       {rows.map(([tag, count]) => {
-        const marked = removing ? removals.includes(tag) : negative.includes(tag);
-        const selected = removing ? marked : v.tags.clickedTags.has(tag);
+        const key = tagFilterKey(tag);
+        const marked = removing ? removals.includes(tag) : negative.has(key);
+        const selected = removing ? marked : positive.has(key);
         function handleToggleRemoval() {
           v.setField(
             'removalTags',

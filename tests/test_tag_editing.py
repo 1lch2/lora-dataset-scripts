@@ -22,28 +22,33 @@ class TagEditingTests(unittest.TestCase):
             self.assertEqual(captions[0].read_text(), "blue hair, white shirt\n")
             self.assertEqual(captions[1].read_text(), "red hair, white shirt\n")
 
-    def test_only_latest_change_can_be_undone_and_later_additions_survive(self):
+    def test_only_latest_effective_tag_edit_can_be_undone(self):
         with tempfile.TemporaryDirectory() as temporary:
             run = self.make_run(Path(temporary))
             first, second = (run.directory / f"images/{i}.txt" for i in (0, 1))
             first.write_text("blue hair, white shirt, rating:g\n", encoding="utf-8")
             targets = [["0", "full"], ["1", "full"]]
             run.edit_tags(targets, {"mode": "remove", "tags": ["white shirt"]})
-            old = run.data["tag_edit_undo"]["id"]
+            removal = run.data["tag_edit_undo"]["id"]
             run.edit_tags(targets, {"mode": "match", "match": "prefix", "search": "blue", "new": "green"})
+            replacement = run.data["tag_edit_undo"]["id"]
+            with self.assertRaises(ValueError):
+                run.undo_tag_edit(removal)
+            addition = {"mode": "add", "tags": ["trigger"], "prepend": True}
+            run.edit_tags(targets, addition)
             current = run.data["tag_edit_undo"]["id"]
+            run.edit_tags(targets, addition)
             run.edit_tags(targets, {"mode": "remove", "tags": ["missing"]})
             run.edit_tags(targets, {"mode": "remove", "tags": ["green hair"]}, preview=True)
-            run.edit_tags(targets, {"mode": "add", "tags": ["trigger"], "prepend": True})
             run.edit_tags(targets, {"mode": "dedupe"})
             with self.assertRaises(ValueError):
-                run.undo_tag_edit(old)
+                run.undo_tag_edit(replacement)
             self.assertEqual(first.read_text(), "trigger, green hair, rating:g\n")
             run.undo_tag_edit(current)
-            self.assertEqual(first.read_text(), "trigger, blue hair, rating:g\n")
-            self.assertEqual(second.read_text(), "trigger, red hair\n")
+            self.assertEqual(first.read_text(), "green hair, rating:g\n")
+            self.assertEqual(second.read_text(), "red hair\n")
             with self.assertRaises(ValueError):
-                run.undo_tag_edit(old)
+                run.undo_tag_edit(replacement)
             with self.assertRaises(ValueError):
                 run.undo_tag_edit(current)
 

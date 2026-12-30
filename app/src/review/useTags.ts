@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { FieldName, ReviewFields } from './types';
 import type { Source, TagImage } from '../api/types';
-import { imageKey, sortedCounts, splitTags, tagContains, tagMatcher } from './utils';
+import { imageKey, sortedCounts, splitTags, tagContains, tagFilterKey, tagMatcher } from './utils';
 
 export function cropStatus(source: Source) {
   if (source.error) return 'error';
@@ -17,7 +17,6 @@ export function useTags(
   const [singleKey, setSingleKey] = useState<string>();
   const [imageFilter, setImageFilter] = useState<Set<string> | null>(null);
   const [imageBasket, setImageBasket] = useState<Set<string>>(new Set());
-  const [clickedTags, setClickedTags] = useState<Set<string>>(new Set());
   const {
     allImages,
     allTargets,
@@ -117,15 +116,10 @@ export function useTags(
   }, [sources, fields, selected, singleKey, imageFilter, imageBasket]);
   function handleToggleFilter(name: 'hasTag' | 'notTag', tag: string) {
     const tags = splitTags(fields[name]);
-    const remove = name === 'hasTag' ? clickedTags.has(tag) : tags.includes(tag);
-    if (name === 'hasTag')
-      setClickedTags((previous) => {
-        const next = new Set(previous);
-        if (remove) next.delete(tag);
-        else next.add(tag);
-        return next;
-      });
-    setField(name, (remove ? tags.filter((t) => t !== tag) : [...new Set([...tags, tag])]).join(', '));
+    const key = tagFilterKey(tag);
+    const remaining = tags.filter((term) => tagFilterKey(term) !== key);
+    if (remaining.length === tags.length) remaining.push(tag);
+    setField(name, remaining.join(', '));
   }
   function handleFocus(pair?: TagImage) {
     setSingleKey(pair ? imageKey(...pair) : undefined);
@@ -142,8 +136,6 @@ export function useTags(
     setImageFilter,
     imageBasket,
     setImageBasket,
-    clickedTags,
-    setClickedTags,
     allImages,
     allTargets,
     searched,
