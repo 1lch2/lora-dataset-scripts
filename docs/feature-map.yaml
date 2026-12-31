@@ -36,8 +36,8 @@ features:
       - dataset_pipeline/tag_audit.py
       - webui/server.py
   - id: tagging
-    name: 独立打标、WD 与 PixAI 阈值合并、标签色阶与内容分级
-    keywords: [打标, WD, PixAI, 混合, tagger]
+    name: 独立打标与局部重打、WD 与 PixAI 阈值合并、标签色阶与内容分级
+    keywords: [打标, 补打标, WD, PixAI, 混合, tagger]
     doc: docs/features/tagging.md
     entrypoints:
       - app/src/Pages/TaggingPage/TaggingPage.tsx

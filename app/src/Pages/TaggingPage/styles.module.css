@@ -48,10 +48,35 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
-.thumbnail {
+.thumbnails > p {
+  grid-column: 1 / -1;
+}
+.sampleCard {
+  position: relative;
   min-width: 0;
+}
+.sampleCard input[type='checkbox'] {
+  position: absolute;
+  top: var(--review-space-2);
+  left: var(--review-space-2);
+  cursor: pointer;
+  box-shadow: 0 0 0 2px var(--color-review-surface);
+}
+.sampleCard:has(:checked) .thumbnail {
+  border-color: var(--color-review-accent);
+  background: var(--color-review-tint);
+}
+.thumbnail {
+  display: block;
+  width: 100%;
+  height: 100%;
+  align-content: start;
   padding: var(--review-space-1);
   text-align: left;
+}
+.untagged {
+  color: var(--color-review-accent);
+  font-weight: 600;
 }
 .thumbnail[aria-pressed='true'] {
   outline: 2px dashed var(--color-review-accent);

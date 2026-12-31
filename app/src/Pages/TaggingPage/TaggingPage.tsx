@@ -8,7 +8,7 @@ import { TagResultList } from '../../components/TagResultList';
 import { scoreStyle, sortTags } from '../../components/TagResultList/tagResults';
 import type { PreviewTag, TagSort, TagSorting } from '../../components/TagResultList/types';
 import { getRunInfo, updateReview } from '../../api/client';
-import type { EditRequest, RatingTag, TaggingFilters, TaggingMode } from '../../api/types';
+import type { EditRequest, TaggingFilters, TaggingMode } from '../../api/types';
 import { useReviewContext } from '../../review/context';
 import { imageKey, imageUrl } from '../../review/utils';
 import { DEFAULT_FILTERS, previewSampleTags } from './taggingUtils';
@@ -18,7 +18,6 @@ import styles from './styles.module.css';
 const SCORE_TICKS = [0, 0.2, 0.4, 0.6, 0.8, 1];
 const ALL_SORTING: TagSorting = { sort: 'count', order: 'desc' };
 const SAMPLE_SORTING: TagSorting = { sort: 'alpha', order: 'asc' };
-type RatingFilter = RatingTag | 'all' | 'unrated';
 const RATING_OPTIONS = [
   { value: 'all', label: '全部分级' },
   { value: 'rating:g', label: 'rating:g · 一般' },
@@ -27,10 +26,26 @@ const RATING_OPTIONS = [
   { value: 'rating:e', label: 'rating:e · 露骨' },
   { value: 'unrated', label: '未分级' },
 ] as const;
+type RatingFilter = (typeof RATING_OPTIONS)[number]['value'];
+type SampleFilter = RatingFilter | 'untagged';
 
-function matchesRating(tags: RatingTag[], filter: RatingFilter) {
+function matchesFilter({ tagged, ratingTags }: TaggingSample, filter: SampleFilter) {
   if (filter === 'all') return true;
-  return filter === 'unrated' ? !tags.length : tags.includes(filter);
+  if (filter === 'untagged') return !tagged;
+  return tagged && (filter === 'unrated' ? !ratingTags.length : ratingTags.includes(filter));
+}
+
+function taggingRange(
+  visible: TaggingSample[],
+  filter: SampleFilter,
+  checked: Set<string>,
+  current?: TaggingSample,
+) {
+  const selected = visible.filter((sample) => checked.has(sample.key));
+  if (selected.length) return { scope: '已勾选', targets: selected };
+  if (current) return { scope: '当前图片', targets: [current] };
+  if (filter === 'all') return { scope: '全部', targets: visible, all: true };
+  return { scope: filter === 'untagged' ? '未打标' : '当前筛选', targets: visible };
 }
 
 interface ThresholdControlProps {
@@ -91,25 +106,32 @@ export function TaggingPage() {
     v.state?.tagging_options?.filters || DEFAULT_FILTERS,
   );
   const [sampleKey, setSampleKey] = useState<string>();
-  const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all');
+  const [sampleFilter, setSampleFilter] = useState<SampleFilter>('all');
+  const [checked, setChecked] = useState<Set<string>>(new Set());
   const [allSorting, setAllSorting] = useState(ALL_SORTING);
   const [sampleSorting, setSampleSorting] = useState(SAMPLE_SORTING);
   const samples = useMemo<TaggingSample[]>(
     () =>
       v.sources.flatMap((source) =>
         source.candidates.flatMap((candidate) => {
-          if (candidate.status !== 'accepted' || !candidate.tag_current || !candidate.tag) return [];
+          if (candidate.status !== 'accepted') return [];
+          const tag = candidate.tag_current ? candidate.tag : undefined;
+          const updated = v.state?.updated_at || '';
+          const imageKind = tag ? 'tag' : candidate.box ? 'crop' : 'original';
           return [
             {
               key: imageKey(source, candidate),
               source: source.id,
               candidate: candidate.id,
               name: `${source.relative} · ${candidate.id}`,
-              tags: candidate.tag.tags,
-              evidence: candidate.tag.evidence,
-              ratingTags: candidate.tag.ratingTags ?? [],
-              removed: candidate.tag.auto_removed,
-              image: imageUrl(source, 'tag', v.state?.updated_at || '', candidate),
+              tagged: !!tag,
+              hasExistingTag: !!candidate.tag,
+              tags: tag?.tags ?? [],
+              evidence: tag?.evidence,
+              ratingTags: tag?.ratingTags ?? [],
+              removed: tag?.auto_removed ?? [],
+              image: imageUrl(source, imageKind, updated, candidate),
+              thumbnail: imageUrl(source, 'thumbnail', updated, candidate),
             },
           ];
         }),
@@ -121,11 +143,17 @@ export function TaggingPage() {
   const [adjusting, setAdjusting] = useState(false);
   const [beforeAdjust, setBeforeAdjust] = useState(filters);
   const [lastSample, setLastSample] = useState<string>();
-  const scored = samples.filter((sample) => sample.evidence);
-  const visibleSamples = samples.filter((sample) => matchesRating(sample.ratingTags, ratingFilter));
+  const results = useMemo(() => samples.filter((sample) => sample.tagged), [samples]);
+  const untaggedOnly = sampleFilter === 'untagged';
+  const scored = results.filter((sample) => sample.evidence);
+  const visibleSamples = samples.filter((sample) => matchesFilter(sample, sampleFilter));
   const selectedSample = visibleSamples.find((sample) => sample.key === sampleKey);
   const current = visibleSamples.find((sample) => sample.key === lastSample) ?? visibleSamples[0];
-  const selected = useMemo(() => (selectedSample ? [selectedSample] : samples), [samples, selectedSample]);
+  const {
+    scope: taggingScope,
+    targets: taggingTargets,
+    all: tagAll,
+  } = taggingRange(visibleSamples, sampleFilter, checked, selectedSample);
   const hasScores = selectedSample ? !!selectedSample.evidence : scored.length > 0;
   const sorting = selectedSample ? sampleSorting : allSorting;
   const setSorting = selectedSample ? setSampleSorting : setAllSorting;
@@ -146,17 +174,41 @@ export function TaggingPage() {
       setLastSample(key);
       if (adjusting && !scored.some((sample) => sample.key === key)) handleCancelAdjust();
     }
-    setScope(key ? 'current' : ratingFilter === 'all' ? 'all' : 'filtered');
+    setScope(key ? 'current' : sampleFilter === 'all' ? 'all' : 'filtered');
   }
-  function handleRating(value: RatingFilter) {
-    setRatingFilter(value);
-    if (selectedSample && !matchesRating(selectedSample.ratingTags, value)) {
+  function handleSampleFilter(value: SampleFilter) {
+    setSampleFilter(value);
+    setChecked(new Set());
+    if (value === 'untagged') {
+      if (adjusting) handleCancelAdjust();
+      setSampleKey(undefined);
+      setScope('filtered');
+      return;
+    }
+    if (selectedSample && !matchesFilter(selectedSample, value)) {
       setSampleKey(undefined);
       setScope('filtered');
       v.showToast('当前图片已被筛选隐藏，已返回全部结果。写入范围为当前筛选。', 'info');
     } else if (!selectedSample) setScope(value === 'all' ? 'all' : 'filtered');
     else setScope('current');
   }
+  function handleCheck(key: string, value: boolean) {
+    setChecked((previous) => {
+      const next = new Set(previous);
+      if (value) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }
+  useEffect(() => {
+    setChecked(new Set());
+  }, [v.state?.updated_at]);
+  useEffect(() => {
+    if (adjusting && !hasScores) {
+      setFilters(beforeAdjust);
+      setAdjusting(false);
+    }
+  }, [adjusting, hasScores, beforeAdjust]);
   useEffect(() => {
     if (sampleKey && !selectedSample && !awaitingResults && !tagging) {
       setSampleKey(undefined);
@@ -172,7 +224,7 @@ export function TaggingPage() {
     if (selectedSample) return previewSampleTags(selectedSample, filters);
 
     const tagsByName = new Map<string, PreviewTag>();
-    for (const sample of selected) {
+    for (const sample of results) {
       for (const tag of previewSampleTags(sample, filters).tags) {
         const existing = tagsByName.get(tag.name);
         if (!existing) {
@@ -185,7 +237,7 @@ export function TaggingPage() {
       }
     }
     return { tags: [...tagsByName.values()], filtered: undefined };
-  }, [selected, selectedSample, filters]);
+  }, [results, selectedSample, filters]);
   const sortedTags = useMemo(
     () => sortTags(preview.tags, tagSort, tagOrder),
     [preview.tags, tagOrder, tagSort],
@@ -205,18 +257,19 @@ export function TaggingPage() {
     onSuccess: async (_result, data) => {
       if (data.action === 'restore_captions') {
         setSettingsOpen(false);
-        setRatingFilter('all');
+        setSampleFilter('all');
         if (adjusting) handleCancelAdjust();
       }
       if (data.action === 'filter_tagging') setAdjusting(false);
       if (data.action === 'start_tag') {
         setSettingsOpen(false);
         setAdjusting(false);
+        setChecked(new Set());
         client.setQueryData(['job'], {
           ...v.job,
           status: 'running',
           action: 'start_tag',
-          total: v.samples.length,
+          total: Array.isArray(data.selections) ? data.selections.length : samples.length,
           done: 0,
         });
         v.showToast('打标任务已开始。', 'info');
@@ -283,10 +336,13 @@ export function TaggingPage() {
     });
   const prepared = v.state?.config.crop_mode === 'prepared';
   const datasetScope = v.state?.incremental ? '本批增量数据' : '当前数据集';
-  const hasResults = samples.length > 0 && !tagging && !awaitingResults;
-  const hasExistingTags = v.samples.some((candidate) => candidate.tag);
+  const showGallery = samples.length > 0 && !tagging && !awaitingResults;
+  const hasExistingTags = taggingTargets.some((sample) => sample.hasExistingTag);
   const needsForge = v.settings.data?.configured === false;
-  const canStart = !disabled && !needsForge && v.ready && v.samples.length > 0;
+  const showSettings = settingsOpen || !results.length || needsForge;
+  const hasPreview = selectedSample?.tagged ?? !!results.length;
+  const canStart = !disabled && !needsForge && v.ready && taggingTargets.length > 0;
+  const taggingLabel = `${taggingScope} · ${taggingTargets.length} 张`;
 
   function handleStart(replaceConfirmed: boolean) {
     if (!canStart) return;
@@ -298,7 +354,12 @@ export function TaggingPage() {
       retagDialog.current?.showModal();
       return;
     }
-    mutation.mutate({ action: 'start_tag', tagging: { mode, filters }, replaceConfirmed });
+    mutation.mutate({
+      action: 'start_tag',
+      tagging: { mode, filters },
+      replaceConfirmed,
+      selections: tagAll ? undefined : taggingTargets.map(({ source, candidate }) => ({ source, candidate })),
+    });
   }
   function handleApply() {
     if (!canApplyFilters) return;
@@ -372,9 +433,20 @@ export function TaggingPage() {
       {mixed ? <p>任一独立下限达标，或两项共同下限同时达标，即可合并保留。</p> : null}
     </fieldset>
   );
+  const startButton = (
+    <button
+      type='button'
+      className='primary'
+      disabled={!canStart}
+      aria-haspopup={hasExistingTags ? 'dialog' : undefined}
+      onClick={() => handleStart(false)}
+    >
+      {hasExistingTags ? '重新打标' : '开始打标'}（{taggingLabel}）
+    </button>
+  );
   const settings = (
     <section className={`${styles.controls} ${formStyles.controls}`} aria-label='打标设置'>
-      {!hasResults && <h2>打标设置</h2>}
+      {!showGallery && <h2>{tagging ? '正在打标…' : '打标设置'}</h2>}
       <div className={styles.toolbar}>
         <label>
           打标模型
@@ -389,53 +461,12 @@ export function TaggingPage() {
             ]}
           />
         </label>
-        <button
-          type='button'
-          className='primary'
-          disabled={!canStart}
-          aria-haspopup={hasExistingTags ? 'dialog' : undefined}
-          onClick={() => handleStart(false)}
-        >
-          {tagging ? '正在打标…' : hasExistingTags ? '重新打标' : '开始打标'}
-        </button>
         {prepared ? (
           <button type='button' disabled={disabled} onClick={handleRestore}>
             重新导入源 TXT
           </button>
         ) : null}
       </div>
-      {hasExistingTags ? (
-        <dialog
-          ref={retagDialog}
-          className={styles.retagDialog}
-          aria-labelledby={retagTitle}
-          aria-describedby={retagDescription}
-          onClose={({ currentTarget }) => {
-            const confirmed = currentTarget.returnValue === 'confirm';
-            currentTarget.returnValue = '';
-            if (confirmed) handleStart(true);
-          }}
-        >
-          <h1 id={retagTitle}>确认重新打标</h1>
-          <p id={retagDescription}>
-            将重新打标{datasetScope}全部 {v.samples.length} 份已接受样本，并<strong>覆盖工作标签</strong>
-            ，包括「标签编辑」中已保存的修改和「标签检查」中已应用的修订。
-          </p>
-          <p className={styles.retagDirectory}>{v.state?.config.run_dir}</p>
-          {prepared ? <p>「重新导入源 TXT」仅可恢复原始导入目录中有同名 TXT 的完整图标签。</p> : null}
-          <form className={styles.retagActions} method='dialog'>
-            <button type='submit' value='cancel' autoFocus>
-              取消
-            </button>
-            <button type='submit' className='primary' value='confirm' disabled={!canStart}>
-              确认重新打标
-            </button>
-          </form>
-        </dialog>
-      ) : null}
-      <p>
-        打标范围为{datasetScope}全部 {v.samples.length} 份已接受样本。
-      </p>
       {needsForge && (
         <div className='flex items-center gap-2'>
           <p>打标前请安装并启用 WD14 Tagger 插件，填写 Forge Neo 目录。</p>
@@ -461,7 +492,7 @@ export function TaggingPage() {
       {!v.ready ? <p role='status'>{v.stageStatus}</p> : null}
     </section>
   );
-  if (!hasResults) {
+  if (!showGallery) {
     return (
       <main id='taggingView' role='tabpanel' aria-labelledby='taggingTab' className={styles.setup}>
         <div className={styles.setupContent}>
@@ -474,45 +505,103 @@ export function TaggingPage() {
 
   return (
     <main id='taggingView' role='tabpanel' aria-labelledby='taggingTab' className={styles.page}>
+      {hasExistingTags ? (
+        <dialog
+          ref={retagDialog}
+          className={styles.retagDialog}
+          aria-labelledby={retagTitle}
+          aria-describedby={retagDescription}
+          onClose={({ currentTarget }) => {
+            const confirmed = currentTarget.returnValue === 'confirm';
+            currentTarget.returnValue = '';
+            if (confirmed) handleStart(true);
+          }}
+        >
+          <h1 id={retagTitle}>确认重新打标</h1>
+          <p id={retagDescription}>
+            将重新打标{datasetScope}中的「{taggingLabel}」，并<strong>覆盖这些图片的工作标签</strong>
+            ，包括「标签编辑」中已保存的修改和「标签检查」中已应用的修订。
+          </p>
+          {taggingTargets.length === 1 && <p className={styles.retagDirectory}>{taggingTargets[0].name}</p>}
+          <p className={styles.retagDirectory}>{v.state?.config.run_dir}</p>
+          {prepared ? <p>「重新导入源 TXT」仅可恢复原始导入目录中有同名 TXT 的完整图标签。</p> : null}
+          <form className={styles.retagActions} method='dialog'>
+            <button type='submit' value='cancel' autoFocus>
+              取消
+            </button>
+            <button type='submit' className='primary' value='confirm' disabled={!canStart}>
+              确认重新打标
+            </button>
+          </form>
+        </dialog>
+      ) : null}
       <section className={styles.gallery} aria-label='打标样本'>
         <div className={styles.galleryHeading}>
           <strong>
-            {visibleSamples.length} / {samples.length} 份打标样本
+            {visibleSamples.length} / {samples.length} 份样本
           </strong>
+          <button
+            type='button'
+            aria-pressed={untaggedOnly}
+            disabled={disabled}
+            onClick={() => handleSampleFilter(untaggedOnly ? 'all' : 'untagged')}
+          >
+            未打标 {v.untagged}
+          </button>
           <Select<RatingFilter>
             aria-label='打标图片分级'
             labelClassName='reviewTagFont'
-            value={ratingFilter}
+            value={untaggedOnly ? 'all' : sampleFilter}
             options={RATING_OPTIONS}
-            onChange={handleRating}
-            disabled={disabled}
+            onChange={handleSampleFilter}
+            disabled={disabled || untaggedOnly}
           />
+          <button
+            type='button'
+            disabled={disabled || adjusting || !visibleSamples.length}
+            onClick={() => setChecked(new Set(visibleSamples.map((sample) => sample.key)))}
+          >
+            全选当前筛选
+          </button>
+          <button type='button' disabled={disabled || !checked.size} onClick={() => setChecked(new Set())}>
+            取消勾选 {checked.size}
+          </button>
         </div>
         <div className={styles.thumbnails}>
           {!visibleSamples.length && (
             <p className='emptyState'>
-              当前分级没有样本。<button onClick={() => handleRating('all')}>清除分级筛选</button>
+              {untaggedOnly ? '没有未打标的样本。' : '当前分级没有样本。'}
+              <button onClick={() => handleSampleFilter('all')}>清除筛选</button>
             </p>
           )}
           {visibleSamples.map((sample) => (
-            <button
-              key={sample.key}
-              type='button'
-              className={styles.thumbnail}
-              ref={selectedSample === sample ? selectedRef : undefined}
-              data-review-image=''
-              title={sample.name}
-              aria-label={`查看 ${sample.name} 的标签${sample.ratingTags.length ? ` · ${sample.ratingTags.join(' · ')}` : ''}`}
-              aria-pressed={selectedSample === sample}
-              disabled={disabled}
-              onClick={() => handleSample(sample.key)}
-            >
-              <img src={sample.image} alt='' loading='lazy' width={140} height={140} />
-              <span>{sample.name}</span>
-              {sample.ratingTags.length ? (
-                <span className='reviewTagFont'>{sample.ratingTags.join(' · ')}</span>
-              ) : null}
-            </button>
+            <div key={sample.key} className={styles.sampleCard}>
+              <button
+                type='button'
+                className={styles.thumbnail}
+                ref={selectedSample === sample ? selectedRef : undefined}
+                data-review-image=''
+                title={sample.name}
+                aria-label={`查看 ${sample.name} · ${sample.tagged ? sample.ratingTags.join(' · ') || '未分级' : '未打标'}`}
+                aria-pressed={selectedSample === sample}
+                disabled={disabled}
+                onClick={() => handleSample(sample.key)}
+              >
+                <img src={sample.thumbnail} alt='' loading='lazy' width={140} height={140} />
+                <span>{sample.name}</span>
+                {!sample.tagged && <span className={styles.untagged}>未打标</span>}
+                {sample.ratingTags.length ? (
+                  <span className='reviewTagFont'>{sample.ratingTags.join(' · ')}</span>
+                ) : null}
+              </button>
+              <input
+                type='checkbox'
+                aria-label={`勾选 ${sample.name}`}
+                checked={checked.has(sample.key)}
+                disabled={disabled || adjusting}
+                onChange={(event) => handleCheck(sample.key, event.target.checked)}
+              />
+            </div>
           ))}
         </div>
       </section>
@@ -531,40 +620,56 @@ export function TaggingPage() {
                 当前图片
               </button>
             </div>
-            <button
-              className={styles.previewButton}
-              aria-expanded={settingsOpen}
-              onClick={() => setSettingsOpen(!settingsOpen)}
-            >
-              打标设置 {settingsOpen ? '▴' : '▾'}
-            </button>
-          </div>
-          {settingsOpen && settings}
-          {settingsOpen && !scored.length && thresholds}
-          <div className={styles.toolbar}>
-            <p>
-              {selectedSample ? '当前图片' : `全部 ${samples.length} 份有效结果`} ·{' '}
-              {hasScores ? (
-                <>
-                  {(selectedSample?.evidence?.mode ?? v.state?.tagging_options?.mode) === 'mixed' &&
-                    '混合模型 · '}
-                  {showWd && `WD ${filters.wd.toFixed(2)} `}
-                  {showPixai && `PixAI ${filters.pixai.toFixed(2)} `}
-                  {mixed && `· 共同支持 ${filters.commonWd.toFixed(2)} / ${filters.commonPixai.toFixed(2)}`}
-                </>
-              ) : (
-                '工作标签'
-              )}
-            </p>
-            {hasScores && !adjusting && (
-              <button onClick={handleAdjust} disabled={disabled}>
-                调整阈值
+            {!!results.length && !needsForge && (
+              <button
+                className={styles.previewButton}
+                aria-expanded={settingsOpen}
+                onClick={() => {
+                  if (adjusting) handleCancelAdjust();
+                  setSettingsOpen(!settingsOpen);
+                }}
+              >
+                打标设置 {settingsOpen ? '▴' : '▾'}
               </button>
             )}
+            {!adjusting && (
+              <>
+                <span className='ml-auto'>
+                  {mode === 'mixed' ? 'WD + PixAI' : mode === 'wd' ? 'WD' : 'PixAI'}
+                </span>
+                {startButton}
+              </>
+            )}
           </div>
+          {showSettings && settings}
+          {!showSettings && !v.ready && <p role='status'>{v.stageStatus}</p>}
+          {showSettings && !scored.length && thresholds}
+          {hasPreview && (
+            <div className={styles.toolbar}>
+              <p>
+                {selectedSample ? '当前图片' : `全部 ${results.length} 份有效结果`} ·{' '}
+                {hasScores ? (
+                  <>
+                    {(selectedSample?.evidence?.mode ?? v.state?.tagging_options?.mode) === 'mixed' &&
+                      '混合模型 · '}
+                    {showWd && `WD ${filters.wd.toFixed(2)} `}
+                    {showPixai && `PixAI ${filters.pixai.toFixed(2)} `}
+                    {mixed && `· 共同支持 ${filters.commonWd.toFixed(2)} / ${filters.commonPixai.toFixed(2)}`}
+                  </>
+                ) : (
+                  '工作标签'
+                )}
+              </p>
+              {hasScores && !adjusting && !untaggedOnly && !checked.size && (
+                <button onClick={handleAdjust} disabled={disabled}>
+                  调整阈值
+                </button>
+              )}
+            </div>
+          )}
         </section>
         <section className={styles.tagPreview} aria-label={selectedSample ? '样本标签预览' : '全部标签预览'}>
-          {selected.length ? (
+          {hasPreview ? (
             <>
               {selectedSample && (
                 <div className={styles.sampleInfo}>
@@ -626,7 +731,20 @@ export function TaggingPage() {
                 )}
               </div>
             </>
-          ) : null}
+          ) : (
+            <div className={styles.toolbar}>
+              <p>
+                {selectedSample
+                  ? `${selectedSample.name} · 未打标`
+                  : '尚无打标结果。点击缩略图可单独打标，勾选多张可批量打标。'}
+              </p>
+              {selectedSample && (
+                <button type='button' onClick={handlePreviewSample}>
+                  查看大图
+                </button>
+              )}
+            </div>
+          )}
         </section>
         {adjusting && hasScores && (
           <section className={`${styles.adjust} ${formStyles.controls}`} aria-label='调整阈值'>

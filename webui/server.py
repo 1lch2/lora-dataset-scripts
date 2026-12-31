@@ -38,7 +38,8 @@ from dataset_pipeline.tag_audit import (AuditRetry, audit_run, audit_view, check
                                         save_specialty_review, save_specialty_scope,
                                         validate_model_options,
                                         validate_options as validate_audit_options)
-from dataset_pipeline.tagging import apply_filters, restore_captions, tag_run, validate_options
+from dataset_pipeline.tagging import (accepted_samples, apply_filters, restore_captions, selected_samples, tag_run,
+                                      validate_options)
 from tools.cleaning.job import CleaningJob
 from tools.danbooru.client import DanbooruError
 from tools.dataset import DatasetToolsJob, ordinary_path, scan_files, scan_training
@@ -371,7 +372,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
         return run
 
     def process_job(action, group=None, source_id=None, tagging=None, audit=None, audit_features=(), audit_retry=None,
-                    costume_reference=None, specialty=None, routing=None, export_options=None, feature_batch=None):
+                    costume_reference=None, specialty=None, routing=None, export_options=None, feature_batch=None,
+                    tag_selections=None):
         nonlocal incremental_id
         try:
             with run_lock(directory):
@@ -455,7 +457,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     def progress(done, total):
                         with mutex:
                             job.update(done=done, total=total)
-                    errors = tag_run(run, tagging, progress)
+                    errors = tag_run(run, tagging, progress, tag_selections)
                 else:
                     if action == 'start_tag' and model_setup and any(s.get('active', True) and c['status'] == 'accepted'
                             and (not run.current_tag(s, c) or not asset(directory, c['tag']['image']).is_file())
@@ -497,7 +499,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 run = editable_run(request or {})
                 if action == 'sync_sources' and incremental_id is not None:
                     raise ValueError('增量数据已保留工作副本，无需同步原始目录')
-                audit_features, costume_reference, audit_total = [], None, 0
+                audit_features, costume_reference, job_total = [], None, 0
+                tag_selections = None
                 feature_batch = None
                 models = []
                 specialty = routing = None
@@ -516,8 +519,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     specialty = prepare_specialty_check(run, specialty_request, external_proxy(), external_model(run))
                     if specialty_request.get('previewExternal') is True:
                         return specialty
-                    audit_total = len(specialty['pairs'])
-                    models = audit_models(specialty['options'], specialty['routing'], audit_total)
+                    job_total = len(specialty['pairs'])
+                    models = audit_models(specialty['options'], specialty['routing'], job_total)
                 elif action == 'start_audit':
                     if feature_ids is not None:
                         if (feature_id is not None or not isinstance(feature_ids, list) or not feature_ids
@@ -542,8 +545,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             audit_features = [{key: result['feature'][key] for key in ('id', 'name')}]
                     samples = eligible_samples(run, indices)
                     continuing = False
-                    audit_total = len(samples) * max(1, len(selected_ids))
-                    if not audit_total:
+                    job_total = len(samples) * max(1, len(selected_ids))
+                    if not job_total:
                         raise ValueError('没有符合条件的重试样本' if audit_retry else '没有可检查的有效标签')
                     for selected_id in selected_ids:
                         feature = prepare_feature_check(run, selected_id, audit)
@@ -565,7 +568,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         pending, _, previous = pending_audit(run, samples, audit,
                                                               audit_features[0]['id'] if audit_features else None, reference)
                         continuing = previous is not None
-                        audit_total = len(pending) + max(0, len(audit_features) - 1) * len(samples)
+                        job_total = len(pending) + max(0, len(audit_features) - 1) * len(samples)
                         if len(audit_features) <= 1:
                             samples = pending
                     if batch_request:
@@ -583,7 +586,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         if reference:
                             target_count -= sum(s['id'] == reference['source'] and c['id'] == reference['candidate']
                                                 for s, c in samples)
-                            audit_total = target_count
+                            job_total = target_count
                         models = audit_models(audit, routing, target_count)
                     if not audit_retry and not continuing:
                         category = 'costume' if costume else 'feature' if audit_features else 'anomaly'
@@ -599,9 +602,15 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     if not sources:
                         raise ValueError('所选范围没有可用图片')
                 if action in ('start_tag', 'export'):
-                    if action == 'start_tag' and tagging is not None:
+                    if action == 'start_tag' and (tagging is not None or 'selections' in request):
                         tagging = validate_options(tagging)
-                        if any(c.get('tag') for s in sources for c in s['candidates'] if c['status'] == 'accepted') and replace_confirmed is not True:
+                        if 'selections' in request:
+                            tag_selections = request['selections']
+                            targets = selected_samples(run, tag_selections)
+                        else:
+                            targets = accepted_samples(run)
+                        job_total = len(targets)
+                        if any(c.get('tag') for _, c in targets) and replace_confirmed is not True:
                             raise ValueError('请确认替换工作目录中的已有标签，包括已应用的核心特征补标')
                     if not sources or any(s.get("error") for s in sources):
                         raise ValueError("没有可用图片或图片准备失败，请先完成准备")
@@ -613,14 +622,14 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
             audit_stop.clear()
             job.update(id=secrets.token_hex(8), status="running", action=action, errors=[], count=None,
                        incremental=incremental_id is not None,
-                       total=audit_total, done=0, explicitTagging=tagging is not None,
+                       total=job_total, done=0, explicitTagging=tagging is not None,
                        auditFeature=audit_features[0] if audit_features else None, auditModels=models,
                        auditStage='', auditProgress=None,
                        auditCostume=costume or bool(audit_retry and audit_retry.category == 'costume'),
                        auditSpecialty=specialty['scope_id'] if specialty else None, failedCount=0)
         threading.Thread(target=process_job,
                          args=(action, group, source_id, tagging, audit, audit_features, audit_retry, costume_reference,
-                               specialty, routing, export_options, feature_batch),
+                               specialty, routing, export_options, feature_batch, tag_selections),
                          daemon=True).start()
 
     class Handler(BaseHTTPRequestHandler):
@@ -882,6 +891,15 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     source = run.locate(query["source"][0])
                     if kind in ("original", "working"):
                         relative = source[kind]
+                    elif kind == 'crop':
+                        _, candidate = run.locate(source["id"], query["candidate"][0])
+                        if candidate['status'] != 'accepted' or not candidate.get('box'):
+                            raise ValueError('请选择已接受的裁片')
+                        with Image.open(asset(folder, source['working'])) as image:
+                            with ImageOps.exif_transpose(image) as oriented:
+                                with oriented.crop(validate_box(candidate['box'], oriented.size)) as crop:
+                                    self.reply(200, png_bytes(crop.convert('RGBA')), "image/png")
+                        return
                     else:
                         _, candidate = run.locate(source["id"], query["candidate"][0])
                         relative = candidate["tag"]["image"]

@@ -93,6 +93,48 @@ class DatasetTests(unittest.TestCase):
         (extra / 'sub' / 'a.txt').write_text('ignore this')
         return extra
 
+    def test_tag_selected_crops_preserves_unselected_caption_and_uses_new_box(self):
+        self.incremental_fixture()
+        source, = self.run.data['sources'].values()
+        sid = source['id']
+        full, = source['candidates']
+        caption = self.run.tag_file(full['tag'])
+        original = caption.read_bytes()
+        crop = self.run.change_crop(sid, box=[0, 0, 80, 90], status='accepted')
+        first = {'source': sid, 'candidate': crop['id']}
+        options = {'mode': 'wd', 'filters': DEFAULT_FILTERS}
+        self.server()
+
+        def start(selections, **kwargs):
+            return self.post('/api/edit', {'action': 'start_tag', 'tagging': options,
+                                           'selections': selections, **kwargs}).status_code
+
+        with patch('dataset_pipeline.forge.ForgeClient.request', return_value={'models': [MODELS['wd']]}), \
+                patch('dataset_pipeline.forge.ForgeClient.interrogate', return_value={'tag': {'green_hair': .9}}):
+            for invalid in (None, [], [first, {'source': sid, 'candidate': 'missing'}]):
+                self.assertEqual(start(invalid, replaceConfirmed=True), 400)
+            self.assertEqual(start([first], tagging=None), 400)
+            self.assertEqual(start([first]), 202)
+            self.assertEqual(self.finished()['done'], 1)
+            self.assertEqual(start([first]), 400)
+            edit = {'action': 'crop', 'source': sid, 'status': 'accepted'}
+            self.assertTrue(self.post('/api/edit', {**edit, **first, 'box': [0, 0, 50, 60]}).ok)
+            new = self.post('/api/edit', {**edit, 'box': [50, 60, 100, 120]}).json()['result']
+            second = {'source': sid, 'candidate': new['id']}
+            self.assertEqual(start([first, second]), 400)
+            self.assertEqual(start([first, second, first], replaceConfirmed=True), 202)
+            job = self.finished()
+            self.assertEqual((job['done'], job['total']), (2, 2))
+        saved = Run.load(self.run.directory)
+        self.assertEqual(saved.locate(sid, 'full')[1], full)
+        self.assertEqual(caption.read_bytes(), original)
+        for selection in (first, second):
+            source, candidate = saved.locate(sid, selection['candidate'])
+            self.assertTrue(saved.current_tag(source, candidate))
+            self.assertEqual(saved.tag_file(candidate['tag']).read_text().strip(), 'green hair')
+            with Image.open(saved.directory / candidate['tag']['image']) as image:
+                self.assertEqual(image.size, (50, 60))
+
     def test_incremental_scope_survives_switch_and_first_export_merges_only_after_success(self):
         extra = self.incremental_fixture()
         self.server()

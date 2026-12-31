@@ -5,9 +5,12 @@ export interface TaggingSample {
   source: string;
   candidate: string;
   name: string;
+  tagged: boolean;
+  hasExistingTag: boolean;
   tags: string[];
   evidence?: TaggingEvidence;
   ratingTags: RatingTag[];
   removed: string[];
   image: string;
+  thumbnail: string;
 }

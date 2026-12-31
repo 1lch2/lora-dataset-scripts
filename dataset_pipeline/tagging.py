@@ -77,7 +77,33 @@ def rating_tag(scores):
     return winners[0] if highest >= RATING_THRESHOLD and len(winners) == 1 else None
 
 
-def tag_run(run, options, progress):
+def accepted_samples(run):
+    return [(s, c) for s in run.data['sources'].values() if s.get('active', True)
+            for c in s['candidates'] if c['status'] == 'accepted']
+
+
+def selected_samples(run, selections):
+    if not isinstance(selections, list) or not selections:
+        raise ValueError('请选择要处理的样本')
+    samples = []
+    seen = set()
+    for selection in selections:
+        if not isinstance(selection, dict) or any(
+                not isinstance(selection.get(key), str) or not selection[key] for key in ('source', 'candidate')):
+            raise ValueError('样本选择格式无效')
+        pair = (selection['source'], selection['candidate'])
+        if pair in seen:
+            continue
+        source, candidate = run.locate(*pair)
+        if candidate['status'] != 'accepted':
+            raise ValueError('只能处理已接受的样本')
+        seen.add(pair)
+        samples.append((source, candidate))
+    return samples
+
+
+def tag_run(run, options, progress, selections=None):
+    samples = accepted_samples(run) if selections is None else selected_samples(run, selections)
     mode, filters = options['mode'], options['filters']
     models = MODELS if mode == 'mixed' else {mode: MODELS[mode]}
     rating_family = 'pixai' if 'pixai' in models else 'wd'
@@ -89,8 +115,6 @@ def tag_run(run, options, progress):
     if 'pixai' in models:
         metadata = json.loads(META_PATH.read_text(encoding='utf-8'))
         excluded = {normalize(t) for t in metadata['tags']} | {'masterpiece'}
-    samples = [(s, c) for s in run.data['sources'].values() if s.get('active', True)
-               for c in s['candidates'] if c['status'] == 'accepted']
     errors = []
     run.data['tagging_options'] = options
     progress(0, len(samples))
@@ -148,23 +172,11 @@ def tag_run(run, options, progress):
 
 def apply_filters(run, data):
     filters = validate_filters(data.get('filters'))
-    selections = data.get('selections')
-    if not isinstance(selections, list) or not selections:
-        raise ValueError('请选择要应用过滤的样本')
-    targets = []
-    seen = set()
-    for selection in selections:
-        if not isinstance(selection, dict):
-            raise ValueError('样本选择格式无效')
-        source, candidate = run.locate(selection['source'], selection['candidate'])
-        pair = (source['id'], candidate['id'])
-        if pair in seen:
-            continue
-        seen.add(pair)
-        if not source.get('active', True) or candidate['status'] != 'accepted' or not run.current_tag(source, candidate) or not candidate['tag'].get('evidence'):
+    targets = selected_samples(run, data.get('selections'))
+    for source, candidate in targets:
+        if not run.current_tag(source, candidate) or not candidate['tag'].get('evidence'):
             raise ValueError('样本没有有效的模型分数，请重新打标')
-        targets.append(candidate)
-    for candidate in targets:
+    for _, candidate in targets:
         tag = copy.deepcopy(candidate['tag'])
         tag['evidence']['filters'] = filters
         tag['raw'] = merged_tags(tag['evidence'], filters) + [t for t in tag['tags'] if is_rating_tag(t)]
