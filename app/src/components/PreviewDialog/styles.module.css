@@ -5,6 +5,19 @@
   padding: var(--review-space-3);
   gap: var(--review-space-2);
 }
+.dialog[open]:has(> .sidebar) {
+  display: grid;
+  width: min(96vw, 1620px);
+  grid-template-columns: 308px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  column-gap: var(--review-space-3);
+}
+.sidebar {
+  grid-area: 1 / 1 / -1 / 2;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--color-review-line);
+}
 .bar {
   display: flex;
   align-items: center;

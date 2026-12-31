@@ -89,3 +89,39 @@
 .error {
   padding-inline: var(--review-space-4);
 }
+.sidebar {
+  display: grid;
+  gap: var(--review-space-4);
+  padding: var(--review-space-1) var(--review-space-3) var(--review-space-2) var(--review-space-2);
+  color: var(--color-review-ink);
+  font-size: var(--review-text-md);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.sidebar h3 {
+  margin-bottom: var(--review-space-1);
+  font-size: inherit;
+}
+.sidebar ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sidebar li {
+  display: grid;
+  grid-template-columns: 1em minmax(0, 1fr);
+}
+.sidebar a {
+  color: var(--tag-color, var(--color-review-toast-info));
+  text-decoration: none;
+}
+.sidebar a:hover,
+.sidebar a:focus-visible {
+  text-decoration: underline;
+}
+.count {
+  margin-left: var(--review-space-2);
+  font-size: 0.9em;
+  white-space: nowrap;
+  color: var(--color-review-muted);
+}

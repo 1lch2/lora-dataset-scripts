@@ -3,7 +3,7 @@ function normalizeTag(text: string): string {
   return text.trim().toLowerCase().replace(/\s+/g, '_');
 }
 
-function tagInsertionText(tag: string): string {
+export function tagInsertionText(tag: string): string {
   // 表情标签中的下划线是名称的一部分。
   return /[\p{L}\p{N}]{2}/u.test(tag) ? tag.replace(/_/g, ' ') : tag;
 }

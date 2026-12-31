@@ -4,7 +4,7 @@ not_yet_mapped: []
 features:
   - id: danbooru
     name: Danbooru 图片爬取与下载任务
-    keywords: [图片爬取, 爬图, Danbooru API, 下载任务, 黑名单]
+    keywords: [图片爬取, 爬图, Danbooru API, 原图标签栏, 下载任务, 黑名单]
     doc: docs/features/danbooru.md
     entrypoints:
       - app/src/Pages/DanbooruPage/DanbooruPage.tsx

@@ -131,7 +131,7 @@ section_aliases:
 ## 预览与画布操作
 
 - 各审核页面通过工作台打开 [PreviewDialog](../../app/src/components/PreviewDialog/PreviewDialog.tsx)。`useReview.setPreviewImage` 接收图片及当前可见列表快照，左右键切换，双击切换原始比例和适应窗口，拖动平移。与裁框共用 [useImageViewport](../../app/src/components/useImageViewport.ts) 处理滚轮缩放、平移范围和复位。
-- [图片爬取](danbooru.md#联合搜索和预览)在搜索结果中复用同一弹窗，按需加载单张原图并提供下载按钮。
+- [图片爬取](danbooru.md#原图左侧的标签和帖子信息)在搜索结果中复用同一弹窗，按需加载单张原图并提供下载按钮，左侧显示分类标签和帖子信息。
 - [CropCanvas](../../app/src/components/CropCanvas/CropCanvas.tsx) 在图片四周增加长边 4% 的背景留白，让贴边手柄完整显示并可从留白区域起拖。绘制与鼠标坐标扣除留白偏移，选框新建、移动和缩放均限制在图片内，保存坐标仍相对图片。普通裁切与主体裁切共用该逻辑。按空格拖动画布，指针区分移动与角点缩放。按完整拖拽记录临时撤销和重做，切换选框、图片或离开页面后清空。通过 ref 管理 Canvas 与图片加载，卸载时释放 ResizeObserver。
 
 ## 专注裁切与倍率设置

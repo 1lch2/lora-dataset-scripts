@@ -6,7 +6,14 @@ import type { PreviewDialogProps } from './types';
 
 const NO_IMAGES: string[] = [];
 
-export function PreviewDialog({ image, images = NO_IMAGES, alt, onDownload, onClose }: PreviewDialogProps) {
+export function PreviewDialog({
+  image,
+  images = NO_IMAGES,
+  alt,
+  sidebar,
+  onDownload,
+  onClose,
+}: PreviewDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const [size, setSize] = useState<{ width: number; height: number }>();
   const [position, setPosition] = useState<number>();
@@ -80,6 +87,7 @@ export function PreviewDialog({ image, images = NO_IMAGES, alt, onDownload, onCl
           关闭
         </button>
       </div>
+      {sidebar && <aside className={styles.sidebar}>{sidebar}</aside>}
       <div
         ref={viewport.stageRef}
         className={styles.stage}

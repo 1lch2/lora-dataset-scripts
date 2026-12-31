@@ -3,6 +3,7 @@ section_aliases:
   账号与全局黑名单: [API Key, API token, 凭据持久化, 自动登录, localStorage, 手动同步, blacklisted_tags]
   搜索框自动补全: [远程补全, 官方补全, 本地候选, autocomplete.json, TagAutocomplete]
   联合搜索和预览: [Meta Tag, rating, 联合查询, 清空输入, 清空结果, 缩略图, 动图, 总页数, 原图预览, 单图下载, PreviewDialog]
+  原图左侧的标签和帖子信息: [Tag 栏, 标签分组, 标签高亮, 标签计数, tag计数, tag-counts, tags.json, post_count, Information, 上传者, 图片来源]
   提交与手动执行: [指定数量, 手动勾选, 全选本页, 全选所有页, 跨页勾选, 新建子目录, 子目录名, 下载文件名, 去重, 原图, 预计剩余时间]
   网络代理和限速: ["429", RPM, 请求超时, 并发]
 ---
@@ -45,6 +46,15 @@ section_aliases:
 
 [Gallery](../../app/src/Pages/DanbooruPage/__internal__/Gallery/Gallery.tsx) 按可见区域加载缩略图，按 MD5 临时缓存。左上角勾选图片，悬停或键盘聚焦时右上角显示下载和放大按钮。点击放大后通过 `POST /api/danbooru/original` 按需读取原图，在 [PreviewDialog](../../app/src/components/PreviewDialog/PreviewDialog.tsx) 内缩放、平移或下载。浏览器提交帖子 ID 和该页搜索返回的随机标识，服务端据此查找媒体地址，复核黑名单、MD5 和静态图片格式。单图下载由浏览器保存，弹窗内下载复用已加载的原图，关闭后释放临时地址。
 
+### 原图左侧的标签和帖子信息
+
+打开原图时，[Gallery](../../app/src/Pages/DanbooruPage/__internal__/Gallery/Gallery.tsx) 将当前帖子的标签和信息放入预览弹窗的左栏。左栏独立滚动，右侧保留图片缩放、平移和下载。
+
+- [标签分组](../../app/src/Pages/DanbooruPage/__internal__/Gallery/postDetails.ts)优先采用站点返回的分类，按 Character、Copyright、Artist、General、Meta 排列，隐藏空组。画师、作品、角色和元标签与[标签编辑页](review-app.md#标签分类与输入框)共用[分类配色](../../app/src/theme.css)，通用标签用蓝色。点击标签名在新标签页打开站点搜索，点击「?」查看对应 Wiki。
+- 打开原图后，左栏通过 `POST /api/danbooru/tag-counts` 异步查询标签计数。[工作台](../../webui/danbooru.py)用帖子 ID 和搜索标识取回当前帖子的标签并复核黑名单。[客户端](../../tools/danbooru/client.py)用 `search[name_space]` 向 [Danbooru 标签接口](https://danbooru.donmai.us/wiki_pages/api%3Atags) `/tags.json` 批量查询，每批最多 500 个标签，过长的查询提前分批。
+- 各标签旁显示站点返回的 `post_count`，悬停可查看完整数值。同一页一分钟内重开同一张图时复用结果。缺少的分类由标签接口补充，仍无法确定的归入 Other。没有可用计数时保留标签名，计数留空，不使用本地词表补数。
+- 底部 Information 显示帖子 ID、上传者、发布时间、文件大小、格式、尺寸、来源、分级、评分、收藏数和状态。[网页搜索](../../webui/danbooru.py)通过同一次 `/posts.json` 请求取得这些信息，缺少上传者名称时显示用户 ID。批量任务仍获取完整帖子元数据。
+
 ## 提交与手动执行
 
 [TaskForm](../../app/src/Pages/DanbooruPage/__internal__/TaskForm/TaskForm.tsx) 提交到 `.local/danbooru/tasks.json`。在 [TaskList](../../app/src/Pages/DanbooruPage/__internal__/TaskList/TaskList.tsx) 中选择任务并手动执行，同一时间只运行一个任务。切换页面或刷新不停止下载。服务重启后，未完成的运行中任务显示为已停止，待执行任务不会自动启动。
@@ -61,7 +71,7 @@ section_aliases:
 
 ## 网络代理和限速
 
-[官方 API](https://danbooru.donmai.us/wiki_pages/help%3Aapi) 和 CDN 共用[网络代理设置](launcher.md#共享模型与网络代理)。登录、同步、补全、搜索、翻页、缩略图、原图和重试全部经过 [DanbooruClient](../../tools/danbooru/client.py) 的两个请求槽，每槽两次请求的发起时间至少相隔一秒，界面无调速选项。账号凭据只发送至 API。
+[官方 API](https://danbooru.donmai.us/wiki_pages/help%3Aapi) 和 CDN 共用[网络代理设置](launcher.md#共享模型与网络代理)。登录、同步、补全、搜索、翻页、标签计数、缩略图、原图和重试全部经过 [DanbooruClient](../../tools/danbooru/client.py) 的两个请求槽，每槽两次请求的发起时间至少相隔一秒，界面无调速选项。账号凭据只发送至 API。
 
 超时弹窗可直达“设置 → 网络代理”。HTTP 429 令两个槽共同退避，按 Retry-After 等待并至多重试一次，没有有效提示时等待三秒。等待超过 30 秒时直接提示稍后重试。
 

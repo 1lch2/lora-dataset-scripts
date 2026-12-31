@@ -47,6 +47,19 @@
   --review-duration: 240ms;
 }
 
+[data-tag-category='1'] {
+  --tag-color: var(--color-review-toast-error);
+}
+[data-tag-category='3'] {
+  --tag-color: var(--color-violet-700);
+}
+[data-tag-category='4'] {
+  --tag-color: var(--color-review-current-ink);
+}
+[data-tag-category='5'] {
+  --tag-color: var(--color-amber-800);
+}
+
 #root {
   display: contents;
 }

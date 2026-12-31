@@ -10,6 +10,12 @@ export interface GalleryProps {
   onError: (error: Error) => void;
 }
 
+export interface TagCount {
+  name: string;
+  count: number;
+  category?: number;
+}
+
 export interface OriginalAction {
   post: Post;
   action: 'preview' | 'download';

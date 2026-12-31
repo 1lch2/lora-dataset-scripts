@@ -13,6 +13,11 @@ from tools.danbooru.tasks import DownloadTasks, download_filename, validate_imag
 PAGE_SIZE = 36
 POST_FIELDS = ('id', 'rating', 'tag_string', 'score', 'fav_count', 'image_width', 'image_height',
                'file_ext', 'uploader_id', 'is_pending', 'is_flagged', 'md5')
+TAG_FIELDS = ('tag_string_character', 'tag_string_copyright', 'tag_string_artist',
+              'tag_string_general', 'tag_string_meta')
+OPTIONAL_TEXT_FIELDS = (*TAG_FIELDS, 'created_at', 'source')
+SEARCH_FIELDS = ','.join((*POST_FIELDS, *OPTIONAL_TEXT_FIELDS, 'file_size', 'uploader[name]',
+                          'is_banned', 'is_deleted', 'file_url', 'preview_file_url', 'media_asset[duration]'))
 
 
 def _credential(data, *, login=False):
@@ -107,7 +112,7 @@ class DanbooruWorkspace:
         if type(page) is not int or page < 1 or not isinstance(query, str) or not query.strip():
             raise ValueError('请填写搜索条件并选择有效页码')
         check = self.account_check()
-        results = self.client.posts(query, page, PAGE_SIZE, _credential(data), before_send=check)
+        results = self.client.posts(query, page, PAGE_SIZE, _credential(data), only=SEARCH_FIELDS, before_send=check)
         posts = []
         search_key = secrets.token_urlsafe(24)
         with self.lock:
@@ -117,6 +122,12 @@ class DanbooruWorkspace:
                     continue
                 self.recent[search_key, post['id']] = post
                 item = {key: post[key] for key in POST_FIELDS}
+                item.update({key: post[key] for key in OPTIONAL_TEXT_FIELDS if isinstance(post.get(key), str)})
+                if type(post.get('file_size')) is int and post['file_size'] >= 0:
+                    item['file_size'] = post['file_size']
+                uploader = post.get('uploader')
+                if isinstance(uploader, dict) and isinstance(uploader.get('name'), str):
+                    item['uploader_name'] = uploader['name']
                 item['filename'] = download_filename(post)
                 posts.append(item)
             while len(self.recent) > 512:
@@ -133,8 +144,8 @@ class DanbooruWorkspace:
         check()
         return {'pages': (total + PAGE_SIZE - 1) // PAGE_SIZE if total is not None else None}
 
-    def media(self, data, original):
-        # 帖子 ID 是公开的，取图必须同时提供该次搜索返回的随机标识。
+    def post_action(self, action, data):
+        # 帖子 ID 是公开的，读取图片或查询标签统计时必须同时提供该次搜索返回的随机标识。
         key = data.get('searchKey'), data.get('id')
         if not isinstance(key[0], str) or type(key[1]) is not int:
             raise ValueError('该预览已失效，请重新搜索')
@@ -147,7 +158,11 @@ class DanbooruWorkspace:
                     raise ValueError('该预览已失效或被黑名单过滤')
 
         check()
-        if original:
+        if action == 'tag-counts':
+            tags = self.client.tag_counts(post['tag_string'], _credential(data), before_send=check)
+            check()
+            return {'tags': tags}
+        if action == 'original':
             content = self.client.download(post, before_send=check)
             validate_image(post, content)
             check()
@@ -166,8 +181,8 @@ class DanbooruWorkspace:
             return self.search(data)
         if action == 'count':
             return self.count_pages(data)
-        if action in ('preview', 'original'):
-            return self.media(data, original=action == 'original')
+        if action in ('preview', 'original', 'tag-counts'):
+            return self.post_action(action, data)
         if action in ('login', 'logout', 'sync'):
             return self.account_action(action, data)
         if action == 'blacklist':

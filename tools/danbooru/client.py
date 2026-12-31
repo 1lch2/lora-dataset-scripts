@@ -8,6 +8,7 @@ from email.utils import parsedate_to_datetime
 from functools import lru_cache
 from threading import Condition, Event
 from typing import Callable
+from urllib.parse import quote_plus
 
 import requests
 from PIL import Image
@@ -132,6 +133,24 @@ def _image_query(query: str) -> str:
     return query
 
 
+def _tag_batches(tag_string: str):
+    # 站点一次最多匹配 500 个名称。按编码后长度分批，为查询参数和路径预留空间。
+    batch = []
+    size = 0
+    for name in dict.fromkeys(tag_string.split()):
+        length = len(quote_plus(name)) + 1
+        if length > 7000:
+            continue
+        if batch and (len(batch) == 500 or size + length > 7000):
+            yield batch
+            batch = []
+            size = 0
+        batch.append(name)
+        size += length
+    if batch:
+        yield batch
+
+
 class DanbooruClient:
     def __init__(self, proxy: Callable[[], str | None]):
         self.proxy = proxy
@@ -210,9 +229,11 @@ class DanbooruClient:
         return suggestions
 
     def posts(self, query: str, page: int | str, limit: int, auth: dict | None, stop: Event | None = None,
-              *, before_send=None) -> list[dict]:
-        data = self._get(f'{_API}/posts.json', auth=auth, stop=stop, before_send=before_send,
-                         params={'tags': _image_query(query), 'page': page, 'limit': limit})
+              *, only: str | None = None, before_send=None) -> list[dict]:
+        params = {'tags': _image_query(query), 'page': page, 'limit': limit}
+        if only is not None:
+            params['only'] = only
+        data = self._get(f'{_API}/posts.json', auth=auth, stop=stop, before_send=before_send, params=params)
         if not isinstance(data, list) or not all(isinstance(p, dict) and type(p.get('id')) is int for p in data):
             raise DanbooruError('Danbooru 返回的帖子列表无效')
         # 保留完整页及最后一个帖子 ID，调用方在分页之后筛选。
@@ -228,6 +249,28 @@ class DanbooruClient:
         counts = data.get('counts') if isinstance(data, dict) else None
         total = counts.get('posts') if isinstance(counts, dict) else None
         return total if type(total) is int and total >= 0 else None
+
+    def tag_counts(self, tag_string: str, auth: dict | None, *, before_send=None) -> list[dict]:
+        tags = []
+        for names in _tag_batches(tag_string):
+            data = self._get(f'{_API}/tags.json', auth=auth, before_send=before_send,
+                             params={'search[name_space]': ' '.join(names), 'limit': len(names),
+                                     'only': 'name,post_count,category'})
+            if not isinstance(data, list):
+                raise DanbooruError('Danbooru 返回的标签列表无效')
+            requested = set(names)
+            for item in data:
+                if not isinstance(item, dict):
+                    continue
+                name, count, category = item.get('name'), item.get('post_count'), item.get('category')
+                if not isinstance(name, str) or name not in requested or type(count) is not int or count < 0:
+                    continue
+                requested.remove(name)
+                tag = {'name': name, 'count': count}
+                if type(category) is int and category in (0, 1, 3, 4, 5):
+                    tag['category'] = category
+                tags.append(tag)
+        return tags
 
     def download(self, post: dict, stop: Event | None = None, *, before_send=None) -> bytes:
         return self._get(post.get('file_url'), stop=stop, before_send=before_send)
