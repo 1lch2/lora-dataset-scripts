@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getJobInfo, getRunInfo, request, updateReview } from '../api/client';
 import type { SettingsInfo, SettingsSection } from '../App/__internal__/Settings/types';
+import type { CleaningStatus } from '../Pages/DatasetToolsPage/CleaningPage/types';
 import type { CompletedExport, DatasetToolSection } from '../Pages/DatasetToolsPage/types';
 import type {
   Box,
@@ -63,6 +64,7 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
   const [exportOpen, setExportOpen] = useState(false);
   const [reviewAdvance, setReviewAdvance] = useState(0);
   const [datasetSwitching, setDatasetSwitching] = useState(false);
+  const [lastCleaningId, setLastCleaningId] = useState('');
   const handledJob = useRef<string | undefined>(undefined);
   const runningAudit = useRef<string | undefined>(undefined);
   const lastReviewStage = useRef<ReviewStage | undefined>(undefined);
@@ -353,6 +355,24 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
     tags.setImageBasket(new Set());
     tags.setImageFilter(null);
     setFocusCrop(false);
+  }
+  function handleDatasetCleaned(cleaning: CleaningStatus) {
+    if (!state?.datasetLoaded) return;
+    const matches = cleaning.runDir
+      ? cleaning.runDir === state.config.run_dir
+      : cleaning.directory === state.config.input_dir;
+    if (!matches) return;
+    resetReviewSelection();
+    setTool('filter');
+    setExportOpen(false);
+    lastReviewStage.current = undefined;
+    setLastCleaningId(cleaning.id);
+    if (!cleaning.runDir && !state.incremental) {
+      // 本地目录模式没有关联工作记录，当前打开的同一来源仍需走普通同步。
+      void actions.refresh();
+    } else {
+      void client.invalidateQueries({ queryKey: ['run'] });
+    }
   }
   async function handleDatasetChange(stayHome = false) {
     handledJob.current = undefined;
@@ -759,6 +779,8 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
     handleStage,
     handleResumeDataset,
     handleDatasetChange,
+    handleDatasetCleaned,
+    lastCleaningId,
     setDatasetSwitching,
     focusCrop,
     fields,

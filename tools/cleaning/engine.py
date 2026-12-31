@@ -165,6 +165,8 @@ def _families(vectors, progress, check_cancel):
 def _conflict(members):
     if len({r['captionFingerprint'] for r in members}) > 1:
         return '同名 TXT 缺失或内容不同'
+    if len({tuple(sorted(fp for _, fp in r.get('workTags', {}).values())) for r in members}) > 1:
+        return '工作标签缺失或内容不同'
     folders = set()
     for record in members:
         path = Path(record['path'])

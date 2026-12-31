@@ -82,12 +82,13 @@ features:
       - dataset_pipeline/datasets.py
   - id: dataset-cleaning
     name: 数据集清洗、差分对比与推荐保留
-    keywords: [数据集清洗, SSCD, 同图副本, 作品差分, 画质排序, 图片去重, 批量去重, 原地去重]
+    keywords: [数据集清洗, SSCD, 同图副本, 作品差分, 画质排序, 图片去重, 批量去重, 原地去重, 去重后同步]
     doc: docs/features/dataset-cleaning.md
     entrypoints:
       - app/src/Pages/DatasetToolsPage/CleaningPage/CleaningPage.tsx
       - app/src/Pages/DatasetToolsPage/CleaningPage/__internal__/Review/Review.tsx
       - tools/cleaning/job.py
+      - tools/cleaning/dataset.py
       - tools/cleaning/engine.py
       - tools/cleaning/quality.py
   - id: lora-files

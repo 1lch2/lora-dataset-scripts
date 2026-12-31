@@ -92,7 +92,7 @@ section_aliases:
 
 - [DatasetToolbar](../../app/src/App/__internal__/DatasetToolbar/DatasetToolbar.tsx) 在裁切、打标、标签编辑和标签检查页显示单行数据集栏，含目录名、导入类型、样本和标签进度、打开工作目录及同步。悬停目录名查看输入路径。主页与数据集栏统一使用「原始素材」和「图片 + TXT」。待处理模式的裁切页提供超分和主体识别按钮，范围见[按尺寸超分与识别](crop-processing.md)。
 - [server.py](../../webui/server.py) 对导入、打开和数据集栏同步启动 `sync_sources`，任务运行期间再次请求同步不会另开任务。主页刷新列表只重读运行列表。
-- [datasets.import_sources](../../dataset_pipeline/datasets.py) 按相对路径识别原目录源图，未再扫描到的原目录记录标为非活跃。增量副本不受此规则影响。文件指纹不变且底图和工作图仍在时保留审核及编辑。已有工作标签不会仅因源 TXT 改动而重置，主动替换见[重新导入源 TXT](tagging.md#重新导入源-txt)。
+- [datasets.import_sources](../../dataset_pipeline/datasets.py) 按相对路径识别原目录源图，移出扫描范围的原目录记录标为非活跃。普通同步时若仍能匹配原图，会移除扫描范围内确已消失的图片记录，按[清洗后的同步规则](dataset-cleaning.md#已导入数据集去重后同步)处理裁切和标签。增量工作副本不因外部新增目录移动而失活。仅新增图片时保留未变图的审核和编辑。已有工作标签不会仅因源 TXT 改动而重置，主动替换见[重新导入源 TXT](tagging.md#重新导入源-txt)。
 - `import_sources` 用 `preserve_filename` 标记导入素材，并在版本父目录中保留 `relative` 记录的名称、扩展名大小写与层级。`caption_name` 和标签的 `caption` 路径记录原 TXT 名称。旧记录同步时更新存储路径并保留当前编辑。`Run.tag_file` 统一读写已登记的标签路径。完整图和裁片的输出路径及覆盖规则见[训练集导出](dataset-utilities.md)。
 
 ## 数据集缩略图与选择裁切图

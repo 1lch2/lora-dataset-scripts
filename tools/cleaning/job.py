@@ -5,16 +5,19 @@ import json
 import os
 import secrets
 import threading
+from contextlib import nullcontext
 from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from dataset_pipeline.core import EXTENSIONS, file_digest
+from dataset_pipeline.core import EXTENSIONS, file_digest, run_lock
 from tools.dataset import input_directory, ordinary_path, output_directory, scan_files
+from .dataset import attach_dataset, load_dataset
 
 
 def _snapshot(records):
-    return [(r['path'], r['fingerprint'], r['caption'], r['captionFingerprint']) for r in records]
+    return [(r['path'], r['fingerprint'], r['caption'], r['captionFingerprint'],
+             r.get('workFile'), r.get('workTags'), r.get('captionFile')) for r in records]
 
 
 def _confirmed(values, expected, item_type):
@@ -23,11 +26,12 @@ def _confirmed(values, expected, item_type):
 
 
 class CleaningJob:
-    def __init__(self, model_path: Path):
+    def __init__(self, model_path: Path, on_sync=None):
         self.model_path = model_path
+        self.on_sync = on_sync
         self.lock = threading.RLock()
         self.cancelled = threading.Event()
-        self.state = dict(id='', status='idle', phase='', done=0, total=0, directory='', recursive=True,
+        self.state = dict(id='', status='idle', phase='', done=0, total=0, directory='', runDir='', recursive=True,
                           output='', error='', inPlace=False, deleted=0, deletedCaptions=0)
         self.records = []
         self.report = None
@@ -56,25 +60,32 @@ class CleaningJob:
                 self.cancelled.set()
             return self.status()
 
-    def start(self, data):
+    def start(self, data, current=None):
         with self.lock:
             if self.busy():
                 raise ValueError('已有清洗任务正在运行')
             folder = input_directory(data.get('directory'))
+            requested = data.get('runDir')
+            if requested is not None:
+                from dataset_pipeline.datasets import list_datasets
+                if not any(item['runDir'] == requested and Path(item['inputDir']).resolve() == folder
+                           for item in list_datasets(current)['datasets']):
+                    raise ValueError('所选数据集或来源目录已变化，请重新选择')
             recursive = data.get('recursive', True)
             if not isinstance(recursive, bool):
                 raise ValueError('包含子目录选项无效')
             self.recursive = recursive
+            self.run_dir = Path(requested) if requested else None
             self.cancelled.clear()
             self.records = []
             self.report = None
             self.state.update(id=secrets.token_hex(12), status='scanning', phase='扫描目录', done=0,
-                              total=0, directory=str(folder), recursive=recursive, output='', error='',
+                              total=0, directory=str(folder), runDir=requested or '', recursive=recursive, output='', error='',
                               inPlace=False, deleted=0, deletedCaptions=0)
             threading.Thread(target=self._scan, args=(folder,), daemon=True).start()
             return self.status()
 
-    def _collect(self, source, phase):
+    def _collect(self, source, phase, run=None):
         files = scan_files(dict(directory=str(source), recursive=self.recursive))['files']
         captions = {}
         records = []
@@ -99,21 +110,33 @@ class CleaningJob:
                                 captionFingerprint=file_digest(caption) if caption else None,
                                 width=0, height=0, score=0))
             self._progress(phase, index + 1, len(files))
+        if run:
+            attach_dataset(run, records, self._check_cancel)
         return records
 
     def _scan(self, source):
         try:
             from .engine import analyze
-            records = self._collect(source, '读取图片和标签')
+            with run_lock(self.run_dir) if self.run_dir else nullcontext():
+                run = load_dataset(self.run_dir, source) if self.run_dir else None
+                if run:
+                    self.manifest = file_digest(run.directory / 'manifest.json')
+                records = self._collect(source, '读取图片和标签', run)
             if not records:
                 raise ValueError('目录中没有可清洗的图片')
             groups = analyze(records, self.model_path, self._progress, self._check_cancel)
-            fields = ('id', 'path', 'bytes', 'width', 'height', 'score', 'caption', 'error')
-            images = [{k: r[k] for k in fields if k in r} for r in records]
+            fields = ('id', 'path', 'bytes', 'width', 'height', 'score', 'caption', 'error', 'workImage')
+            images = []
+            for record in records:
+                image = {k: record[k] for k in fields if k in record}
+                if record.get('workTags'):
+                    image['workCaptions'] = list(record['workTags'])
+                images.append(image)
             with self.lock:
                 self._check_cancel()
                 self.records = records
-                self.report = dict(id=self.state['id'], directory=str(source), images=images, groups=groups)
+                self.report = dict(id=self.state['id'], directory=str(source), runDir=self.state['runDir'],
+                                   images=images, groups=groups)
                 self.state.update(status='ready', phase='扫描完成', done=len(images), total=len(images))
         except Exception as error:
             with self.lock:
@@ -196,15 +219,29 @@ class CleaningJob:
                 removed = [r for r in self.records if r['id'] not in keep]
                 if not removed or not _confirmed(data.get('deleteIds'), {r['id'] for r in removed}, int):
                     raise ValueError('请核对并确认要永久删除的图片')
+                copies = {r['workImage'] for r in removed if r.get('workImage')}
+                if not _confirmed(data.get('deleteWorkImages', []), copies, str):
+                    raise ValueError('请核对并确认要永久删除的增量工作副本')
                 protected = {self.records[i]['caption'] for i in keep}
-                captions = {r['caption']: r['captionFingerprint'] for r in removed
-                            if r['caption'] and r['caption'] not in protected}
+                for i in keep:
+                    protected.update(self.records[i].get('workTags', {}))
+                captions = {}
+                for record in removed:
+                    name = record['caption']
+                    if name and name not in protected:
+                        captions[name] = (record.get('captionFile', source / name),
+                                          record['captionFingerprint'], not record.get('managed'))
+                    for name, (path, fingerprint) in record.get('workTags', {}).items():
+                        if name not in protected:
+                            captions[name] = (path, fingerprint, False)
                 if not _confirmed(data.get('deleteCaptions'), set(captions), str):
                     raise ValueError('请核对并确认要永久删除的同名 TXT')
                 output = ''
                 task, args = self._delete, (source, removed, captions)
             else:
                 output = output_directory(data.get('output'), source)
+                if self.run_dir:
+                    output_directory(str(output), self.run_dir)
                 task, args = self._save, (source, output, keep)
             self.cancelled.clear()
             self.state.update(status='saving', phase='复核来源文件', done=0, total=len(self.records),
@@ -212,21 +249,45 @@ class CleaningJob:
             threading.Thread(target=task, args=args, daemon=True).start()
             return self.status()
 
-    def _verify_source(self, source):
+    def _verify_source(self, source, *, deleting=False):
+        run = None
+        if self.run_dir:
+            if file_digest(self.run_dir / 'manifest.json') != self.manifest:
+                raise ValueError('数据集记录已变化，请重新扫描')
+            run = load_dataset(self.run_dir, source, deleting=deleting)
         # 重新枚举目录，连同原来没有标签、已排除的图片一起复核。
-        if _snapshot(self._collect(source, '复核来源文件')) != _snapshot(self.records):
+        if _snapshot(self._collect(source, '复核来源文件', run)) != _snapshot(self.records):
             raise ValueError('图片或标签已变化')
         self._check_cancel()
+        return run
 
     def _delete(self, source, removed, captions):
         try:
-            self._verify_source(source)
-            self._progress('原地去重', 0, len(removed) + len(captions))
-            for record in removed:
-                self._delete_file(record['file'], record['fingerprint'])
-            # 全部图片处理完才清理标签，避免中途取消或失败时误删仍在用的 TXT。
-            for relative, fingerprint in captions.items():
-                self._delete_file(source / relative, fingerprint, caption=True)
+            with run_lock(self.run_dir) if self.run_dir else nullcontext():
+                run = self._verify_source(source, deleting=True)
+                paths = set()
+                count = sum(1 + int('workFile' in r) for r in removed)
+                self._progress('原地去重', 0, count + len(captions))
+                try:
+                    for record in removed:
+                        self._delete_file(record['file'], record['fingerprint'])
+                        paths.add(record['file'])
+                        if 'workFile' in record:
+                            self._delete_file(record['workFile'], record['fingerprint'])
+                            paths.add(record['workFile'])
+                    # 全部图片处理完才清理标签，避免中途取消或失败时误删仍在用的 TXT。
+                    for path, fingerprint, check_images in captions.values():
+                        self._delete_file(path, fingerprint, caption=True, check_images=check_images)
+                finally:
+                    if run and paths:
+                        # 已落盘的删除无法撤销，取消或中断也必须按实际删除范围同步。
+                        from dataset_pipeline.datasets import sync_cleaned_dataset
+                        self._progress('同步数据集', 0, 0)
+                        run, errors = sync_cleaned_dataset(run, paths)
+                        if self.on_sync:
+                            self.on_sync(run)
+                        if errors:
+                            raise ValueError('同步数据集失败：' + '；'.join(errors))
             outcome = dict(status='complete', phase='原地去重完成')
         except Exception as error:
             count, labels = self.state['deleted'], self.state['deletedCaptions']
@@ -238,13 +299,13 @@ class CleaningJob:
             self.report = None
             self.state.update(outcome)
 
-    def _delete_file(self, path, fingerprint, caption=False):
+    def _delete_file(self, path, fingerprint, caption=False, check_images=False):
         self._check_cancel()
         ordinary_path(path)
         before = path.stat()
         if file_digest(path) != fingerprint:
             raise ValueError(f'文件已变化：{path}')
-        if caption:
+        if check_images:
             # 复核后可能又有同名图片写入，含不同扩展名、大小写。
             names = {path.stem.casefold() + ext for ext in EXTENSIONS}
             with os.scandir(path.parent) as entries:
@@ -288,7 +349,7 @@ class CleaningJob:
                 self._copy(record['file'], output / record['path'], record['fingerprint'])
                 caption = record['caption']
                 if caption and caption not in captions:
-                    self._copy(source / caption, output / caption, record['captionFingerprint'])
+                    self._copy(record.get('captionFile', source / caption), output / caption, record['captionFingerprint'])
                     captions.add(caption)
                 self._progress('另存保留项', index + 1, len(keep))
             self._check_cancel()

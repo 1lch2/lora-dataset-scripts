@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 from PIL import Image
 
+from dataset_pipeline.core import Run
+from dataset_pipeline.datasets import add_incremental, import_config, import_sources
 from tools.cleaning.job import CleaningJob
 
 
@@ -89,3 +91,52 @@ class CleaningSaveTests(unittest.TestCase):
         self.assertEqual({p.name: p.read_bytes() for p in (output / 'images').iterdir()},
                          {name: self.originals[name] for name in retained})
         self.assertEqual(self.files(), self.originals)
+
+    def test_registered_cleanup_requires_working_txt_and_nested_incremental_copy_confirmation(self):
+        folder = self.root / 'registered'
+        folder.mkdir()
+        for name in ('keep', 'remove'):
+            Image.new('RGB', (120, 180), 'red').save(folder / f'{name}.png')
+            (folder / f'{name}.txt').write_text('red')
+        with patch('dataset_pipeline.datasets.ROOT', self.root.resolve()):
+            config = import_config(dict(directory=str(folder), identity='test', cropMode='prepared'), {'min_area': 1})
+        run, _ = import_sources(config)
+        first, second = run.data['sources'].values()
+        for source in (first, second):
+            run.change_crop(source['id'], None, [0, 0, 100, 120], 'accepted')
+        run.client.check = lambda **kwargs: None
+        run.client.tag = lambda image: {'red': .9}
+        self.assertFalse(run.tag_all())
+        captions = [run.tag_file(c['tag']) for c in second['candidates']]
+        extra = folder / 'extra'
+        extra.mkdir()
+        Image.new('RGB', (120, 180), 'red').save(extra / 'new.png', compress_level=0)
+        add_incremental(run, str(extra), True)
+        copy, = run.data['incremental_batch']['sources'].values()
+        work_image = Path(copy['source_path'])
+        groups = [dict(kind='review', ids=[0, 1, 2])]
+        with patch('tools.cleaning.engine.analyze', return_value=groups):
+            job = self.job.start(dict(directory=str(folder), runDir=str(run.directory)), current=run.directory)
+            self.wait('ready')
+        images = {i['path']: i for i in self.job.result(job['id'])['images']}
+        self.assertEqual(set(images), {'extra/new.png', 'keep.png', 'remove.png'})
+        removed = images['remove.png']
+        increment = images['extra/new.png']
+        payload = dict(id=job['id'], keep=[images['keep.png']['id']], reviewed=[0], inPlace=True,
+                       deleteIds=[increment['id'], removed['id']], deleteCaptions=['remove.txt'])
+        with self.assertRaises(ValueError):
+            self.job.save(payload)
+        payload['deleteWorkImages'] = [increment['workImage']]
+        with self.assertRaises(ValueError):
+            self.job.save(payload)
+        payload['deleteCaptions'].extend(removed['workCaptions'])
+        self.job.save(payload)
+        self.wait('complete')
+        self.assertFalse(any(p.exists() for p in [work_image, extra / 'new.png', folder / 'remove.png',
+                                                  folder / 'remove.txt', *captions]))
+        reopened = Run.load(run.directory)
+        reopened.ensure_tag_files()
+        self.assertNotIn('incremental_batch', reopened.data)
+        self.assertEqual(list(reopened.data['sources']), [first['id']])
+        self.assertEqual(reopened.locate(first['id'])['candidates'], first['candidates'])
+        self.assertTrue(all(reopened.tag_file(c['tag']).is_file() for c in first['candidates']))

@@ -98,12 +98,19 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
     if directory is not None:
         with run_lock(directory):
             Run.load(directory).ensure_tag_files()
-    cleaning = CleaningJob(SSCD_PATH)
     dataset_tools = DatasetToolsJob()
     token = secrets.token_urlsafe(24)
     mutex = threading.RLock()
     static = DIST.resolve()
     job = {"id": None, "status": "idle", "action": None, "errors": [], "total": 0, "done": 0}
+
+    def on_cleaned(run):
+        nonlocal incremental_id
+        with mutex:
+            if directory == run.directory and incremental_id != run.data.get('incremental_batch', {}).get('id'):
+                incremental_id = None
+
+    cleaning = CleaningJob(SSCD_PATH, on_sync=on_cleaned)
     audit_stop = threading.Event()
     if directory is None and config is None:
         config = {**DEFAULTS, 'forge_dir': ''}
@@ -932,9 +939,15 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 if self.path.startswith('/api/cleaning/'):
                     if self.path.endswith('/start') and not cleaning_model_status(external_proxy())['ready']:
                         raise ValueError('SSCD 模型缺失或校验失败，请重新下载')
-                    actions = {'start': cleaning.start, 'save': cleaning.save, 'cancel': cleaning.cancel}
                     with mutex:
-                        status = actions[self.path.rsplit('/', 1)[1]](data)
+                        if self.path.endswith('/start'):
+                            status = cleaning.start(data, current=directory)
+                        elif self.path.endswith('/save'):
+                            if data.get('inPlace') and job['status'] == 'running':
+                                raise ValueError('请等待数据集任务完成后再原地去重')
+                            status = cleaning.save(data)
+                        else:
+                            status = cleaning.cancel(data)
                     self.reply(202, status)
                     return
                 if self.path == '/api/audit/models':

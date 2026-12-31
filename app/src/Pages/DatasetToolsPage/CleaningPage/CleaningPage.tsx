@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAllDatasetList, request, selectDatasetDirectory } from '../../../api/client';
 import { ModelDownloadDialog } from '../../../App/__internal__/ModelDownloadDialog';
@@ -11,45 +11,64 @@ import styles from './styles.module.css';
 
 const STATUS_KEY = ['cleaning-status'];
 
-export function CleaningPage({ token, active, currentDirectory }: CleaningPageProps) {
+export function CleaningPage({ token, active, currentRunDir, onCleaned }: CleaningPageProps) {
   const client = useQueryClient();
-  const [fromDataset, setFromDataset] = useState(false);
+  const [datasetMode, setDatasetMode] = useState<boolean>();
   const [runDir, setRunDir] = useState<string>();
   const [directory, setDirectory] = useState<string>();
   const [includeChildren, setIncludeChildren] = useState<boolean>();
   const [missing, setMissing] = useState<CleaningModel>();
+  const refreshed = useRef<string>('');
+  const status = useQuery({
+    queryKey: STATUS_KEY,
+    queryFn: () => request<CleaningStatus>('/api/cleaning/status'),
+    enabled: (query) => active || (query.state.data?.status === 'saving' && query.state.data.inPlace),
+    refetchInterval: 1000,
+    refetchIntervalInBackground: true,
+  });
+  const job = status.data;
+  const id = job?.id;
+  const fromDataset = datasetMode ?? !!job?.runDir;
   const datasets = useQuery({
     queryKey: ['datasets'],
     queryFn: getAllDatasetList,
     enabled: active && fromDataset,
   });
-  const status = useQuery({
-    queryKey: STATUS_KEY,
-    queryFn: () => request<CleaningStatus>('/api/cleaning/status'),
-    enabled: active,
-    refetchInterval: 1000,
-  });
-  const job = status.data;
-  const id = job?.id;
-  const localDirectory = directory ?? job?.directory ?? '';
+  const localDirectory = directory ?? (job?.runDir ? '' : (job?.directory ?? ''));
   const options = (datasets.data?.datasets ?? []).map((item) => ({
     value: item.runDir,
-    label: item.name + ' · ' + item.inputDir,
+    label: [item.name, item.cropMode === 'prepared' ? '图片 + TXT' : '原始素材', item.inputDir].join(' · '),
     path: item.inputDir,
+    recursive: item.recursive,
   }));
-  const selectedRun = runDir ?? options.find((item) => item.path === currentDirectory)?.value ?? '';
-  const source = fromDataset
-    ? (options.find((item) => item.value === selectedRun)?.path ?? '')
-    : localDirectory;
-  const recursive = includeChildren ?? job?.recursive ?? true;
-  const scopeChanged =
-    job?.status === 'ready' && (job.directory !== source.trim() || job.recursive !== recursive);
+  const selectedRun = runDir ?? (job?.runDir || currentRunDir || datasets.data?.currentRunDir || '');
+  const selected = options.find((item) => item.value === selectedRun);
+  const source = fromDataset ? (selected?.path ?? '') : localDirectory;
+  const sourceRunDir = fromDataset ? selectedRun : '';
+  const scannedRecursive = job?.id && (job.runDir ?? '') === sourceRunDir ? job.recursive : undefined;
+  const recursive = includeChildren ?? scannedRecursive ?? (fromDataset ? selected?.recursive : true) ?? true;
   const result = useQuery({
     queryKey: ['cleaning-result', id],
     queryFn: () => request<CleaningResult>(`/api/cleaning/result?id=${id}`),
     enabled: active && job?.status === 'ready',
     staleTime: Infinity,
   });
+  const scopeChanged =
+    job?.status === 'ready' &&
+    ((job.runDir ?? '') !== sourceRunDir ||
+      job.directory !== source.trim() ||
+      job.recursive !== recursive ||
+      (!!result.data &&
+        ((result.data.runDir ?? '') !== sourceRunDir || result.data.directory !== job.directory)));
+
+  useEffect(() => {
+    // 删除可能在切换页面后才完成，部分失败也要让已删除的图片退出审核工作区。
+    if (!job?.inPlace || !job.deleted || job.status === 'saving' || refreshed.current === job.id) return;
+    refreshed.current = job.id;
+    client.removeQueries({ queryKey: ['cleaning-result', job.id] });
+    void client.invalidateQueries({ queryKey: ['datasets'] });
+    onCleaned(job);
+  }, [client, job, onCleaned]);
   const picker = useMutation({
     mutationFn: () => selectDatasetDirectory(token),
     onSuccess: ({ directory }) => {
@@ -63,9 +82,14 @@ export function CleaningPage({ token, active, currentDirectory }: CleaningPagePr
 
   const scan = useMutation({
     mutationFn: () =>
-      request<CleaningStatus>('/api/cleaning/start', { directory: source.trim(), recursive }, token),
+      request<CleaningStatus>(
+        '/api/cleaning/start',
+        { directory: source.trim(), recursive, runDir: sourceRunDir || undefined },
+        token,
+      ),
     onSuccess: (next) => {
-      if (!fromDataset) setDirectory(next.directory);
+      if (next.runDir) setRunDir(next.runDir);
+      else setDirectory(next.directory);
       handleStatus(next);
     },
   });
@@ -111,7 +135,11 @@ export function CleaningPage({ token, active, currentDirectory }: CleaningPagePr
     >
       <header className={styles.heading}>
         <h2>数据集清洗</h2>
-        <p>在本机查找副本和差分。确认保留项后可另存到新目录，或在原目录去重。</p>
+        <p>
+          {fromDataset
+            ? '扫描来源目录和增量工作副本。原地去重会同步审核记录，另存保留原数据集。'
+            : '在本机查找副本和差分。确认保留项后可另存到新目录，或在原目录去重。'}
+        </p>
       </header>
       <form
         className={`${styles.source} ${formStyles.controls}`}
@@ -131,7 +159,13 @@ export function CleaningPage({ token, active, currentDirectory }: CleaningPagePr
             className='withIcon'
             aria-pressed={!fromDataset}
             disabled={busy}
-            onClick={() => setFromDataset(false)}
+            onClick={() => {
+              if (fromDataset) {
+                setRunDir(selectedRun);
+                setIncludeChildren(undefined);
+              }
+              setDatasetMode(false);
+            }}
           >
             <NavigationIcon name='folderOpen' />
             本地目录
@@ -143,7 +177,8 @@ export function CleaningPage({ token, active, currentDirectory }: CleaningPagePr
             disabled={busy}
             onClick={() => {
               setDirectory(localDirectory);
-              setFromDataset(true);
+              if (!fromDataset) setIncludeChildren(undefined);
+              setDatasetMode(true);
             }}
           >
             <NavigationIcon name='layers' />
@@ -153,7 +188,7 @@ export function CleaningPage({ token, active, currentDirectory }: CleaningPagePr
         {fromDataset ? (
           <Select
             aria-label='已导入数据集'
-            value={selectedRun}
+            value={selected?.value ?? ''}
             options={[
               {
                 value: '',
@@ -166,7 +201,10 @@ export function CleaningPage({ token, active, currentDirectory }: CleaningPagePr
               ...options,
             ]}
             disabled={busy || !options.length}
-            onChange={setRunDir}
+            onChange={(value) => {
+              setRunDir(value);
+              setIncludeChildren(undefined);
+            }}
           />
         ) : (
           <>
@@ -247,7 +285,9 @@ export function CleaningPage({ token, active, currentDirectory }: CleaningPagePr
       )}
       {job?.status === 'cancelled' && !job.error && <p role='status'>{job.phase}</p>}
       {job?.status === 'ready' && result.isPending && <p role='status'>正在读取分组…</p>}
-      {scopeChanged && <p role='status'>扫描范围已变更。请重新扫描，或恢复原目录和子目录选项后再操作。</p>}
+      {scopeChanged && (
+        <p role='status'>扫描范围已变更。请重新扫描，或恢复扫描时的图片来源和子目录选项后再操作。</p>
+      )}
       {result.data && (job?.status === 'ready' || (job?.status === 'saving' && !job.inPlace)) && (
         <Review
           key={result.data.id}

@@ -95,6 +95,7 @@ def list_datasets(current=None, *, thumbnails=None):
                 thumbnails[thumbnail] = (run.directory, images)
         reason = incremental_unavailable(run)
         datasets.append({'runDir': str(run.directory), 'inputDir': run.config['input_dir'],
+                         'recursive': run.config.get('recursive', True),
                          'canAddIncremental': not reason, 'incrementalUnavailable': reason,
                          **({'incremental': incremental_info(run.data)} if 'incremental_batch' in run.data else {}),
                          **({'lastIncremental': incremental_info(run.data)}
@@ -189,6 +190,7 @@ def add_incremental(run, directory, recursive):
                 raise ValueError(f'无法读取新增图片：{relative}，{error}') from error
             original = batch_dir / source_id / path.name
             source = {'id': source_id, 'relative': relative, 'source_path': str(original), 'group': group,
+                      'import_path': str(path),
                       'active': True, 'managed_copy': True, 'manual_processing': True,
                       'preserve_filename': True, 'caption_name': path.with_suffix('.txt').name}
             _initialize_image(source, fingerprint, original.relative_to(run.directory).as_posix(), size)
@@ -498,6 +500,98 @@ def import_sources(config):
         run.data['config'] = run.config = config
     else:
         run = Run(directory, {'version': 1, 'config': config, 'sources': {}})
+    return _sync_sources(run)
+
+
+def _prune_references(data, removed_ids):
+    if not removed_ids:
+        return
+    # 撤销必须覆盖整个操作批次，不能只在剩下的图片上执行其中一部分。
+    if any(row['source'] in removed_ids for row in data.get('tag_edit_undo', {}).get('rows', [])):
+        data.pop('tag_edit_undo')
+    settings = data.get('export_settings', {})
+    if 'assignments' in settings:
+        settings['assignments'] = {key: tier for key, tier in settings['assignments'].items()
+                                   if key.partition('/')[0] not in removed_ids}
+    audit = data.get('tag_audit', {})
+    options = audit.get('options', {})
+    if 'incrementalReferences' in options:
+        options['incrementalReferences'] = [item for item in options['incrementalReferences']
+                                            if item['source'] not in removed_ids]
+    for key in ('localOnly', 'findings', 'samples'):
+        if key in audit:
+            audit[key] = [item for item in audit[key] if item['source'] not in removed_ids]
+    if 'batches' in audit:
+        audit['batches'] = [batch for batch in audit['batches']
+                            if not any(item['source'] in removed_ids for item in batch.get('changes', []))]
+    for scope in (*audit.get('featureRuns', {}).values(), *audit.get('specialtyRuns', {}).values(),
+                  audit.get('costumeRun', {})):
+        if 'samples' in scope:
+            scope['samples'] = [item for item in scope['samples'] if item['source'] not in removed_ids]
+
+
+def _reconcile_sources(run, removed, scanned):
+    data = run.data
+    batch = data.get('incremental_batch')
+    # 即使唯一已经打标的图被移除，其余图片上的裁切也应保留。缺少源 TXT 的空占位不算打标。
+    tagged = any((tag := c.get('tag')) and (not tag.get('missing_caption') or tag.get('tags'))
+                 for scope in (data, batch) if scope for s in scope['sources'].values()
+                 for c in s['candidates'])
+    discarded = set()
+    for scope in (data, batch):
+        if not scope:
+            continue
+        for sid, source in list(scope['sources'].items()):
+            path = Path(source['source_path'])
+            if path in removed or (not tagged and path in scanned):
+                del scope['sources'][sid]
+            elif not tagged and source.get('managed_copy'):
+                # 增量图片的原始来源可能已经迁走，直接复用原始工作副本。
+                original = source.pop('original_backup', source)
+                _initialize_image(source, source['fingerprint'], original['original'], original['original_size'])
+                for key in ('history', 'person_index', 'scale_override', 'proposal_version', 'error'):
+                    source.pop(key, None)
+            else:
+                continue
+            discarded.add(sid)
+        if scope is batch:
+            if not batch['sources']:
+                del data['incremental_batch']
+            elif batch.get('redo') and discarded.intersection(data['last_incremental']['source_ids']):
+                batch['redo_baseline'] = digest({sid: data['sources'][sid] for sid in batch['sources']})
+    last = data.get('last_incremental')
+    if last:
+        last['source_ids'] = [sid for sid in last['source_ids'] if sid in data['sources']]
+        if not last['source_ids']:
+            del data['last_incremental']
+            data.pop('incremental_files', None)
+    for scope in (data, batch, last):
+        if scope:
+            _prune_references(scope, discarded)
+    if 'thumbnail_choice' in data and not any(key == data['thumbnail_choice'] for key, *_ in _thumbnail_crops(run)):
+        del data['thumbnail_choice']
+
+
+def sync_cleaned_dataset(run, removed: set[Path]):
+    """原地清洗持有运行锁，按实际删除的图片同步主记录与独立增量工作副本。"""
+    return _sync_sources(run, removed)
+
+
+def _sync_sources(run, removed=None):
+    directory, config = run.directory, run.config
+    folder = Path(config['input_dir'])
+    recursive = config.get('recursive', True)
+    entries = folder.rglob('*') if recursive else folder.iterdir()
+    files = sorted(p for p in entries if p.is_file() and p.suffix.lower() in EXTENSIONS)
+    scanned = set(files)
+    # 同步之前清洗遗漏的记录。普通打开时要求原目录仍有匹配项，避免空目录或整体迁移误清空。
+    known = {Path(s['source_path']) for s in run.data['sources'].values() if not s.get('managed_copy')}
+    removed = set(removed or ())
+    if removed or known & scanned:
+        removed.update(path for path in known - scanned
+                       if (recursive or path.parent == folder) and not path.exists())
+    if removed:
+        _reconcile_sources(run, removed, scanned)
     # 新增目录可以是原始目录的一部分。已登记的副本不随原目录失活，也不重复接入。
     retained = {s['fingerprint'] for s in run.data.get('incremental_batch', {}).get('sources', {}).values()}
     for source in run.data['sources'].values():
@@ -507,10 +601,7 @@ def import_sources(config):
             source['active'] = False
     failures = []
     captions_by_directory = {}
-    entries = folder.rglob('*') if config.get('recursive', True) else folder.iterdir()
-    files = sorted(p for p in entries if p.is_file() and p.suffix.lower() in EXTENSIONS)
     if retained:
-        scanned = set(files)
         retained.update(s['fingerprint'] for s in run.data['sources'].values()
                         if not s.get('managed_copy') and s.get('fingerprint') and Path(s['source_path']) in scanned)
     for path in files:
@@ -599,7 +690,8 @@ def import_sources(config):
             source['error'] = str(error)
             failures.append(f'{relative}: {error}')
         run.data['sources'][source_id] = source
-        run.save()
+        if not removed:
+            run.save()
     run.save()
     return run, failures
 

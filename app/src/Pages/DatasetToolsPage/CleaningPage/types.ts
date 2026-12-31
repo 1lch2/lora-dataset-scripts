@@ -1,7 +1,8 @@
 export interface CleaningPageProps {
   token: string;
   active: boolean;
-  currentDirectory?: string;
+  currentRunDir?: string;
+  onCleaned: (job: CleaningStatus) => void;
 }
 
 export interface CleaningImage {
@@ -12,6 +13,8 @@ export interface CleaningImage {
   height: number;
   score: number;
   caption: string | null;
+  workCaptions?: string[];
+  workImage?: string;
   error?: string;
 }
 
@@ -25,6 +28,7 @@ export interface CleaningGroup {
 export interface CleaningResult {
   id: string;
   directory: string;
+  runDir?: string;
   images: CleaningImage[];
   groups: CleaningGroup[];
 }
@@ -33,7 +37,10 @@ export type CleaningSave = {
   id: string;
   keep: number[];
   reviewed: number[];
-} & ({ output: string } | { inPlace: true; deleteIds: number[]; deleteCaptions: string[] });
+} & (
+  | { output: string }
+  | { inPlace: true; deleteIds: number[]; deleteCaptions: string[]; deleteWorkImages: string[] }
+);
 
 export interface CleaningStatus {
   id: string;
@@ -42,6 +49,7 @@ export interface CleaningStatus {
   done: number;
   total: number;
   directory: string;
+  runDir?: string;
   recursive: boolean;
   output: string;
   inPlace: boolean;

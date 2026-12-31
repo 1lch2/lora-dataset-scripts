@@ -67,7 +67,7 @@
 
 - **数据集 → [训练估算](docs/features/dataset-tools.md)** 可按目录重复次数和保存间隔估算训练轮数。在「角色触发词」中选择标准参考图，生成并核对描述，再结合标签频次筛选外貌、服装和装饰，复制提示词用于检查点例图。两步可以分别选本地或外部模型，第二步只传文字。使用外部模型前会分别确认图片和文字的发送范围。
 - **数据集**还支持[批量缩放和镜像](docs/features/dataset-tools.md#短边缩放和水平镜像)、[图像降噪](docs/features/scunet-denoise.md)和[去除 GPT 水印（实验性）](docs/features/image-denoise.md)。
-- [数据集清洗](docs/features/dataset-cleaning.md)可一键按推荐去重，每种差分保留一张，也可手动调整。待复核组需逐组确认。默认另存到新目录。**原地去重会永久删除排除的图片和不再被使用的同名 TXT，无法恢复。**
+- [数据集清洗](docs/features/dataset-cleaning.md)可一键按推荐去重，每种差分保留一张，也可手动调整。待复核组需逐组确认。默认另存到新目录。选「已导入数据集」可同时处理增量工作副本并[同步裁切和打标记录](docs/features/dataset-cleaning.md#已导入数据集去重后同步)。**原地去重会永久删除清单中的图片和独有 TXT，无法恢复。**
 - **[LoRA 文件](docs/features/lora-files.md)** 的“重命名与效果对比”可批量整理 `.safetensors` 文件名并生成对比提示词。重命名会直接修改文件，请先核对预览。没有原始数据集时，可在“提取触发词”中拖入 LoRA 或元数据 JSON，设置最低频次，复制用逗号和空格分隔的候选标签。
 
 ## 开发与构建

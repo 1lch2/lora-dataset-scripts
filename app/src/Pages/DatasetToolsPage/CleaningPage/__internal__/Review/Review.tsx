@@ -135,7 +135,8 @@ function Members({
                       </span>
                       <small>
                         {img.width} × {img.height} · {(img.bytes / 1048576).toFixed(2)} MiB
-                        {img.caption && ' · TXT'}
+                        {img.caption || img.workCaptions?.length ? ' · TXT' : ''}
+                        {img.workImage && ' · 含增量工作副本'}
                       </small>
                       <div className={styles.selection}>
                         <label
@@ -186,6 +187,11 @@ interface SavePanelProps extends ReviewProps {
   onReview: () => void;
 }
 
+function captionPaths(image: CleaningImage) {
+  const work = image.workCaptions ?? [];
+  return image.caption ? [image.caption, ...work] : work;
+}
+
 function SavePanel({ result, disabled, excluded, reviewed, pending, onReview, onSave }: SavePanelProps) {
   const [inPlace, setInPlace] = useState(false);
   const [output, setOutput] = useState('');
@@ -193,11 +199,14 @@ function SavePanel({ result, disabled, excluded, reviewed, pending, onReview, on
   const kept = result.images.filter((img) => !excluded.has(img.id));
   const removed = result.images.filter((img) => excluded.has(img.id));
   // 多种扩展名的同名图片可能使用同一份标签，保留其中任意一张就保留标签。
-  const shared = new Set(kept.map((img) => img.caption));
-  const captions = new Set<string>();
-  for (const { caption } of removed) {
-    if (caption && !shared.has(caption)) captions.add(caption);
+  const shared = new Set(kept.flatMap(captionPaths));
+  const captions = new Set(removed.flatMap(captionPaths).filter((path) => !shared.has(path)));
+  const protectedImages = new Set(kept.map((img) => img.workImage));
+  const workImages = new Set<string>();
+  for (const { workImage } of removed) {
+    if (workImage && !protectedImages.has(workImage)) workImages.add(workImage);
   }
+  const deleteCount = removed.length + workImages.size;
   const blocked = disabled || pending > 0 || !kept.length || (inPlace ? !removed.length : !output.trim());
 
   function handleConfirm() {
@@ -210,6 +219,7 @@ function SavePanel({ result, disabled, excluded, reviewed, pending, onReview, on
             inPlace: true,
             deleteIds: removed.map((img) => img.id),
             deleteCaptions: [...captions],
+            deleteWorkImages: [...workImages],
           }
         : { ...selection, output: output.trim() },
     );
@@ -241,7 +251,7 @@ function SavePanel({ result, disabled, excluded, reviewed, pending, onReview, on
         {inPlace ? (
           <strong>
             {removed.length
-              ? `将在原目录永久删除 ${removed.length} 张图片和 ${captions.size} 个同名 TXT，无法恢复。`
+              ? `将永久删除 ${deleteCount} 张图片和 ${captions.size} 个 TXT，无法恢复。`
               : '没有待删除的文件。'}
           </strong>
         ) : (
@@ -261,7 +271,7 @@ function SavePanel({ result, disabled, excluded, reviewed, pending, onReview, on
         )}
         <button className='primary withIcon' disabled={blocked} onClick={() => confirm.current?.showModal()}>
           <NavigationIcon name={inPlace ? 'trash' : 'export'} />
-          {inPlace ? `核对删除清单（${removed.length} 张）` : `另存 ${kept.length} 张`}
+          {inPlace ? `核对删除清单（${deleteCount} 张）` : `另存 ${kept.length} 张`}
         </button>
       </div>
       <dialog className={styles.confirm} ref={confirm} aria-labelledby='cleaningConfirmTitle'>
@@ -269,12 +279,25 @@ function SavePanel({ result, disabled, excluded, reviewed, pending, onReview, on
         {inPlace ? (
           <>
             <strong className={styles.warning}>
-              将永久删除 {removed.length} 张图片和 {captions.size} 个同名
-              TXT。文件不会进入回收站，删除后无法恢复。
+              将永久删除 {deleteCount} 张图片和 {captions.size} 个 TXT。文件不会进入回收站，删除后无法恢复。
             </strong>
             <p>原目录　{result.directory}</p>
-            <p>保留 {kept.length} 张图片。仅删除不再被图片使用的同名 TXT，保留共用标签。</p>
-            <p>若这是已导入的数据集，原地删除不会同步修改已有审核记录。</p>
+            {result.runDir && <p>工作目录　{result.runDir}</p>}
+            <p>保留 {kept.length} 张图片。仅删除排除项独有的 TXT，保留共用标签。</p>
+            {result.runDir ? (
+              <>
+                <p>
+                  「增量/」开头的图片来自工作副本，外部增量目录中的原图保留。
+                  {workImages.size > 0 &&
+                    `另有 ${workImages.size} 张在原目录和工作目录各有一份，两份都会删除。`}
+                </p>
+                <p>
+                  未打标的数据集将清除旧裁切结果，按来源重新生成候选。已有打标时，保留图片的标签和裁切结果不变。
+                </p>
+              </>
+            ) : (
+              <p>若此目录已导入，建议切换至「已导入数据集」后重新扫描，以便同时清理增量副本和工作标签。</p>
+            )}
           </>
         ) : (
           <>
@@ -290,6 +313,7 @@ function SavePanel({ result, disabled, excluded, reviewed, pending, onReview, on
             {removed.map((img) => (
               <li key={img.id}>{img.path}</li>
             ))}
+            {inPlace && Array.from(workImages, (path) => <li key={path}>{path}</li>)}
             {inPlace && Array.from(captions, (path) => <li key={path}>{path}</li>)}
           </ul>
         )}

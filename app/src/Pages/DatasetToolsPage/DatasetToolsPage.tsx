@@ -59,7 +59,8 @@ export function DatasetToolsPage() {
       <CleaningPage
         token={token}
         active={activeSection === 'cleaning'}
-        currentDirectory={v.state?.datasetLoaded ? v.state.config.input_dir : undefined}
+        currentRunDir={v.state?.datasetLoaded ? v.state.config.run_dir : undefined}
+        onCleaned={v.handleDatasetCleaned}
       />
       <ScunetPage
         token={token}

@@ -47,7 +47,7 @@ function Workspace({ session }: WorkspaceProps) {
     if (review.pendingChange) draftDialog.current?.showModal();
   }, [review.pendingChange]);
   const runDirectory = review.state?.datasetLoaded
-    ? `${review.state.config.run_dir}:${review.state.incremental?.id ?? ''}`
+    ? `${review.state.config.run_dir}:${review.state.incremental?.id ?? ''}:${review.lastCleaningId}`
     : undefined;
   return (
     <ReviewContext value={review}>

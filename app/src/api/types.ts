@@ -119,6 +119,7 @@ export interface DatasetInfo {
   deletable: boolean;
   runDir: string;
   inputDir: string;
+  recursive: boolean;
   name: string;
   cropMode: CropMode;
 }
