@@ -305,7 +305,11 @@ export function CropEditor() {
               <img
                 id='original'
                 alt='完整原图'
-                src={v.source?.working ? imageUrl(v.source, 'original', v.state!.updated_at) : undefined}
+                src={
+                  v.stage === 'crop' && !v.focusCrop && v.source?.working
+                    ? imageUrl(v.source, 'original', v.state!.updated_at)
+                    : undefined
+                }
               />
             </button>
           </figure>

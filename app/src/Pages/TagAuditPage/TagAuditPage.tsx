@@ -15,6 +15,7 @@ import {
   updateReview,
 } from '../../api/client';
 import type {
+  RunInfo,
   TagAuditCostumeDescriptionModelOptions,
   TagAuditExternalPreview,
   TagAuditFeature,
@@ -24,7 +25,7 @@ import type {
 } from '../../api/types';
 import { SideTabLayout } from '../../components/SideTabLayout';
 import { useReviewContext } from '../../review/context';
-import { imageKey, imageUrl as getImageUrl, splitTags } from '../../review/utils';
+import { imageKey, imageUrl as getImageUrl, imageUrlById, splitTags } from '../../review/utils';
 import { AuditSampleActions } from './__internal__/AuditSampleActions';
 import { AuditProgress } from './__internal__/AuditProgress';
 import { AuditSettings } from './__internal__/AuditSettings';
@@ -35,6 +36,7 @@ import { SpecialtyAudit } from './__internal__/SpecialtyAudit';
 import { matchesExternalFilter } from './externalFilter';
 import { getDatasetModels } from '../../review/models';
 import { getAuditModelSummary } from './auditModels';
+import { mergeAuditPatch } from './auditPatch';
 import { confirmedExternalRequest } from './costumeDescriptionKey';
 import type {
   AuditCategory,
@@ -315,7 +317,11 @@ function ReferencePicker({
                   aria-pressed={selected}
                   onClick={() => handleSelectImage(key)}
                 >
-                  <img src={getImageUrl(source, 'tag', updatedAt, candidate)} alt='' loading='lazy' />
+                  <img
+                    src={getImageUrl(source, 'tag_thumbnail', updatedAt, candidate)}
+                    alt=''
+                    loading='lazy'
+                  />
                   <span>{label}</span>
                 </button>
               );
@@ -403,7 +409,6 @@ function FeatureForm({
   const validTags = getReferenceTags(sample);
   const chosenTags =
     selection && selection.tags.every((tag) => validTags.includes(tag)) ? selection.tags : [];
-  const previewUrl = sample ? getImageUrl(sample[0], 'tag', updatedAt, sample[1]) : '';
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -455,13 +460,13 @@ function FeatureForm({
             </div>
           ) : null}
           {!samples.length ? <p>没有带标签的有效样本</p> : null}
-          {previewUrl ? (
+          {sample ? (
             <button
               type='button'
               className={`${styles.reference} ${formStyles.customButton}`}
-              onClick={() => onPreview(previewUrl)}
+              onClick={() => onPreview(getImageUrl(sample[0], 'tag', updatedAt, sample[1]))}
             >
-              <img src={previewUrl} alt='查看参考图' />
+              <img src={getImageUrl(sample[0], 'tag_thumbnail', updatedAt, sample[1])} alt='查看参考图' />
             </button>
           ) : null}
         </div>
@@ -778,6 +783,9 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
   const refresh = () => client.invalidateQueries({ queryKey: ['run'] });
   const mutation = useMutation({
     mutationFn: async (data: AuditEditRequest) => {
+      if (['ignore_audit', 'apply_audit', 'undo_audit'].includes(data.action)) {
+        return updateReview({ ...data, auditVersion: v.state?.auditVersion }, v.session.token, v.state);
+      }
       const visualAudit = data.action === 'start_audit' && !data.featureIds && options.visual;
       const retryAudit = data.action === 'retry_audit_samples' && data.retryCategory === 'anomaly';
       const samAudit =
@@ -796,8 +804,15 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
       }
       return updateReview(data, v.session.token, v.state);
     },
-    onMutate: () => v.setDatasetSwitching(true),
-    onSuccess: async (response, data) => {
+    onMutate: () => {
+      v.setDatasetSwitching(true);
+      return {
+        runDir: v.state?.config.run_dir,
+        incrementalId: v.state?.incremental?.id,
+        auditVersion: v.state?.auditVersion,
+      };
+    },
+    onSuccess: async (response, data, scope) => {
       if (!response) return;
       const { result } = response;
       if (data.action === 'start_specialty_audit') {
@@ -849,6 +864,21 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
           'success',
         );
       } else v.showToast(data.action === 'undo_audit' ? '已撤销该批次。' : '检查结果已保存。', 'success');
+      const patch = result.auditPatch;
+      // 已有读取在途时重新拉取，避免旧响应晚到并覆盖本次更新。
+      if (patch && scope.auditVersion && !client.isFetching({ queryKey: ['run'], exact: true })) {
+        const updated = client.setQueryData<RunInfo>(['run'], (current) => {
+          if (
+            !current ||
+            current.config.run_dir !== scope.runDir ||
+            current.incremental?.id !== scope.incrementalId ||
+            current.auditVersion !== scope.auditVersion
+          )
+            return;
+          return mergeAuditPatch(current, patch);
+        });
+        if (updated) return;
+      }
       await Promise.all([refresh(), client.invalidateQueries({ queryKey: ['job'] })]);
     },
     onError: (error: Error, data) => {
@@ -999,7 +1029,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
       reference: { source: source.id, candidate: candidate.id },
       image: {
         name: `标准服装参考图 · ${source.relative} · ${candidate.id}`,
-        url: getImageUrl(source, 'tag', updatedAt, candidate),
+        url: getImageUrl(source, 'tag_thumbnail', updatedAt, candidate),
       },
     });
   }
@@ -1145,8 +1175,11 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
     mutation.mutate({ action: 'apply_audit', ids: confirmation.ids });
   }
 
-  function imageUrl(sample: Pick<AuditRow, 'source' | 'candidate'>) {
-    return `/image?source=${encodeURIComponent(sample.source)}&candidate=${encodeURIComponent(sample.candidate)}&kind=tag&v=${encodeURIComponent(v.state?.updated_at || '')}`;
+  function imageUrl(sample: Pick<AuditRow, 'source' | 'candidate'>, kind: 'tag' | 'tag_thumbnail') {
+    const source = v.state?.sources[sample.source];
+    const candidate = source?.candidates.find((item) => item.id === sample.candidate);
+    if (!source || !candidate) return imageUrlById(sample.source, 'tag', updatedAt, sample.candidate);
+    return getImageUrl(source, kind, updatedAt, candidate);
   }
 
   const statusLabels = compositionMode
@@ -1155,12 +1188,6 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
         mode
       ];
   const modeTitle = SECTIONS[mode].title;
-  const referenceUrl = referenceSample
-    ? getImageUrl(referenceSample[0], 'tag', updatedAt, referenceSample[1])
-    : '';
-  const costumeReferenceUrl = costumeSample
-    ? getImageUrl(costumeSample[0], 'tag', updatedAt, costumeSample[1])
-    : '';
   const round = costumeMode ? costumeRun : latest;
   const compositionSamples = compositionMode
     ? (audit?.samples?.filter(
@@ -1217,7 +1244,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
       images={batchUpload.preview.choices.map((item) => ({
         ...item,
         name: (item.reference ? '参考图 · ' : '') + item.name + ' · ' + item.candidate,
-        url: imageUrl(item) + '&scope=' + batchUpload.preview.scope,
+        url: imageUrl(item, 'tag_thumbnail') + '&scope=' + batchUpload.preview.scope,
       }))}
       preview={batchUpload.preview}
       onPreview={(excludeImages) => previewMutation.mutateAsync({ ...batchUpload.data, excludeImages })}
@@ -1373,7 +1400,6 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
               finding?.executionId && current?.executionId && finding.executionId !== current.executionId;
             const actions =
               current?.executionId === row.executionId ? current?.observation?.actions : undefined;
-            const url = imageUrl(row);
             const sampleStatus =
               row.status === 'failed' || (anomalyMode && row.status === 'uncertain') ? row.status : undefined;
             const sample = editableSamples.get(key);
@@ -1407,9 +1433,14 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
                 <button
                   className={`${styles.imageButton} ${formStyles.customButton}`}
                   aria-label={`查看 ${row.name}`}
-                  onClick={() => v.setPreviewImage(url, visible.map(imageUrl))}
+                  onClick={() =>
+                    v.setPreviewImage(
+                      imageUrl(row, 'tag'),
+                      visible.map((item) => imageUrl(item, 'tag')),
+                    )
+                  }
                 >
-                  <img src={url} alt={row.name} loading='lazy' />
+                  <img src={imageUrl(row, 'tag_thumbnail')} alt={row.name} loading='lazy' />
                 </button>
                 <div className={styles.detail}>
                   <div className={styles.cardHeading}>
@@ -1624,12 +1655,19 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
                       参考图 · {referenceSample[0].relative} · {referenceSample[1].id}
                     </small>
                   ) : null}
-                  {referenceUrl ? (
+                  {referenceSample ? (
                     <button
                       className={`${styles.reference} ${formStyles.customButton}`}
-                      onClick={() => v.setPreviewImage(referenceUrl)}
+                      onClick={() =>
+                        v.setPreviewImage(
+                          getImageUrl(referenceSample[0], 'tag', updatedAt, referenceSample[1]),
+                        )
+                      }
                     >
-                      <img src={referenceUrl} alt='查看参考图' />
+                      <img
+                        src={getImageUrl(referenceSample[0], 'tag_thumbnail', updatedAt, referenceSample[1])}
+                        alt='查看参考图'
+                      />
                     </button>
                   ) : null}
                   {feature.referenceError ? <p role='status'>{feature.referenceError}</p> : null}
@@ -1655,13 +1693,18 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
                   {costumeSample[0].relative} · {costumeSample[1].id}
                 </small>
               ) : null}
-              {costumeReferenceUrl ? (
+              {costumeSample ? (
                 <button
                   type='button'
                   className={`${styles.reference} ${formStyles.customButton}`}
-                  onClick={() => v.setPreviewImage(costumeReferenceUrl)}
+                  onClick={() =>
+                    v.setPreviewImage(getImageUrl(costumeSample[0], 'tag', updatedAt, costumeSample[1]))
+                  }
                 >
-                  <img src={costumeReferenceUrl} alt='查看标准服装参考图' />
+                  <img
+                    src={getImageUrl(costumeSample[0], 'tag_thumbnail', updatedAt, costumeSample[1])}
+                    alt='查看标准服装参考图'
+                  />
                 </button>
               ) : null}
               {savedCostumeReference && (hasNewCostumeSelection || !costumeSample) ? (

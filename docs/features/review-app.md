@@ -15,6 +15,7 @@ section_aliases:
   删除数据集: [delete_dataset, /api/datasets/delete]
   Danbooru 词表查询与标签自动补全: [TagAutocomplete, searchDanbooruTags, 别名查询, checkDanbooruTags]
   图片列表与裁切缩略图: [序号, 审核状态, thumbnail, 缩略图重试]
+  工作区缩略图与大图预览: [缩略图缓存, 图片版本, tag_thumbnail, 图片加载慢, 隐藏画布]
   预览与画布操作: [PreviewDialog, 撤销选框, 重做选框, 滚轮缩放, 空格平移]
   专注裁切与倍率设置: [focusCrop, 裁切操作说明, 放大, 批量超分, 单图识别]
   保存为待审、保存并接受与删除裁切: [前往打标, 接受本图全部待审裁框, accept_source, delete_crop]
@@ -128,6 +129,13 @@ section_aliases:
 - [server.py](../../webui/server.py) 的 `/image?kind=thumbnail` 从工作图按需生成长边至多 128 px 的 PNG，限制并发解码并按路径和文件版本缓存。列表请求失败会自动重试一次，仍失败可手动重试。画布继续读取完整工作图。
 - [useTags](../../app/src/review/useTags.ts) 的 `cropStatus` 按异常、待审核、已完成分类。状态与文件名只限制裁切页的列表和连续前进。裁切页使用 [DatasetFilters](../../app/src/components/DatasetFilters/DatasetFilters.tsx)。
 
+## 工作区缩略图与大图预览
+
+- [ReviewImages](../../webui/review_images.py) 在读取工作记录时登记当前数据集和增量批次可看的图片。单张图片请求按登记路径读取，无需重读工作 TXT。直接打开图片链接时可按需建立索引。
+- [imageUrl](../../app/src/review/utils.ts) 按文件路径、大小、修改时间和裁框对应的版本生成地址。只改标签或忽略建议时，已加载的图片可以继续使用。版本匹配且文件未变时，[图片接口](../../webui/server.py) 允许浏览器私有缓存一小时。已登记版本与请求不一致时需要刷新工作记录。
+- 打标和分档列表使用当前底图与裁框的 `thumbnail`。标签编辑、标签检查和参考图列表使用上次打标保存的 `tag_thumbnail`，长边最多 192 px。点开大图读取对应的完整图片。改框后尚未重打时，两种缩略图可能不同，详见[未打标筛选与局部重打](tagging.md#未打标筛选与局部重打)。
+- 切出裁切页时，[CropEditor](../../app/src/Pages/CropPage/__internal__/CropEditor/CropEditor.tsx) 暂停加载完整原图，[CropCanvas](../../app/src/components/CropCanvas/CropCanvas.tsx) 暂停加载和绘制工作图。回到同一张图时可以复用已加载的画布图片。
+
 ## 预览与画布操作
 
 - 各审核页面通过工作台打开 [PreviewDialog](../../app/src/components/PreviewDialog/PreviewDialog.tsx)。`useReview.setPreviewImage` 接收图片及当前可见列表快照，左右键切换，双击切换原始比例和适应窗口，拖动平移。与裁框共用 [useImageViewport](../../app/src/components/useImageViewport.ts) 处理滚轮缩放、平移范围和复位。
@@ -191,7 +199,7 @@ section_aliases:
 ## 工作记录与文件写入
 
 - [dataset_pipeline/core.py](../../dataset_pipeline/core.py) 的 `Run.load` 加载工作记录并通过 `read_tag_files` 读取已登记的工作 TXT。
-- `atomic_json` 先写入并刷盘临时文件，再原子替换记录。Windows 访问/共享冲突（5/32/33）最多重试两秒，兼容页面轮询短暂读取 manifest。不会先删除旧记录。持续占用、权限不足及其他写入错误仍报告失败。
+- `atomic_json` 对 `manifest.json` 采用无缩进的紧凑 JSON，保留完整历史。先写入并刷盘临时文件，再原子替换记录。Windows 访问/共享冲突（5/32/33）最多重试两秒，兼容页面轮询短暂读取 manifest。不会先删除旧记录。持续占用、权限不足及其他写入错误仍报告失败。
 - [app/src/api/client.ts](../../app/src/api/client.ts) 封装同源请求，写入操作携带会话令牌。
 - [webui/server.py](../../webui/server.py) 处理会话、图片、编辑请求和后台任务，普通模式还提供 `app/dist` 静态资源。
 

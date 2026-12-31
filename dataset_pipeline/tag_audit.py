@@ -4,6 +4,7 @@ import json
 import re
 import secrets
 from concurrent.futures import FIRST_COMPLETED, CancelledError, ThreadPoolExecutor, wait
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from urllib.parse import urlparse
@@ -696,8 +697,13 @@ def finding_status(run, finding, audit, versions, checked):
     return status
 
 
-def audit_view(run):
-    audit = migrate_audit(copy.deepcopy(run.data.get('tag_audit', {})))
+def audit_view(run, *, compact=False):
+    saved = run.data.get('tag_audit', {})
+    if compact and 'batches' in saved:
+        # 撤销快照只在后端校验、恢复时使用，先排除以免深拷贝历史工作标签。
+        batches = [{k: v for k, v in batch.items() if k != 'changes'} for batch in saved['batches']]
+        saved = {**saved, 'batches': batches}
+    audit = migrate_audit(copy.deepcopy(saved))
     if 'options' in audit:
         audit['options']['forbidden'] = caption_tags(audit['options'].get('forbidden', []))
     for key, field in (('features', None), ('featureRuns', 'feature')):
@@ -1496,46 +1502,50 @@ def audit_run(run, options, progress, feature_id=None, report_failure=None, retr
     return errors
 
 
-def edit_audit(run, data):
-    audit = migrate_audit(run.data.get('tag_audit', {}))
-    # 保存批次前备份受影响记录与 TXT；写入失败时恢复，避免出现无法撤销的部分应用。
-    snapshot = copy.deepcopy(run.data)
+@contextmanager
+def _audit_transaction(run, *, findings=(), targets=(), undo_batch=None):
+    audit = run.data['tag_audit']
+    batch_count = len(audit['batches'])
+    # 应用和撤销还会更新同图其他建议的上下文。忽略只改变所选建议的状态。
+    if targets:
+        pairs = {(change['source'], change['candidate']) for _, change in targets}
+        findings = [f for f in audit['findings'] if (f['source'], f['candidate']) in pairs]
+    records = [(f, f.copy()) for f in findings]
+    if undo_batch is not None:
+        records.append((undo_batch, undo_batch.copy()))
     captions = {}
-    if data.get('action') == 'undo_audit':
-        batch = next((b for b in audit.get('batches', []) if b['id'] == data.get('batch')), {})
-        pairs = {(c['source'], c['candidate']) for c in batch.get('changes', [])}
-    else:
-        requested = data.get('ids')
-        ids = {i for i in requested if isinstance(i, str)} if isinstance(requested, list) else set()
-        pairs = {(f['source'], f['candidate']) for f in audit.get('findings', [])
-                 if f['id'] in ids}
-    for pair in pairs:
-        _, candidate = run.locate(*pair)
-        path = run.tag_file(candidate['tag'])
+    for candidate, _ in targets:
+        tag = candidate['tag']
+        # 标签列表整份替换，操作列表会追加，模型证据及历史操作内容不会修改。
+        records.append((tag, {**tag, 'operations': tag['operations'][:]}))
+        path = run.tag_file(tag)
         captions[path] = path.read_bytes() if path.is_file() else None
     try:
-        return _edit_audit(run, data)
+        yield findings
+        run.save()
     except Exception:
-        if run.data != snapshot:
-            run.data = snapshot
-            for path, content in captions.items():
-                if content is None:
-                    path.unlink(missing_ok=True)
-                else:
-                    temporary = path.with_suffix('.audit-rollback.tmp')
-                    try:
-                        temporary.write_bytes(content)
-                        temporary.replace(path)
-                    finally:
-                        temporary.unlink(missing_ok=True)
-            run.save()
+        for record, previous in records:
+            record.clear()
+            record.update(previous)
+        del audit['batches'][batch_count:]
+        for path, content in captions.items():
+            if content is None:
+                path.unlink(missing_ok=True)
+            else:
+                temporary = path.with_suffix('.audit-rollback.tmp')
+                try:
+                    temporary.write_bytes(content)
+                    temporary.replace(path)
+                finally:
+                    temporary.unlink(missing_ok=True)
+        run.save()
         raise
 
 
-def rebase_findings(audit, changes, reverse=False):
+def rebase_findings(findings, changes, reverse=False):
     # 本页应用或撤销不会改变视觉事实；保留仍适用的其他建议。
     by_sample = {(c['source'], c['candidate']): c for c in changes}
-    for finding in audit['findings']:
+    for finding in findings:
         if is_round_finding(finding) or finding['status'] not in ('pending', 'ignored'):
             continue
         change = by_sample.get((finding['source'], finding['candidate']))
@@ -1547,8 +1557,8 @@ def rebase_findings(audit, changes, reverse=False):
             finding['context'] = context_tags(after, finding['category'], finding['tag'])
 
 
-def _edit_audit(run, data):
-    audit = run.data.get('tag_audit')
+def edit_audit(run, data):
+    audit = migrate_audit(run.data.get('tag_audit', {}))
     if not audit:
         raise ValueError('请先运行标签检查')
     action = data.get('action')
@@ -1562,28 +1572,31 @@ def _edit_audit(run, data):
             if image_version(run, source, candidate) != change['imageVersion'] or candidate['tag']['tags'] != change['after']:
                 raise ValueError('应用后图片或标签已有变化，请先撤销后续批次，或在标签编辑中手动恢复')
             targets.append((candidate, change))
-        for candidate, change in targets:
-            before, after = change['before'], change['after']
-            if after[:len(before)] == before:
-                operation = {'mode': 'remove', 'tags': after[len(before):], 'origin': 'audit_undo'}
-            else:
-                operation = {'mode': 'set', 'tags': before, 'origin': 'audit_undo'}
-            candidate['tag']['operations'].append(operation)
-            candidate['tag']['tags'] = change['before'][:]
-            run.write_tag_file(candidate['tag'])
-        rebase_findings(audit, batch['changes'], reverse=True)
-        batch_ids = set(batch['findings'])
-        for finding in audit['findings']:
-            if finding['id'] in batch_ids:
-                finding['status'] = 'pending'
-        batch['undone'] = True
-        run.save()
+        with _audit_transaction(run, targets=targets, undo_batch=batch) as related:
+            for candidate, change in targets:
+                before, after = change['before'], change['after']
+                if after[:len(before)] == before:
+                    operation = {'mode': 'remove', 'tags': after[len(before):], 'origin': 'audit_undo'}
+                else:
+                    operation = {'mode': 'set', 'tags': before, 'origin': 'audit_undo'}
+                candidate['tag']['operations'].append(operation)
+                candidate['tag']['tags'] = change['before'][:]
+                run.write_tag_file(candidate['tag'])
+            rebase_findings(related, batch['changes'], reverse=True)
+            batch_ids = set(batch['findings'])
+            for finding in related:
+                if finding['id'] in batch_ids:
+                    finding['status'] = 'pending'
+            batch['undone'] = True
         return {'changed': len(targets)}
     ids = data.get('ids')
     if not isinstance(ids, list) or not ids or any(not isinstance(i, str) for i in ids):
         raise ValueError('请选择检查结果')
-    by_id = {f['id']: f for f in audit['findings']}
-    findings = [by_id.get(i) for i in dict.fromkeys(ids)]
+    requested = dict.fromkeys(ids)
+    for finding in audit['findings']:
+        if finding['id'] in requested:
+            requested[finding['id']] = finding
+    findings = list(requested.values())
     versions, checked = {}, {}
     for finding in findings:
         if finding and is_round_finding(finding):
@@ -1599,35 +1612,36 @@ def _edit_audit(run, data):
         if not finding or finding['status'] != 'pending' or not finding_current(run, finding, audit, versions, checked):
             raise ValueError('所选结果已处理或过期，请刷新检查结果')
     if action == 'ignore_audit':
-        for finding in findings:
-            finding['status'] = 'ignored'
-        run.save()
+        with _audit_transaction(run, findings=findings):
+            for finding in findings:
+                finding['status'] = 'ignored'
         return {'changed': len(findings)}
     if action != 'apply_audit':
         raise ValueError('未知检查操作')
     changes = {}
+    targets = []
     for finding in findings:
         pair = (finding['source'], finding['candidate'])
-        _, candidate = run.locate(*pair)
         if pair not in changes:
+            _, candidate = run.locate(*pair)
             before = candidate['tag']['tags'][:]
             changes[pair] = {'source': pair[0], 'candidate': pair[1], 'imageVersion': finding['imageVersion'],
                              'before': before, 'after': before[:]}
+            targets.append((candidate, changes[pair]))
         operation = {'mode': finding.get('action', 'remove'), 'tags': feature_tags(finding)}
         changes[pair]['after'] = apply_tag_operation(changes[pair]['after'], operation)
-    batch = {'id': secrets.token_hex(8), 'findings': list(dict.fromkeys(ids)), 'changes': list(changes.values()), 'undone': False}
-    for pair, change in changes.items():
-        _, candidate = run.locate(*pair)
-        for mode, before, after in (('remove', change['after'], change['before']),
-                                    ('add', change['before'], change['after'])):
-            difference = [tag for tag in after if tag not in before]
-            if difference:
-                candidate['tag']['operations'].append({'mode': mode, 'tags': difference, 'origin': 'audit'})
-        candidate['tag']['tags'] = change['after'][:]
-        run.write_tag_file(candidate['tag'])
-    for finding in findings:
-        finding['status'] = 'applied'
-    rebase_findings(audit, batch['changes'])
-    audit['batches'].append(batch)
-    run.save()
+    batch = {'id': secrets.token_hex(8), 'findings': list(requested), 'changes': list(changes.values()), 'undone': False}
+    with _audit_transaction(run, targets=targets) as related:
+        for candidate, change in targets:
+            for mode, before, after in (('remove', change['after'], change['before']),
+                                        ('add', change['before'], change['after'])):
+                difference = [tag for tag in after if tag not in before]
+                if difference:
+                    candidate['tag']['operations'].append({'mode': mode, 'tags': difference, 'origin': 'audit'})
+            candidate['tag']['tags'] = change['after'][:]
+            run.write_tag_file(candidate['tag'])
+        for finding in findings:
+            finding['status'] = 'applied'
+        rebase_findings(related, batch['changes'])
+        audit['batches'].append(batch)
     return {'changed': len(changes)}

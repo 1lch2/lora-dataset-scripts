@@ -179,7 +179,7 @@ export function SpecialtyAudit({
       source: source.id,
       candidate: candidate.id,
       name: `${label} · ${source.relative} · ${candidate.id}`,
-      url: imageUrl(source, 'tag', updatedAt, candidate),
+      url: imageUrl(source, 'tag_thumbnail', updatedAt, candidate),
     };
   }
 
@@ -236,7 +236,6 @@ export function SpecialtyAudit({
           const [source, candidate] = target;
           const key = imageKey(source, candidate);
           const sample = samples.get(key);
-          const url = imageUrl(source, 'tag', updatedAt, candidate);
           const externalBlocked =
             referenceBlocked ||
             !!(audit?.externalFilter && !matchesExternalFilter(candidate.tag, audit.externalFilter));
@@ -248,12 +247,16 @@ export function SpecialtyAudit({
                 className={`${styles.imageButton} ${formStyles.customButton}`}
                 onClick={() =>
                   v.setPreviewImage(
-                    url,
+                    imageUrl(source, 'tag', updatedAt, candidate),
                     visible.map(([s, c]) => imageUrl(s, 'tag', updatedAt, c)),
                   )
                 }
               >
-                <img src={url} alt={`查看 ${source.relative} · ${candidate.id}`} loading='lazy' />
+                <img
+                  src={imageUrl(source, 'tag_thumbnail', updatedAt, candidate)}
+                  alt={`查看 ${source.relative} · ${candidate.id}`}
+                  loading='lazy'
+                />
               </button>
               <div className={styles.detail}>
                 {filterSample(sample, 'conflict') && (
@@ -357,7 +360,9 @@ export function SpecialtyAudit({
             <button
               type='button'
               className={`${styles.reference} ${formStyles.customButton}`}
-              onClick={() => v.setPreviewImage(imageInfo(referenceImage, '参考图').url)}
+              onClick={() =>
+                v.setPreviewImage(imageUrl(referenceImage[0], 'tag', updatedAt, referenceImage[1]))
+              }
             >
               <img
                 alt={imageInfo(referenceImage, '参考图').name}

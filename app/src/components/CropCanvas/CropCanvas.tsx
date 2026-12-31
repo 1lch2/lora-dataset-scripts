@@ -95,6 +95,7 @@ export function CropCanvas({
   const boxRef = useRef(box);
   boxRef.current = box;
   function draw() {
+    if (!visible) return;
     const canvas = canvasRef.current!,
       ctx = canvas.getContext('2d')!,
       img = imageRef.current;
@@ -128,7 +129,7 @@ export function CropCanvas({
     ctx.restore();
   }
   function fitCanvas() {
-    if (!imageRef.current) return;
+    if (!visible || !imageRef.current) return;
     const canvas = canvasRef.current!,
       stage = stageRef.current!;
     const ratio = Math.min(stage.clientWidth / canvas.width, stage.clientHeight / canvas.height);
@@ -145,12 +146,14 @@ export function CropCanvas({
     imageRef.current = null;
     imagePaddingRef.current = 0;
     dragRef.current = null;
+  }, [image]);
+  useEffect(() => {
+    if (!visible || imageRef.current) return;
+    const canvas = canvasRef.current!;
     canvas.getContext('2d')!.clearRect(0, 0, canvas.width, canvas.height);
     if (!image) return;
-    let active = true;
     const img = new Image();
     img.onload = () => {
-      if (!active) return;
       imageRef.current = img;
       const padding = Math.ceil(Math.max(img.width, img.height) * IMAGE_PADDING_RATIO);
       imagePaddingRef.current = padding;
@@ -160,17 +163,15 @@ export function CropCanvas({
     };
     img.src = image;
     return () => {
-      active = false;
       img.onload = null;
+      if (!img.complete) img.removeAttribute('src');
     };
-  }, [image]);
+  }, [image, visible]);
   useEffect(() => {
+    if (!visible) return;
     const observer = new ResizeObserver(fitCanvas);
     observer.observe(stageRef.current!);
     return () => observer.disconnect();
-  }, []);
-  useEffect(() => {
-    if (visible) fitCanvas();
   }, [visible]);
   useEffect(draw, [box, viewport.zoom]);
   function point(event: PointerEvent<HTMLCanvasElement>) {

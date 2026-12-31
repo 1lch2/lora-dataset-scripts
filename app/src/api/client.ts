@@ -48,7 +48,7 @@ export async function getDanbooruOriginal(id: number, searchKey: string, token: 
   return (await requestResponse('/api/danbooru/original', { id, searchKey }, token, signal)).blob();
 }
 export const getSessionInfo = () => request<SessionInfo>('/api/session');
-export const getRunInfo = () => request<RunInfo>('/api/state');
+export const getRunInfo = () => request<RunInfo>('/api/state?compact=1');
 export const getJobInfo = () => request<JobInfo>('/api/job');
 export const getAllDatasetList = () => request<DatasetListInfo>('/api/datasets');
 export const getDatasetThumbnailList = (runDir: string) =>

@@ -109,8 +109,11 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
     });
     setPreview(undefined);
   }
-  const sources = useMemo(() => Object.values(state?.sources || {}).filter((s) => s.active), [state]);
-  const tags = useTags(sources, fields, setField);
+  const sources = useMemo(
+    () => Object.values(state?.sources || {}).filter((s) => s.active),
+    [state?.sources],
+  );
+  const tags = useTags(sources, fields, setField, stage === 'tag' ? tool : undefined);
   const source = tags.filteredSources.find((s) => s.id === sourceId) || tags.filteredSources[0];
   // 筛选结果为空时，编辑器和退出专注按钮会一起隐藏。
   useEffect(() => {
@@ -130,23 +133,16 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
     setBox(candidate?.box ? [...candidate.box] : null);
   }, [sourceSignature]);
   useEffect(() => {
-    setFields((previous) => ({
-      ...previous,
-      scale: String(source?.scale || 1),
-      person:
-        source?.person_index !== undefined
-          ? String(source.person_index)
-          : source?.detection?.persons.length
-            ? '0'
-            : '',
-    }));
+    const scale = String(source?.scale || 1);
+    const person = String(source?.person_index ?? (source?.detection?.persons.length ? 0 : ''));
+    setFields((previous) =>
+      previous.scale === scale && previous.person === person ? previous : { ...previous, scale, person },
+    );
   }, [sourceSignature, state?.updated_at]);
   useEffect(() => {
     if (!state) return;
-    setFields((previous) => ({
-      ...previous,
-      dropTags: (state.drop_tags_override || state.config.drop_tags).join(', '),
-    }));
+    const dropTags = (state.drop_tags_override || state.config.drop_tags).join(', ');
+    setFields((previous) => (previous.dropTags === dropTags ? previous : { ...previous, dropTags }));
   }, [state]);
   useEffect(() => {
     if (runQuery.error) showToast(runQuery.error.message, 'error');
@@ -559,7 +555,7 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
       : mode === 'match'
         ? !fields.matchSearch.trim()
         : !operation.tags.length);
-  const previewSignature = JSON.stringify([operation, tags.targets]);
+  const previewSignature = stage === 'tag' ? JSON.stringify([operation, tags.targets]) : '';
   const currentPreviewSignature = useRef(previewSignature);
   currentPreviewSignature.current = previewSignature;
   const previewValidSignature = useRef('');

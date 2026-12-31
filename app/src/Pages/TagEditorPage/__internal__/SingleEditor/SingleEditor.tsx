@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { TagInput } from '../TagInput';
 import { DisclosureSummary } from '../../../../components/DisclosureSummary';
 import { useReviewContext } from '../../../../review/context';
@@ -5,6 +6,7 @@ import { CROP_NAMES, imageUrl } from '../../../../review/utils';
 
 export function SingleEditor() {
   const v = useReviewContext();
+  const [previewOpen, setPreviewOpen] = useState(false);
   return (
     <div
       id='singleToolPanel'
@@ -18,14 +20,14 @@ export function SingleEditor() {
       <p id='singleName'>
         {v.tags.focused ? `${v.tags.focused[0].relative} · ${CROP_NAMES[v.tags.focused[1].kind]}` : ''}
       </p>
-      <details>
+      <details onToggle={(event) => setPreviewOpen(event.currentTarget.open)}>
         <DisclosureSummary>图片预览</DisclosureSummary>
         <img
           id='singlePreview'
           alt='当前编辑样本'
           hidden={!v.tags.focused}
           src={
-            v.tags.focused
+            v.stage === 'tag' && v.tool === 'single' && previewOpen && v.tags.focused
               ? imageUrl(v.tags.focused[0], 'tag', v.state!.updated_at, v.tags.focused[1])
               : undefined
           }

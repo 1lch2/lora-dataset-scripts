@@ -8,25 +8,47 @@ export function cropStatus(source: Source) {
   return source.candidates.some((c) => c.status === 'pending') ? 'pending' : 'complete';
 }
 
+function countTags(images: TagImage[]) {
+  const counts = new Map<string, number>();
+  for (const [, candidate] of images) {
+    for (const tag of new Set(candidate.tag.tags)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  }
+  return counts;
+}
+
 export function useTags(
   sources: Source[],
   fields: ReviewFields,
   setField: (name: FieldName, value: string) => void,
+  activeTool?: string,
 ) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [singleKey, setSingleKey] = useState<string>();
   const [imageFilter, setImageFilter] = useState<Set<string> | null>(null);
   const [imageBasket, setImageBasket] = useState<Set<string>>(new Set());
+  const { allImages, allTargets } = useMemo(() => {
+    const allImages = sources.flatMap((s) =>
+      s.candidates.filter((c) => c.status === 'accepted' && c.tag).map((c) => [s, c] as TagImage),
+    );
+    const allTargets = allImages.filter(([, c]) => c.tag_current).map(([s, c]) => [s.id, c.id]);
+    return { allImages, allTargets };
+  }, [sources]);
+  const baseImages = useMemo(
+    () => (imageFilter === null ? allImages : allImages.filter(([s, c]) => imageFilter.has(imageKey(s, c)))),
+    [allImages, imageFilter],
+  );
+  const showCounts = activeTool === 'filter' || activeTool === 'batch';
+  const counts = useMemo(
+    () => (showCounts ? countTags(baseImages) : new Map<string, number>()),
+    [baseImages, showCounts],
+  );
   const {
-    allImages,
-    allTargets,
     searched,
     filteredSources,
     visibleTags,
     focused,
     targets,
-    counts,
-    common,
+    commonTags,
     vocabularyMatch,
     frequencyMatch,
     focusedTags,
@@ -39,16 +61,10 @@ export function useTags(
     editedCount,
     outside,
   } = useMemo(() => {
-    const allImages = sources.flatMap((s) =>
-      s.candidates.filter((c) => c.status === 'accepted' && c.tag).map((c) => [s, c] as TagImage),
-    );
-    const allTargets = allImages.filter(([, c]) => c.tag_current).map(([s, c]) => [s.id, c.id]);
     const searched = sources.filter((s) => s.relative.toLowerCase().includes(fields.search.toLowerCase()));
     const filteredSources = searched.filter(
       (s) => fields.cropStatus === 'all' || cropStatus(s) === fields.cropStatus,
     );
-    const baseImages =
-      imageFilter === null ? allImages : allImages.filter(([s, c]) => imageFilter.has(imageKey(s, c)));
     const positive = splitTags(fields.hasTag),
       negative = splitTags(fields.notTag);
     const visibleTags = baseImages.filter(([, c]) => {
@@ -69,38 +85,38 @@ export function useTags(
     const editedCount = targetImages.filter(([, c]) =>
       c.tag.operations?.some((op) => op.mode !== 'dedupe' && !op.origin?.startsWith('audit')),
     ).length;
-    const counts = new Map<string, number>();
-    baseImages.forEach(([, c]) =>
-      new Set(c.tag.tags).forEach((t) => counts.set(t, (counts.get(t) || 0) + 1)),
-    );
-    const common = new Map<string, number>();
-    targetImages.forEach(([, c]) =>
-      new Set(c.tag.tags).forEach((t) => common.set(t, (common.get(t) || 0) + 1)),
-    );
+    const commonTags =
+      activeTool === 'batch'
+        ? [...countTags(targetImages)].filter(([, n]) => n === targets.length).map(([t]) => t)
+        : [];
     const vocabularyMatch = tagMatcher(fields.tagSearch.trim(), fields.tagSearchMode);
     const frequencyMatch = tagMatcher(fields.frequencySearch.trim(), fields.frequencySearchMode);
     const focusedTags = focused ? new Set(focused[1].tag.tags) : null;
-    const vocabulary = sortedCounts(counts, fields.tagSort, fields.tagOrder).filter(
-      ([t]) =>
-        (!focusedTags || focusedTags.has(t)) &&
-        vocabularyMatch.match(t) &&
-        (!positive.length || positive.some((term) => tagContains(t, term))),
-    );
-    const frequencies = sortedCounts(counts, fields.frequencySort, fields.frequencyOrder).filter(
-      ([t]) => frequencyMatch.match(t) && (!positive.length || positive.some((term) => tagContains(t, term))),
-    );
+    const vocabulary =
+      activeTool === 'filter'
+        ? sortedCounts(counts, fields.tagSort, fields.tagOrder).filter(
+            ([t]) =>
+              (!focusedTags || focusedTags.has(t)) &&
+              vocabularyMatch.match(t) &&
+              (!positive.length || positive.some((term) => tagContains(t, term))),
+          )
+        : [];
+    const frequencies =
+      activeTool === 'batch'
+        ? sortedCounts(counts, fields.frequencySort, fields.frequencyOrder).filter(
+            ([t]) =>
+              frequencyMatch.match(t) && (!positive.length || positive.some((term) => tagContains(t, term))),
+          )
+        : [];
     const basket = allImages.filter(([s, c]) => imageBasket.has(imageKey(s, c)));
     const filterCount = allImages.filter(([s, c]) => imageFilter?.has(imageKey(s, c))).length;
     return {
-      allImages,
-      allTargets,
       searched,
       filteredSources,
       visibleTags,
       focused,
       targets,
-      counts,
-      common,
+      commonTags,
       vocabularyMatch,
       frequencyMatch,
       focusedTags,
@@ -113,7 +129,18 @@ export function useTags(
       editedCount,
       outside,
     };
-  }, [sources, fields, selected, singleKey, imageFilter, imageBasket]);
+  }, [
+    sources,
+    allImages,
+    baseImages,
+    counts,
+    activeTool,
+    fields,
+    selected,
+    singleKey,
+    imageFilter,
+    imageBasket,
+  ]);
   function handleToggleFilter(name: 'hasTag' | 'notTag', tag: string) {
     const tags = splitTags(fields[name]);
     const key = tagFilterKey(tag);
@@ -143,7 +170,7 @@ export function useTags(
     visibleTags,
     targets,
     counts,
-    commonTags: [...common].filter(([, n]) => n === targets.length).map(([t]) => t),
+    commonTags,
     vocabulary,
     frequencies,
     vocabularyError: vocabularyMatch.error,

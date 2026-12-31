@@ -499,6 +499,27 @@ class TagAuditTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), before)
         self.assertEqual(Run.load(self.run.directory).data['tag_audit']['batches'], [])
 
+    def test_manifest_failure_restores_audit_decisions_and_related_findings(self):
+        finding = next(f for f in self.check() if f['category'] == 'count')
+        path = self.run.tag_file(self.candidate['tag'])
+
+        def check_rollback(request):
+            caption = path.read_bytes()
+            before = Run.load(self.run.directory).data
+            with patch.object(self.run, 'save', side_effect=OSError('simulated manifest failure')):
+                with self.assertRaises(OSError):
+                    edit_audit(self.run, request)
+            self.assertEqual(path.read_bytes(), caption)
+            self.assertEqual(self.run.data['sources'], before['sources'])
+            self.assertEqual(self.run.data['tag_audit'], before['tag_audit'])
+
+        check_rollback({'action': 'ignore_audit', 'ids': [finding['id']]})
+        apply = {'action': 'apply_audit', 'ids': [finding['id']]}
+        check_rollback(apply)
+        edit_audit(self.run, apply)
+        batch = self.run.data['tag_audit']['batches'][-1]
+        check_rollback({'action': 'undo_audit', 'batch': batch['id']})
+
     def test_http_check_apply_ignore_undo_and_progress(self):
         server = make_server(self.run.directory, 0)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -526,21 +547,37 @@ class TagAuditTests(unittest.TestCase):
                 time.sleep(.02)
             self.assertEqual(job['status'], 'complete', job)
         self.assertEqual(caption.read_bytes(), original)
-        audit = session.get(url + '/api/state', timeout=5).json()['tag_audit']
+        state = session.get(url + '/api/state?compact=1', timeout=5).json()
+        audit = state['tag_audit']
         self.assertEqual(audit['options']['concurrency'], 2)
         self.assertEqual({f['tag'] for f in audit['findings']},
                          {'1girl', 'solo', 'full body', 'lower body', 'virtual youtuber'})
         ids = [f['id'] for f in audit['findings']]
-        response = session.post(url + '/api/edit', json={'action': 'apply_audit', 'ids': ids}, timeout=5)
-        self.assertEqual(response.status_code, 200, response.text)
+
+        def decide(action, **data):
+            payload = {'action': action, 'auditVersion': state['auditVersion'], **data}
+            response = session.post(url + '/api/edit', json=payload, timeout=5)
+            self.assertEqual(response.status_code, 200, response.text)
+            return response.json()['result']
+
+        applied = decide('apply_audit', ids=ids)['auditPatch']
+        self.assertEqual(applied['statuses'], dict.fromkeys(ids, 'applied'))
+        self.assertEqual(applied['tags'][0]['tags'], ['blue hair', 'lower body'])
         self.assertEqual(caption.read_text(encoding='utf-8'), 'blue hair, lower body\n')
-        audit = session.get(url + '/api/state', timeout=5).json()['tag_audit']
-        response = session.post(url + '/api/edit', json={'action': 'undo_audit', 'batch': audit['batches'][-1]['id']}, timeout=5)
-        self.assertEqual(response.status_code, 200, response.text)
+        undone = decide('undo_audit', batch=applied['batch']['id'])['auditPatch']
+        self.assertTrue(undone['batch']['undone'])
+        self.assertEqual(undone['statuses'], dict.fromkeys(ids, 'pending'))
         self.assertEqual(caption.read_bytes(), original)
-        response = session.post(url + '/api/edit', json={'action': 'ignore_audit', 'ids': ids}, timeout=5)
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertTrue(all(f['status'] == 'ignored' for f in session.get(url + '/api/state', timeout=5).json()['tag_audit']['findings']))
+        rule = next(f['id'] for f in audit['findings'] if f['category'] == 'rule')
+        others = [i for i in ids if i != rule]
+        ignored = decide('ignore_audit', ids=others)['auditPatch']
+        self.assertEqual(ignored['statuses'], dict.fromkeys(others, 'ignored'))
+        # 其他标签从 TXT 被外部修改时，禁用词仍可忽略，但要通知前端重新获取最新标签。
+        caption.write_bytes(original.rstrip() + b', ribbon\n')
+        self.assertNotIn('auditPatch', decide('ignore_audit', ids=[rule]))
+        fresh = session.get(url + '/api/state', timeout=5).json()
+        self.assertIn('ribbon', fresh['sources'][self.source['id']]['candidates'][0]['tag']['tags'])
+        self.assertEqual(next(f['status'] for f in fresh['tag_audit']['findings'] if f['id'] == rule), 'ignored')
         self.assertEqual(self.caption.read_bytes(), original)
 
     def serve(self, server):

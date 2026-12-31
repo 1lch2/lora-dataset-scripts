@@ -21,6 +21,7 @@ export interface Tag {
   tags: string[];
   ratingTags?: RatingTag[];
   image: string;
+  imageVersion?: string;
   auto_removed: string[];
   restore_raw?: boolean;
   suggestions?: string[];
@@ -33,6 +34,7 @@ export interface Candidate {
   box?: Box;
   tag?: Tag;
   tag_current: boolean;
+  thumbnailVersion?: string;
 }
 export interface Source {
   id: string;
@@ -42,6 +44,8 @@ export interface Source {
   scale: number;
   original_size?: [number, number];
   working_size?: [number, number];
+  originalVersion?: string;
+  workingVersion?: string;
   original_backup?: { original: string; original_size: [number, number] };
   manual_processing?: boolean;
   error?: string;
@@ -89,6 +93,7 @@ export interface RunInfo {
   export_pending?: Record<string, string>;
   tag_edit_undo?: { id: string; mode: 'add' | 'remove' | 'replace'; count: number };
   tag_audit?: TagAuditInfo;
+  auditVersion?: string;
   tagging_options?: { mode: TaggingMode; filters: TaggingFilters };
   datasetLoaded: boolean;
   sources: Record<string, Source>;
@@ -219,7 +224,14 @@ export interface PreviewInfo {
 }
 export interface EditResult {
   ok: boolean;
-  result: { id?: string } & Partial<PreviewInfo>;
+  result: { id?: string; auditPatch?: AuditPatch } & Partial<PreviewInfo>;
+}
+export interface AuditPatch {
+  baseUpdatedAt: RunInfo['updated_at'];
+  updated_at: RunInfo['updated_at'];
+  tags: (TagAuditReference & Pick<Tag, 'tags' | 'operations'> & { ratingTags: RatingTag[] })[];
+  statuses: Record<string, TagAuditFinding['status']>;
+  batch?: TagAuditInfo['batches'][number];
 }
 export interface EditRequest {
   action: string;
@@ -279,6 +291,7 @@ export interface IncrementalReference extends TagAuditReference {
   name: string;
   tags: string[];
   version: string;
+  imageVersion?: string;
 }
 export interface TagAuditActionObservation {
   state: 'yes' | 'no' | 'uncertain' | 'unobservable';

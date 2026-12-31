@@ -59,7 +59,11 @@ def atomic_json(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
     with temporary.open("w", encoding="utf-8") as stream:
-        json.dump(data, stream, ensure_ascii=False, indent=2, allow_nan=False)
+        if path.name == 'manifest.json':
+            # 运行记录包含全部模型分数。一次编码后写入，避免逐项缩进和大量小写入。
+            stream.write(json.dumps(data, ensure_ascii=False, separators=(',', ':'), allow_nan=False))
+        else:
+            json.dump(data, stream, ensure_ascii=False, indent=2, allow_nan=False)
         stream.flush()
         os.fsync(stream.fileno())
     # Windows 的普通读取句柄不共享删除权限，页面轮询可能短暂阻止原子替换。
@@ -88,7 +92,7 @@ def inside(path, root):
 
 def asset(run_dir, relative):
     path = (Path(run_dir) / relative).resolve()
-    if not inside(path, run_dir):
+    if not path.is_relative_to(Path(run_dir).resolve()):
         raise ValueError("路径超出工作目录")
     return path
 

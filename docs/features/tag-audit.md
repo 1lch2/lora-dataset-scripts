@@ -22,7 +22,7 @@ section_aliases:
   换装检查与基准过期: [标准服装描述, 标志性配饰, 明显换款, 服装部位可见性, alternate costume, 双图比较, start_costume_audit, describe_costume, 逐部位原始观察, save_costume_reference]
   原设外套专项: [部分脱下, 模型判断冲突, 外部复核, specialtyRuns, start_specialty_audit, save_specialty_review, save_specialty_scope]
   审核卡片和批量补标确认: [筛选全选, 空结果, 原始判断, 固定批量审核栏]
-  工作标签写入与批次撤销: [apply_audit, ignore_audit, undo_audit]
+  工作标签写入与批次撤销: [apply_audit, ignore_audit, undo_audit, auditPatch, 局部刷新, 忽略卡顿]
 ---
 
 # 标签检查、外部模型筛选与人工审核
@@ -187,6 +187,10 @@ DWPose 使用 OpenPose 身体点位顺序。对单个人物，`_waist_edge` 按�
 [tag_audit.py](../../dataset_pipeline/tag_audit.py) 的 `edit_audit` 通过 [server.py](../../webui/server.py) 接收 `apply_audit`、`ignore_audit` 和 `undo_audit`，与后台任务互斥。忽略仅写入检查记录，应用时将同一图片的变动合并并记录到工作标签操作中。特征定义、参考图、图像版本（标签键、路径、裁框、文件尺寸和修改时间）或相关类别标签变化时，待处理和已忽略结果会过期。参考样本失效、图片变化或所选标签被移除时，需要重新确认参考图和标签。手动补上目标标签后，旧建议无法再应用。图片、相关标签和特征版本一致时，重跑保留忽略决定。此前使用参考图参与推理的待处理结果会过期，原定义可直接重新检查。应用批次仍可从历史撤销。
 
 每个应用批次保存样本前后标签及图像版本。撤销要求图片和当前标签仍与该批次应用后快照一致。有后续编辑时拒绝覆盖，可以先撤销后续批次。写入异常会尝试恢复受影响 TXT 与记录。导入来源图片和 TXT 不写入。[标签编辑的单步撤销](review-app.md#标签撤销)由另一份记录控制。
+
+工作台读取 `/api/state?compact=1` 时省略源图、裁框、打标历史及撤销批次的标签快照，完整记录仍保存在磁盘。审核卡片使用[工作区缩略图](review-app.md#工作区缩略图与大图预览)。提交决定时，后端重新读取工作 TXT，校验结果是否有效，只备份本次操作可能改动的记录及文件。
+
+[AuditSnapshot](../../webui/audit_patch.py) 核对页面版本、工作标签和图片状态。状态一致时返回本次决定影响的建议状态、工作标签和批次，[mergeAuditPatch](../../app/src/Pages/TagAuditPage/auditPatch.ts) 更新对应的前端记录。外部修改 TXT、图片变动、参考标签影响其他轮次或页面有并发读取时，工作台重新获取完整状态。
 
 ## 验证入口
 

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { IncrementalReference } from '../../../../api/types';
+import { imageUrlById } from '../../../../review/utils';
 import formStyles from '../../../../components/FormControls/styles.module.css';
 import styles from '../../styles.module.css';
 import type { IncrementalReferencesProps, ReferenceChoice } from './types';
@@ -8,8 +9,12 @@ function keyOf({ source, candidate, version }: ReferenceChoice) {
   return `${source}/${candidate}/${version}`;
 }
 
-function imageUrl({ source, candidate, version }: ReferenceChoice, kind: 'thumbnail' | 'tag') {
-  return `/image?${new URLSearchParams({ source, candidate, kind, v: version })}`;
+function imageUrl(
+  { source, candidate, version, imageVersion }: IncrementalReference,
+  kind: 'thumbnail' | 'tag',
+) {
+  const imageKind = kind === 'thumbnail' && imageVersion ? 'tag_thumbnail' : kind;
+  return imageUrlById(source, imageKind, imageVersion ?? version, candidate);
 }
 
 interface PickerProps {

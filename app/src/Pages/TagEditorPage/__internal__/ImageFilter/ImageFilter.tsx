@@ -59,7 +59,7 @@ export function ImageFilter() {
             }
           >
             <img
-              src={imageUrl(s, 'tag', v.state!.updated_at, c)}
+              src={imageUrl(s, 'tag_thumbnail', v.state!.updated_at, c)}
               alt={`${s.relative} ${CROP_NAMES[c.kind]}`}
               loading='lazy'
             />

@@ -21,8 +21,23 @@ export const splitTags = (value: string) => [
 export const tagFilterKey = (tag: string) => tag.replaceAll('_', ' ').toLowerCase();
 export const tagContains = (tag: string, term: string) => tagFilterKey(tag).includes(term.toLowerCase());
 export const imageKey = (s: Source, c: Candidate) => `${s.id}/${c.id}`;
-export const imageUrl = (s: Source, kind: string, updated: string, c?: Candidate) =>
-  `/image?source=${encodeURIComponent(s.id)}&kind=${kind}&candidate=${encodeURIComponent(c?.id || '')}&v=${updated}`;
+export function imageUrlById(source: string, kind: string, version: string, candidate = '') {
+  return `/image?source=${encodeURIComponent(source)}&kind=${kind}&candidate=${encodeURIComponent(candidate)}&v=${encodeURIComponent(version)}`;
+}
+
+/**
+ * 工作标签变动不影响图片。打标图使用生成时的图片版本，当前裁框预览则跟随底图和选框。
+ */
+export function imageUrl(source: Source, kind: string, updated: string, candidate?: Candidate) {
+  let version: string | undefined;
+  if (kind === 'tag' || kind === 'tag_thumbnail') {
+    version = candidate?.tag?.imageVersion;
+    if (!version) kind = 'tag';
+  } else if (kind === 'original') version = source.originalVersion;
+  else if (kind === 'working' || (kind === 'thumbnail' && !candidate)) version = source.workingVersion;
+  else version = candidate?.thumbnailVersion;
+  return imageUrlById(source.id, kind, version ?? updated, candidate?.id);
+}
 export function sortedCounts(counts: Map<string, number>, by: string, order: string) {
   return [...counts].sort((a, b) => {
     const alpha = a[0].localeCompare(b[0], 'en');

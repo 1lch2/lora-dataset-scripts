@@ -17,7 +17,7 @@ from PIL import Image, ImageOps
 from dataset_pipeline.audit_geometry import needs_detection
 from dataset_pipeline.audit_evidence import resume_key
 from dataset_pipeline.vision import model_cache
-from dataset_pipeline.core import DANBOORU_DATES, DEFAULTS, Run, asset, caption_tags, digest, is_rating_tag, run_lock
+from dataset_pipeline.core import DANBOORU_DATES, DEFAULTS, Run, asset, caption_tags, digest, run_lock
 from dataset_pipeline.costume_audit import prepare_costume_reference, validate_costume_description
 from dataset_pipeline.datasets import (
     add_incremental, discard_incremental_redo, incremental_info, resume_incremental,
@@ -50,7 +50,9 @@ from tools.scunet import (DEFAULT_MODEL as DEFAULT_SCUNET_MODEL, batch_directori
                           denoise_options as scunet_options, model_names as scunet_model_names,
                           save_batch_image, scunet_image)
 
+from .audit_patch import AuditSnapshot, working_tags
 from .danbooru import DanbooruWorkspace
+from .review_images import ReviewImages
 from .frontend import DIST, start_frontend, stop_frontend
 from .training import training_request, training_snapshot
 from .detection_models import SSCD_PATH, cleaning_model_status, download_models, model_status
@@ -74,7 +76,8 @@ def export_source_summary(source):
     summary = {key: source[key] for key in ('id', 'group', 'relative', 'scale', 'error') if key in source}
     summary.update(active=True, candidates=[])
     for candidate in source['candidates']:
-        sample = {key: candidate[key] for key in ('id', 'kind', 'status', 'tag_current')}
+        sample = {key: candidate[key] for key in ('id', 'kind', 'status', 'tag_current', 'thumbnailVersion')
+                  if key in candidate}
         if tag := candidate.get('tag'):
             sample['tag'] = {key: tag[key] for key in ('image', 'tags', 'auto_removed') if key in tag}
         summary['candidates'].append(sample)
@@ -331,7 +334,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
     thumbnail_slots = threading.BoundedSemaphore(2)
     dataset_thumbnails = {}
     crop_previews = {}
-    export_thumbnails = {}
+    review_images = None
+    audit_snapshot = None
     training_scans = {}
 
     def get_training_scan(scan_id):
@@ -349,7 +353,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
             with ImageOps.exif_transpose(image) as oriented:
                 if box is not None:
                     oriented = oriented.crop(validate_box(box, oriented.size))
-                    oriented.thumbnail((128, 128), Image.Resampling.LANCZOS)
+                    oriented.thumbnail((edge, edge), Image.Resampling.LANCZOS)
                 data = io.BytesIO()
                 oriented.convert('RGBA').save(data, format='PNG')
                 return data.getvalue()
@@ -357,6 +361,27 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
     def load_run(folder, *, main=False):
         overrides = {key: template[key] for key in RUNTIME_KEYS} if settings_path else None
         return Run.load(folder, config_overrides=overrides, incremental_id=None if main else incremental_id)
+
+    def index_images(run):
+        images = ReviewImages(run.directory, incremental_id)
+        for source in run.data['sources'].values():
+            images.add_source(source)
+        extra_sources = []
+        if run.base_data is not None:
+            info = incremental_info(run.base_data)
+            if info['redo']:
+                info['previousFiles'] = run.base_data['incremental_files']
+            if not info['hasExport']:
+                extra_sources = [s for s in run.base_data['sources'].values() if s.get('active', True)]
+                for source in extra_sources:
+                    images.add_source(source)
+            info['references'] = incremental_references(run)
+            for item in info['references']:
+                source = run.base_data['sources'][item['source']]
+                candidate = next(c for c in source['candidates'] if c['id'] == item['candidate'])
+                images.add_reference(item, candidate['tag']['image'])
+            run.data['incremental'] = info
+        return images, extra_sources
 
     def check_scope(request):
         requested = request.get('runDir', str(directory))
@@ -637,17 +662,18 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
             return self.headers.get("Host") in (f"127.0.0.1:{self.server.server_port}",
                                                 f"localhost:{self.server.server_port}")
 
-        def reply(self, status, content, content_type="application/json; charset=utf-8"):
+        def reply(self, status, content, content_type="application/json; charset=utf-8", *, cache_image=False):
             body = json.dumps(content, ensure_ascii=False).encode() if isinstance(content, (dict, list)) else content
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", "private, max-age=3600" if cache_image else "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(body)
 
         def do_GET(self):
+            nonlocal review_images, audit_snapshot
             if not self.valid_host():
                 self.reply(403, {"error": "仅允许本地审核地址"})
                 return
@@ -791,23 +817,20 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 elif route.path == "/api/state":
                     with mutex:
                         run = load_run(directory)
+                        compact = parse_qs(route.query).get('compact') == ['1']
+                        images, extra_sources = index_images(run)
+                        snapshot = AuditSnapshot(run) if compact and 'tag_audit' in run.data else None
                         data = run.data
+                        if snapshot:
+                            data['auditVersion'] = snapshot.version
                         data.pop('incremental_batch', None)
                         data.pop('last_incremental', None)
                         data.pop('incremental_files', None)
-                        extra_sources = []
                         if run.base_data is not None:
-                            info = incremental_info(run.base_data)
-                            info['references'] = incremental_references(run)
-                            if info['redo']:
-                                info['previousFiles'] = run.base_data['incremental_files']
-                            if not info['hasExport']:
-                                extra_sources = [s for s in run.base_data['sources'].values() if s.get('active', True)]
-                            data['incremental'] = info
                             for key in ('id', 'directory', 'recursive', 'skipped', 'redo', 'redo_baseline'):
                                 data.pop(key, None)
                         if 'tag_audit' in data or system['model_settings'] is not None:
-                            audit = audit_view(run)
+                            audit = audit_view(run, compact=compact)
                             if system['model_settings'] is not None:
                                 audit.setdefault('findings', [])
                                 audit.setdefault('batches', [])
@@ -829,30 +852,23 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         if batch := data.get('tag_edit_undo'):
                             data['tag_edit_undo'] = {'id': batch['id'], 'mode': batch['mode'],
                                                      'count': len(batch['rows'])}
-                        # 分档页一次展示多张图片，复用本次读取的路径和裁框，避免每张缩略图重读所有工作 TXT。
-                        export_thumbnails.clear()
                         for source in [*data["sources"].values(), *extra_sources]:
                             source['candidates'] = [c for c in source.get('candidates', []) if c['status'] != 'rejected']
+                            if compact:
+                                source.pop('history', None)
                             for candidate in source.get("candidates", []):
-                                if source.get('active', True) and candidate['status'] == 'accepted':
-                                    box = tuple(candidate['box']) if candidate.get('box') else None
-                                    relative = source.get('working' if box else 'original')
-                                    if relative:
-                                        export_thumbnails[directory, source['id'], candidate['id']] = relative, box
+                                if compact:
+                                    candidate.pop('tag_history', None)
+                                    candidate.pop('box_history', None)
                                 candidate["tag_current"] = run.current_tag(source, candidate) if source.get("prepare_key") else False
                                 candidate.pop('contentRating', None)
                                 if tag := candidate.get('tag'):
-                                    tag['ratingTags'] = [t.strip().lower() for t in tag['tags'] if is_rating_tag(t)]
-                                    tag['tags'] = caption_tags(tag['tags'])
-                        if run.base_data is not None:
-                            if extra_sources:
-                                # 首次分档只需样本和状态，不把主数据集的模型分数、编辑历史再次发给页面。
-                                info['baseSources'] = [export_source_summary(s) for s in extra_sources]
-                            for item in info['references']:
-                                source = run.base_data['sources'][item['source']]
-                                candidate = next(c for c in source['candidates'] if c['id'] == item['candidate'])
-                                export_thumbnails[directory, item['source'], item['candidate']] = candidate['tag']['image'], None
-                        self.reply(200, data)
+                                    tag.update(working_tags(tag))
+                        if extra_sources:
+                            # 首次分档只需样本和状态，不把主数据集的模型分数、编辑历史再次发给页面。
+                            data['incremental']['baseSources'] = [export_source_summary(s) for s in extra_sources]
+                        review_images, audit_snapshot = images, snapshot
+                    self.reply(200, data)
                 elif route.path == "/api/job":
                     with mutex:
                         data = dict(job)
@@ -868,43 +884,26 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                                     and asset(directory, c["tag"]["image"]).is_file() for s, c in samples))
                     self.reply(200, data)
                 elif directory is not None and route.path == "/image":
-                    query = parse_qs(route.query)
-                    kind = query.get("kind", ["working"])[0]
-                    folder = directory
-                    if kind == 'thumbnail':
+                    with mutex:
+                        if review_images is None or review_images.scope != (directory, incremental_id):
+                            # 直接打开图片链接时也可使用，首次请求后与其他图片共用索引。
+                            review_images, _ = index_images(load_run(directory))
+                            audit_snapshot = None
+                        images = review_images
+                    kind, path, stat, box, cacheable = images.lookup(route.query)
+                    if kind in ('thumbnail', 'tag_thumbnail'):
                         with thumbnail_slots:
-                            if 'candidate' in query:
-                                with mutex:
-                                    relative, box = export_thumbnails[folder, query['source'][0], query['candidate'][0]]
-                            else:
-                                relative = load_run(folder).locate(query["source"][0])["working"]
-                                box = None
-                            path = asset(folder, relative)
-                            stat = path.stat()
-                            thumbnail = thumbnail_bytes(path, stat.st_mtime_ns, stat.st_size, box)
-                        self.reply(200, thumbnail, "image/png")
-                        return
-                    run = load_run(folder)
-                    if kind == 'tag' and run.base_data is not None and query['source'][0] not in run.data['sources']:
-                        # 原样本只供参考图预览，编辑接口始终使用增量范围。
-                        run = Run(folder, run.base_data)
-                    source = run.locate(query["source"][0])
-                    if kind in ("original", "working"):
-                        relative = source[kind]
+                            edge = 192 if kind == 'tag_thumbnail' else 128
+                            thumbnail = thumbnail_bytes(path, stat.st_mtime_ns, stat.st_size, box, edge)
+                        self.reply(200, thumbnail, "image/png", cache_image=cacheable)
                     elif kind == 'crop':
-                        _, candidate = run.locate(source["id"], query["candidate"][0])
-                        if candidate['status'] != 'accepted' or not candidate.get('box'):
-                            raise ValueError('请选择已接受的裁片')
-                        with Image.open(asset(folder, source['working'])) as image:
+                        with Image.open(path) as image:
                             with ImageOps.exif_transpose(image) as oriented:
-                                with oriented.crop(validate_box(candidate['box'], oriented.size)) as crop:
-                                    self.reply(200, png_bytes(crop.convert('RGBA')), "image/png")
-                        return
+                                with oriented.crop(validate_box(box, oriented.size)) as crop:
+                                    self.reply(200, png_bytes(crop.convert('RGBA')), "image/png", cache_image=cacheable)
                     else:
-                        _, candidate = run.locate(source["id"], query["candidate"][0])
-                        relative = candidate["tag"]["image"]
-                    path = asset(folder, relative)
-                    self.reply(200, path.read_bytes(), mimetypes.guess_type(path.name)[0] or "image/png")
+                        self.reply(200, path.read_bytes(), mimetypes.guess_type(path.name)[0] or "image/png",
+                                   cache_image=cacheable)
                 else:
                     self.reply(404, {"error": "未找到页面"})
             except (ValueError, KeyError, OSError) as error:
@@ -1258,7 +1257,13 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     run = editable_run(data)
                     action = data["action"]
                     if action in ('apply_audit', 'ignore_audit', 'undo_audit'):
+                        can_patch = (audit_snapshot and review_images.scope == (directory, incremental_id)
+                                     and audit_snapshot.matches(run, data) and review_images.unchanged())
                         result = edit_audit(run, data)
+                        if can_patch:
+                            patch = audit_snapshot.patch(run, data)
+                            if patch:
+                                result['auditPatch'] = patch
                     elif action in ('save_local_only', 'save_external_filter', 'save_costume_description_model', 'save_costume_reference',
                                     'save_specialty_scope', 'save_specialty_review'):
                         requested = data.get('runDir')

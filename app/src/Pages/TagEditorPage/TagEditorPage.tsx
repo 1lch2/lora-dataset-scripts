@@ -150,7 +150,6 @@ export function TagEditorPage() {
             </div>
             <div className={styles.grid}>
               {selectionPreview.map(([source, candidate]) => {
-                const url = imageUrl(source, 'tag', v.state!.updated_at, candidate);
                 const label = source.relative + ' · ' + CROP_NAMES[candidate.kind];
                 return (
                   <button
@@ -159,12 +158,16 @@ export function TagEditorPage() {
                     title={label}
                     onClick={() =>
                       v.setPreviewImage(
-                        url,
+                        imageUrl(source, 'tag', v.state!.updated_at, candidate),
                         selectionPreview.map(([s, c]) => imageUrl(s, 'tag', v.state!.updated_at, c)),
                       )
                     }
                   >
-                    <img src={url} alt={label} loading='lazy' />
+                    <img
+                      src={imageUrl(source, 'tag_thumbnail', v.state!.updated_at, candidate)}
+                      alt={label}
+                      loading='lazy'
+                    />
                     <span>{label}</span>
                   </button>
                 );

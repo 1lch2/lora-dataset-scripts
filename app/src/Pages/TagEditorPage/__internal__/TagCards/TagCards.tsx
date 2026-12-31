@@ -82,7 +82,7 @@ export function TagCards() {
                 onClick={() => v.guardDraft(() => v.tags.handleFocus(focused ? undefined : pair))}
               >
                 <img
-                  src={imageUrl(s, 'tag', v.state!.updated_at, c)}
+                  src={imageUrl(s, 'tag_thumbnail', v.state!.updated_at, c)}
                   alt={label}
                   loading='lazy'
                   width={140}
@@ -141,7 +141,9 @@ export function TagCards() {
           <button className='imageButton' data-review-image='' aria-label='查看大图' onClick={handlePreview}>
             <img
               alt={current[0].relative}
-              src={imageUrl(current[0], 'tag', v.state!.updated_at, current[1])}
+              src={
+                v.stage === 'tag' ? imageUrl(current[0], 'tag', v.state!.updated_at, current[1]) : undefined
+              }
             />
           </button>
           {v.tool === 'single' && expanded !== v.tags.singleKey && (

@@ -109,6 +109,14 @@ class DatasetTests(unittest.TestCase):
             return self.post('/api/edit', {'action': 'start_tag', 'tagging': options,
                                            'selections': selections, **kwargs}).status_code
 
+        def current_crop():
+            state = requests.get(self.url + '/api/state?compact=1', timeout=5).json()
+            return next(c for c in state['sources'][sid]['candidates'] if c['id'] == crop['id'])
+
+        def preview(kind, version):
+            params = {**first, 'kind': kind, 'v': version}
+            return requests.get(self.url + '/image', params=params, timeout=5)
+
         with patch('dataset_pipeline.forge.ForgeClient.request', return_value={'models': [MODELS['wd']]}), \
                 patch('dataset_pipeline.forge.ForgeClient.interrogate', return_value={'tag': {'green_hair': .9}}):
             for invalid in (None, [], [first, {'source': sid, 'candidate': 'missing'}]):
@@ -117,8 +125,18 @@ class DatasetTests(unittest.TestCase):
             self.assertEqual(start([first]), 202)
             self.assertEqual(self.finished()['done'], 1)
             self.assertEqual(start([first]), 400)
+            before = current_crop()
             edit = {'action': 'crop', 'source': sid, 'status': 'accepted'}
             self.assertTrue(self.post('/api/edit', {**edit, **first, 'box': [0, 0, 50, 60]}).ok)
+            changed = current_crop()
+            self.assertEqual(preview('thumbnail', before['thumbnailVersion']).status_code, 400)
+            for kind, version, size in [('tag_thumbnail', before['tag']['imageVersion'], (80, 90)),
+                                        ('thumbnail', changed['thumbnailVersion'], (50, 60)),
+                                        ('crop', changed['thumbnailVersion'], (50, 60))]:
+                response = preview(kind, version)
+                response.raise_for_status()
+                with Image.open(io.BytesIO(response.content)) as image:
+                    self.assertEqual(image.size, size)
             new = self.post('/api/edit', {**edit, 'box': [50, 60, 100, 120]}).json()['result']
             second = {'source': sid, 'candidate': new['id']}
             self.assertEqual(start([first, second]), 400)
@@ -319,7 +337,9 @@ class DatasetTests(unittest.TestCase):
         self.assertEqual({s['group'] for s in state['sources'].values() if s['active']}, {'first', 'second'})
         for candidate in state['sources'][source['id']]['candidates']:
             candidate.pop('tag_current')
+            candidate.pop('thumbnailVersion')
         self.assertEqual(state['sources'][source['id']]['candidates'], old)
+        self.assertEqual(Run.load(self.run.directory).data['sources'][source['id']]['candidates'], old)
         added.unlink()
         self.assertEqual(self.post('/api/edit', {'action': 'sync_sources'}).status_code, 202)
         self.finished()

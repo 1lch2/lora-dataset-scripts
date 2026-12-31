@@ -34,6 +34,7 @@ features:
     entrypoints:
       - app/src/Pages/TagAuditPage/TagAuditPage.tsx
       - dataset_pipeline/tag_audit.py
+      - webui/audit_patch.py
       - webui/server.py
   - id: tagging
     name: 独立打标与局部重打、WD 与 PixAI 阈值合并、标签色阶与内容分级
@@ -79,6 +80,7 @@ features:
       - app/src/Pages/HomePage/HomePage.tsx
       - app/src/Pages/CropPage/CropPage.tsx
       - app/src/Pages/TagEditorPage/TagEditorPage.tsx
+      - webui/review_images.py
       - dataset_pipeline/datasets.py
   - id: dataset-cleaning
     name: 数据集清洗、差分对比与推荐保留
