@@ -7,10 +7,8 @@ export interface ToolsRequest {
   directory: string;
   output: string;
   paths: string[];
-  operation: 'resize' | 'reverse' | 'deduplicate';
-  length: number;
-  threshold: number;
-  duplicateMode: 'separate' | 'omit';
+  operation: 'resize' | 'reverse';
+  length?: number;
 }
 export interface ToolsScan {
   directory: string;
@@ -27,8 +25,5 @@ export interface ToolsStatus {
     path: string;
     size: number[];
     resultSize: number[];
-    destination: string | null;
-    duplicate: boolean;
   }[];
-  groups: { keep: string; duplicates: string[] }[];
 }

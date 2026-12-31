@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import mimetypes
@@ -38,7 +39,7 @@ from dataset_pipeline.tag_audit import (AuditRetry, audit_run, audit_view, check
                                         validate_model_options,
                                         validate_options as validate_audit_options)
 from dataset_pipeline.tagging import apply_filters, restore_captions, tag_run, validate_options
-from tools.analysis.job import AnalysisJob
+from tools.cleaning.job import CleaningJob
 from tools.danbooru.client import DanbooruError
 from tools.dataset import DatasetToolsJob, ordinary_path, scan_files, scan_training
 from tools.denoise import decode_upload, denoise_image, open_image, png_bytes, validate_options as validate_denoise_options
@@ -51,7 +52,7 @@ from tools.scunet import (DEFAULT_MODEL as DEFAULT_SCUNET_MODEL, batch_directori
 from .danbooru import DanbooruWorkspace
 from .frontend import DIST, start_frontend, stop_frontend
 from .training import training_request, training_snapshot
-from .detection_models import download_models, model_status
+from .detection_models import SSCD_PATH, cleaning_model_status, download_models, model_status
 from .settings import ROOT, RUNTIME_KEYS, SYSTEM_DEFAULTS, save_settings, settings_info
 
 
@@ -97,14 +98,16 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
     if directory is not None:
         with run_lock(directory):
             Run.load(directory).ensure_tag_files()
-    analysis = AnalysisJob(model_cache())
+    cleaning = CleaningJob(SSCD_PATH)
     dataset_tools = DatasetToolsJob()
     token = secrets.token_urlsafe(24)
     mutex = threading.RLock()
     static = DIST.resolve()
     job = {"id": None, "status": "idle", "action": None, "errors": [], "total": 0, "done": 0}
     audit_stop = threading.Event()
-    template = dict(config if config is not None else Run.load(directory).config if directory else {})
+    if directory is None and config is None:
+        config = {**DEFAULTS, 'forge_dir': ''}
+    template = dict(config if config is not None else Run.load(directory).config)
     # 代理与共享模型属于本机设置，不进入数据集导入模板。
     system = {key: template.pop(key, default) for key, default in SYSTEM_DEFAULTS.items()}
     if config is None:
@@ -117,8 +120,6 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
 
     def crawl(action, data):
         nonlocal crawler
-        if analysis_only:
-            raise ValueError('请使用完整工作台打开图片爬取')
         with mutex:
             if crawler is None:
                 root = Path(settings_path).parent if settings_path else ROOT / '.local'
@@ -127,13 +128,11 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
 
     def detection_models(data, download):
         scope = data.get('scope')
-        if scope not in ('detect', 'pose', 'audit'):
+        if scope not in ('detect', 'audit'):
             raise ValueError('未知的检测模型用途')
         cache = model_cache()
-        if scope == 'pose' and data.get('model_cache'):
-            cache = Path(data['model_cache']).expanduser().resolve()
         proxy = external_proxy()
-        status = model_status(cache, scope == 'pose', proxy)
+        status = model_status(cache, proxy)
         if not status['models']:
             return status
         if scope == 'audit':
@@ -150,7 +149,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     return {**status, 'models': []}
         # 确认前后若代理开关或下载范围变化，前端重新展示本次实际下载信息。
         if download and data.get('confirmed') == status:
-            return download_models(cache, scope == 'pose', proxy)
+            return download_models(cache, proxy)
         return status
 
     def external_model(run):
@@ -169,7 +168,6 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
         return {**models['local'], **limits, 'visual': options.get('visual', True),
                 'forbidden': options.get('forbidden', [])}
 
-    analysis_only = directory is None and config is None
     denoise = {'status': 'idle', 'stage': '', 'errors': [], 'models': [], 'result': None}
     denoise_images = {}
     scunet = {'status': 'idle', 'stage': '', 'errors': [], 'result': None, 'output': None, 'preserveTexture': False,
@@ -214,8 +212,6 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 job.update(status='failed', errors=[str(error)])
 
     def start_denoise(action, data):
-        if analysis_only:
-            raise ValueError('请使用 start-webui.bat 打开去除 GPT 水印')
         options, raw, name = None, None, None
         if action == 'denoise':
             options = validate_denoise_options(data)
@@ -296,8 +292,6 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 job.update(status=status, errors=scunet['errors'])
 
     def start_scunet(data):
-        if analysis_only:
-            raise ValueError('请使用 start-webui.bat 打开图像降噪')
         options = scunet_options(data)
         upload, directories = None, None
         if data.get('mode') == 'batch':
@@ -649,7 +643,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     with mutex:
                         self.reply(200, settings_info({**template, **system}))
                 elif route.path == '/api/session':
-                    self.reply(200, {'token': token, 'analysisOnly': analysis_only,
+                    self.reply(200, {'token': token,
                                      'application': 'dataset-review', 'runDir': str(directory) if directory else None,
                                      'manualWorkflow': True, 'startupConfig': template, 'settingsEnabled': settings_path is not None,
                                      'settingsPath': str(Path(settings_path).resolve()) if settings_path else None,
@@ -661,8 +655,6 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     with mutex:
                         self.reply(200, scunet)
                 elif route.path == '/api/scunet/models':
-                    if analysis_only:
-                        raise ValueError('请使用 start-webui.bat 打开图像降噪')
                     with mutex:
                         config = {**DEFAULTS, **template}
                     try:
@@ -698,13 +690,20 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     self.reply(200, preview, 'image/png')
                 elif route.path == '/api/tools/status':
                     self.reply(200, dataset_tools.status())
-                elif route.path == '/api/analysis/status':
-                    self.reply(200, analysis.status())
-                elif route.path == '/api/analysis/report':
-                    self.reply(200, analysis.report())
-                elif route.path == '/api/analysis/csv':
-                    from tools.analysis.analysis import csv_report
-                    self.reply(200, csv_report(analysis.report()).encode('utf-8-sig'), 'text/csv; charset=utf-8')
+                elif route.path == '/api/cleaning/status':
+                    self.reply(200, cleaning.status())
+                elif route.path == '/api/cleaning/result':
+                    self.reply(200, cleaning.result(parse_qs(route.query)['id'][0]))
+                elif route.path == '/api/cleaning/image':
+                    query = parse_qs(route.query)
+                    with thumbnail_slots:
+                        mime, content = cleaning.image(query['id'][0], int(query['index'][0]), 'thumb' in query)
+                    self.reply(200, content, mime)
+                elif route.path == '/api/cleaning/diff':
+                    query = parse_qs(route.query)
+                    with thumbnail_slots:
+                        image, stats = cleaning.diff(query['id'][0], int(query['a'][0]), int(query['b'][0]))
+                    self.reply(200, {**stats, 'image': 'data:image/png;base64,' + base64.b64encode(image).decode('ascii')})
                 elif route.path == '/api/lora/files':
                     requested = parse_qs(route.query).get('directory', [str(LORA_OUTPUT_DIR)])[0]
                     folder = Path(requested).expanduser().resolve()
@@ -770,14 +769,9 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                                 self.reply(200, thumbnail, 'image/png')
                                 return
                     self.reply(404, {'error': '没有可用的裁片'})
-                elif directory is None and route.path == '/api/state' and not analysis_only:
+                elif directory is None and route.path == '/api/state':
                     self.reply(200, {'version': 1, 'config': {**DEFAULTS, **template}, 'sources': {},
                                      'updated_at': 0, 'datasetLoaded': False})
-                elif directory is None and route.path == '/api/job' and not analysis_only:
-                    with mutex:
-                        self.reply(200, dict(job))
-                elif directory is None:
-                    self.reply(404, {'error':'独立分析模式没有审核数据'})
                 elif route.path == "/api/state":
                     with mutex:
                         run = load_run(directory)
@@ -850,14 +844,14 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             data['stopping'] = audit_stop.is_set()
                         else:
                             data.pop('auditModels', None)
-                    if data.get('action') == 'start_tag' and not data.get('explicitTagging'):
+                    if directory is not None and data.get('action') == 'start_tag' and not data.get('explicitTagging'):
                         run = load_run(directory)
                         samples = [(s, c) for s in run.data["sources"].values() if s.get("active", True)
                                    for c in s["candidates"] if c["status"] == "accepted"]
                         data.update(total=len(samples), done=sum(run.current_tag(s, c)
                                     and asset(directory, c["tag"]["image"]).is_file() for s, c in samples))
                     self.reply(200, data)
-                elif route.path == "/image":
+                elif directory is not None and route.path == "/image":
                     query = parse_qs(route.query)
                     kind = query.get("kind", ["working"])[0]
                     folder = directory
@@ -897,11 +891,13 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
             if not self.valid_host() or self.headers.get("X-Review-Token") != token:
                 self.reply(403, {"error": "审核会话无效，请刷新页面"})
                 return
-            if not self.path.startswith('/api/danbooru/') and self.path not in ("/api/settings", "/api/edit", '/api/analysis/start', '/api/analysis/cancel', '/api/lora/rename',
+            if not self.path.startswith('/api/danbooru/') and self.path not in ("/api/settings", "/api/edit", '/api/lora/rename',
                                  '/api/datasets/select-directory', '/api/datasets/import', '/api/datasets/open',
                                  '/api/datasets/delete', '/api/datasets/copyright',
                                  '/api/datasets/incremental', '/api/datasets/incremental/open',
                                  '/api/datasets/incremental/discard',
+                                 '/api/cleaning/model', '/api/cleaning/download', '/api/cleaning/start',
+                                 '/api/cleaning/save', '/api/cleaning/cancel',
                                  '/api/denoise/start', '/api/denoise/models', '/api/tag-audit/feature',
                                  '/api/scunet/start', '/api/audit/models',
                                  '/api/detection-models/status', '/api/detection-models/download',
@@ -930,6 +926,17 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 if self.path.startswith('/api/detection-models/'):
                     self.reply(200, detection_models(data, self.path.endswith('/download')))
                     return
+                if self.path in ('/api/cleaning/model', '/api/cleaning/download'):
+                    self.reply(200, cleaning_model_status(external_proxy(), self.path.endswith('/download')))
+                    return
+                if self.path.startswith('/api/cleaning/'):
+                    if self.path.endswith('/start') and not cleaning_model_status(external_proxy())['ready']:
+                        raise ValueError('SSCD 模型缺失或校验失败，请重新下载')
+                    actions = {'start': cleaning.start, 'save': cleaning.save, 'cancel': cleaning.cancel}
+                    with mutex:
+                        status = actions[self.path.rsplit('/', 1)[1]](data)
+                    self.reply(202, status)
+                    return
                 if self.path == '/api/audit/models':
                     self.reply(200, {'models': list_audit_models(data, external_proxy())})
                     return
@@ -942,8 +949,6 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     return
                 if self.path == '/api/forge/unload-checkpoint':
                     with mutex:
-                        if analysis_only:
-                            raise ValueError('请从标签检查设置卸载 Forge 模型')
                         if job['status'] == 'running':
                             raise ValueError('已有任务正在运行，请等待完成后再卸载 Forge 模型')
                         ForgeClient({**DEFAULTS, **template}).unload_checkpoint()
@@ -1002,12 +1007,6 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     with mutex:
                         self.reply(200, actions[self.path.rsplit('/', 1)[1]](data))
                     return
-                if self.path == '/api/analysis/start':
-                    self.reply(202, analysis.start(data))
-                    return
-                if self.path == '/api/analysis/cancel':
-                    self.reply(200, analysis.cancel())
-                    return
                 if self.path == '/api/lora/rename':
                     requested = data.get('directory')
                     expected = data.get('changes')
@@ -1020,13 +1019,9 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     self.reply(200, {'ok': True, 'renamed': len(changed)})
                     return
                 if self.path == '/api/datasets/select-directory':
-                    if analysis_only:
-                        raise ValueError('请在审核模式接入数据集')
                     self.reply(200, {'directory': select_dataset_directory()})
                     return
                 if self.path == '/api/datasets/copyright':
-                    if analysis_only:
-                        raise ValueError('请在审核模式管理数据集')
                     with mutex:
                         if job['status'] == 'running':
                             raise ValueError('任务正在运行，完成后可修改数据集设置')
@@ -1037,10 +1032,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     self.reply(200, {'ok': True})
                     return
                 if self.path == '/api/datasets/delete':
-                    if analysis_only:
-                        raise ValueError('请在审核模式管理数据集')
                     with mutex:
-                        if dataset_tools.status()['status'] in ('preparing', 'running'):
+                        if cleaning.busy() or dataset_tools.status()['status'] in ('preparing', 'running'):
                             raise ValueError('数据集工具任务正在运行，完成后可删除数据集')
                         if job['status'] == 'running':
                             raise ValueError('任务正在运行，完成后可删除数据集')
@@ -1054,8 +1047,6 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     self.reply(200, {'ok': True, 'currentDeleted': cleared})
                     return
                 if self.path.startswith('/api/datasets/incremental'):
-                    if analysis_only:
-                        raise ValueError('请在审核模式管理数据集')
                     with mutex:
                         if job['status'] == 'running':
                             raise ValueError('任务正在运行，完成后可处理增量数据')
@@ -1082,8 +1073,6 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     self.reply(200, {'ok': True, 'runDir': requested, 'incremental': info})
                     return
                 if self.path in ('/api/datasets/import', '/api/datasets/open'):
-                    if analysis_only:
-                        raise ValueError('请在审核模式接入数据集')
                     with mutex:
                         if job['status'] == 'running':
                             raise ValueError('任务正在运行，完成后可切换数据集')
@@ -1119,7 +1108,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     self.reply(202, {'ok': True, 'runDir': str(directory)})
                     return
                 if directory is None:
-                    raise ValueError('独立分析模式没有审核数据')
+                    raise ValueError('请先打开数据集')
                 if data.get("action") == "open_workdir":
                     os.startfile(directory)
                     self.reply(200, {"ok": True, "result": {}})
@@ -1323,7 +1312,6 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
         def server_close(self):
             if crawler is not None:
                 crawler.tasks.close()
-            analysis.close()
             super().server_close()
     return ReviewServer(("127.0.0.1", port), Handler)
 

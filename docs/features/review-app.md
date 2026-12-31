@@ -37,8 +37,8 @@ section_aliases:
 
 ## 工作台入口与页签切换
 
-- [app/src/App/App.tsx](../../app/src/App/App.tsx) 从 `/api/session` 获取会话，由 `Workspace` 组合页头、各一级页面与底部状态。顶栏页签由 `ReviewStage` 控制，主页隐藏审核工作区与底部状态。`?analysis` 从“数据集”的分析子页进入。
-- [Header](../../app/src/App/__internal__/Header/Header.tsx) 在加载数据集前或独立分析模式下禁用裁切、打标、标签编辑和标签检查。普通会话从主页进入，顶栏“标签编辑”对应 `tag`。顶栏按样本标签记录显示[导出入口](dataset-utilities.md#训练集导出入口和草稿确认)，是否可导出仍由服务端校验。
+- [app/src/App/App.tsx](../../app/src/App/App.tsx) 从 `/api/session` 获取会话，由 `Workspace` 组合页头、各一级页面与底部状态。顶栏页签由 `ReviewStage` 控制，主页隐藏审核工作区与底部状态。`?cleaning` 直接打开“数据集”的清洗子页。
+- [Header](../../app/src/App/__internal__/Header/Header.tsx) 在加载数据集前禁用裁切、打标、标签编辑和标签检查。普通会话从主页进入，顶栏“标签编辑”对应 `tag`。顶栏按样本标签记录显示[导出入口](dataset-utilities.md#训练集导出入口和草稿确认)，是否可导出仍由服务端校验。
 - [app/src/main.tsx](../../app/src/main.tsx) 挂载 React StrictMode 与 TanStack Query Provider。
 - `app/src/Pages/` 按顶栏一级页签组织，工具的二级页面位于 [DatasetToolsPage](../../app/src/Pages/DatasetToolsPage/DatasetToolsPage.tsx) 下。页面专属组件随页面放在 `__internal__/` 中，可复用组件在平级的 `app/src/components/` 中按组件名分目录，通过各自的 `index.ts` 导出。
 - 顶栏“设置”打开 [Settings](../../app/src/App/__internal__/Settings/Settings.tsx)，可管理 Forge 目录、网络代理和处理参数。持久化、共享设置与代理范围见[启动链的配置说明](launcher.md#通用设置与数据集配置)。
@@ -48,7 +48,7 @@ section_aliases:
 
 ## 首次打开与新手引导
 
-- 首次从主页进入时，[OnboardingTour](../../app/src/App/__internal__/OnboardingTour/OnboardingTour.tsx) 依次标出导入、裁切、打标、单图与批量编辑、标签检查、导出结果的顶栏入口。引导只展示操作说明，不切换工作区、提交编辑或启动任务。直接进入 `?analysis` 时不自动播放，纯分析会话不显示引导入口。
+- 首次从主页进入时，[OnboardingTour](../../app/src/App/__internal__/OnboardingTour/OnboardingTour.tsx) 依次标出导入、裁切、打标、单图与批量编辑、标签检查、导出结果的顶栏入口。引导只展示操作说明，不切换工作区、提交编辑或启动任务。直接进入 `?cleaning` 时不自动播放。
 - 点击“跳过引导”、按 Esc 或完成最后一步后，当前站点的 `localStorage` 记录 `workspace:tourDismissed`。之后可从顶栏“新手引导”重看。浏览器禁止存储时仍可关闭，刷新后可能再次出现。
 
 ## 未保存的草稿与快捷键
@@ -207,4 +207,4 @@ section_aliases:
 
 现有验证入口包括 [test_preprocess.py](../../tests/test_preprocess.py)、[test_tag_editing.py](../../tests/test_tag_editing.py)、[test_datasets.py](../../tests/test_datasets.py)。数据集接入检查使用合成图片，通过本地 HTTP API 核对导入类型、递归范围及重新打开、目录同步、切换、TXT 与审核记录保留。打标传输与导出检查保留原图片字节和文件名。真实模型结果需另行验证。
 
-相关专题包括 [启动链](launcher.md)、[数据集分析](dataset-analysis.md)、[LoRA 文件工具](lora-files.md)。
+相关专题包括 [启动链](launcher.md)、[数据集清洗](dataset-cleaning.md)、[LoRA 文件工具](lora-files.md)。

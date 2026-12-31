@@ -10,7 +10,7 @@ section_aliases:
 
 [返回功能导航](../feature-map.yaml)
 
-[页头](../../app/src/App/__internal__/Header/Header.tsx)在普通工作台和独立分析会话中都提供 LoRA 文件工具。[LoraToolsPage](../../app/src/Pages/LoraToolsPage/LoraToolsPage.tsx) 默认打开“重命名与效果对比”，可从侧栏切换到“提取触发词”。两个子页都无需打开数据集。
+[页头](../../app/src/App/__internal__/Header/Header.tsx)提供 LoRA 文件工具。[LoraToolsPage](../../app/src/Pages/LoraToolsPage/LoraToolsPage.tsx) 默认打开“重命名与效果对比”，可从侧栏切换到“提取触发词”。两个子页都无需打开数据集。
 
 ## 选择目录与刷新文件
 

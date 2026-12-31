@@ -23,7 +23,7 @@ import type { FieldName, PendingChange, ReviewStage, TaskFailure } from './types
 
 const DATASET_STAGES: ReviewStage[] = ['crop', 'tagging', 'tag', 'audit'];
 
-export function useReview(session: SessionInfo, startInAnalysis: boolean) {
+export function useReview(session: SessionInfo, startInCleaning: boolean) {
   const client = useQueryClient();
   const { ensureModels, checkingModels, modelDialog } = useDetectionModels(session.token);
   const settings = useQuery({
@@ -32,12 +32,12 @@ export function useReview(session: SessionInfo, startInAnalysis: boolean) {
     enabled: session.settingsEnabled,
   });
   const [settingsPanel, setSettingsPanel] = useState<{ section: SettingsSection; seed?: SharedModels }>();
-  const [stage, setStage] = useState<ReviewStage>(startInAnalysis ? 'tools' : 'home');
+  const [stage, setStage] = useState<ReviewStage>(startInCleaning ? 'tools' : 'home');
   const [datasetSection, setDatasetSection] = useState<DatasetToolSection>(
-    startInAnalysis ? 'analysis' : 'training',
+    startInCleaning ? 'cleaning' : 'training',
   );
   const [completedExport, setCompletedExport] = useState<CompletedExport>();
-  const [reviewStarted, setReviewStarted] = useState(!startInAnalysis);
+  const [reviewStarted, setReviewStarted] = useState(!startInCleaning);
   const [focusCrop, setFocusCrop] = useState(false);
   const [fields, setFields] = useState(INITIAL_FIELDS);
   const [checks, setChecks] = useState({ matchCase: true, prependTags: false });

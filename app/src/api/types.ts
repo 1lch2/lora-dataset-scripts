@@ -164,7 +164,6 @@ export interface DatasetOpenResult {
 export interface SessionInfo {
   settingsEnabled?: boolean;
   token: string;
-  analysisOnly: boolean;
   loraOutputDir: string;
 }
 export interface LoraRenameChange {

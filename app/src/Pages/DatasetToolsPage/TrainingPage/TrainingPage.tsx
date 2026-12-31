@@ -22,7 +22,7 @@ function estimate(samples: number, batch: number, target: number, interval: numb
   return { steps, epochs, total, rounds };
 }
 
-export function TrainingPage({ active, token, analysisOnly }: TrainingPageProps) {
+export function TrainingPage({ active, token }: TrainingPageProps) {
   const [triggers, setTriggers] = useState(false);
   const [directory, setDirectory] = useState('');
   const [runDir, setRunDir] = useState<string>();
@@ -138,11 +138,9 @@ export function TrainingPage({ active, token, analysisOnly }: TrainingPageProps)
               disabled={busy}
               onChange={(e) => handleDirectory(e.target.value)}
             />
-            {!analysisOnly && (
-              <button type='button' disabled={busy} onClick={() => picker.mutate()}>
-                浏览
-              </button>
-            )}
+            <button type='button' disabled={busy} onClick={() => picker.mutate()}>
+              浏览
+            </button>
             <button className='primary' type='submit' disabled={busy || !directory.trim()}>
               {triggers ? (tags.isPending ? '读取中…' : '读取标签') : scan.isPending ? '扫描中…' : '扫描目录'}
             </button>

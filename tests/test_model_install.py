@@ -33,29 +33,31 @@ class ModelInstallTests(unittest.TestCase):
         reply._content_consumed = True
         return reply
 
-    def test_pose_then_detection_reuses_shared_models_and_respects_proxy(self):
-        status = models.model_status(self.cache, True, self.proxy)
-        self.assertEqual([m['source'] for m in status['models']], ['example/PERSON', 'example/POSE'])
+    def test_detection_reuses_shared_models_and_respects_proxy(self):
+        status = models.model_status(self.cache, self.proxy)
+        self.assertEqual([m['source'] for m in status['models']], ['example/PERSON', 'example/HEAD', 'example/POSE'])
         self.assertTrue(status['proxyEnabled'])
         self.assertFalse(list(self.cache.iterdir()))
         self.assertFalse(self.send.called)
-        models.download_models(self.cache, True, self.proxy)
+        models.download_models(self.cache, self.proxy)
         self.assertEqual([call.args[0].url for call in self.send.call_args_list], [
-            f'https://huggingface.co/example/{name}/resolve/{self.revision}/{name.lower()}'
-            for name in ('PERSON', 'POSE')])
+            f'https://huggingface.co/{model.source}/resolve/{self.revision}/{name}'
+            for model in (models.PERSON, models.HEAD, models.POSE) for name in model.files])
         for call in self.send.call_args_list:
             self.assertEqual(call.kwargs['proxies']['https'], self.proxy)
         self.send.reset_mock()
-        status = models.model_status(self.cache, False, None)
+        head = self.cache / 'hub/models--example--HEAD/snapshots' / self.revision
+        (head / 'config').unlink()
+        status = models.model_status(self.cache, None)
         self.assertFalse(status['proxyEnabled'])
-        self.assertEqual([m['bytes'] for m in status['models']], [len('headconfig')])
+        self.assertEqual([m['bytes'] for m in status['models']], [len('config')])
         with patch.dict(os.environ, {'HTTPS_PROXY': 'http://127.0.0.1:9000'}):
-            self.assertFalse(models.download_models(self.cache, False, None)['models'])
-            self.assertEqual(self.send.call_count, 2)
+            self.assertFalse(models.download_models(self.cache, None)['models'])
+            self.assertEqual(self.send.call_count, 1)
             for call in self.send.call_args_list:
                 self.assertFalse(call.kwargs['proxies'])
         self.send.side_effect = AssertionError('完整缓存无需联网')
-        self.assertFalse(models.download_models(self.cache, False, None)['models'])
+        self.assertFalse(models.download_models(self.cache, None)['models'])
 
     def test_failed_download_never_bypasses_proxy_or_changes_existing_files(self):
         repo = self.cache / 'hub/models--example--HEAD'
@@ -65,11 +67,9 @@ class ModelInstallTests(unittest.TestCase):
         old = repo / 'snapshots' / self.revision / 'head'
         old.parent.mkdir(parents=True)
         old.write_bytes(b'xxxx')
-        models.download_models(self.cache, True, None)
-        self.send.reset_mock()
         self.send.side_effect = requests.exceptions.ProxyError()
         with self.assertRaises(ValueError):
-            models.download_models(self.cache, False, self.proxy)
+            models.download_models(self.cache, self.proxy)
         self.assertEqual(self.send.call_count, 1)
 
         def broken(request, **kwargs):
@@ -80,7 +80,7 @@ class ModelInstallTests(unittest.TestCase):
 
         self.send.side_effect = broken
         with self.assertRaises(ValueError):
-            models.download_models(self.cache, False, None)
+            models.download_models(self.cache, None)
         self.assertEqual(ref.read_bytes(), b'previous')
         self.assertEqual(old.read_bytes(), b'xxxx')
         self.assertFalse(old.with_name('config').exists())

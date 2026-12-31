@@ -1,4 +1,4 @@
-"""按需准备人物、头部和姿势检测的离线权重。"""
+"""按需准备人物、头部、姿势检测和数据集清洗的离线权重。"""
 import hashlib
 import re
 import tempfile
@@ -28,6 +28,10 @@ HEAD = Model('动漫头部检测', 'deepghs/anime_head_detection', '06604feee819
 POSE = Model('DWPose 全身姿势估计', 'yzd-v/DWPose', '1a7144101628d69ee7a3768d1ee3a094070dc388', {
     'dw-ll_ucoco_384.onnx': (134399116, '724f4ff2439ed61afb86fb8a1951ec39c6220682803b4a8bd4f598cd913b1843'),
 })
+SSCD = Model('SSCD 图片副本检测', 'chadloder/sscd-onnx', '9dbf06ea45677a87eec0222520fefa6c146872df', {
+    'sscd_disc_mixup_fp32.onnx': (98152742, 'c3c0732a3113bf29858902431e3fdbf054687e3c6ad621954775797dfc9d656a'),
+})
+SSCD_PATH = Path(__file__).resolve().parents[1] / '.local' / 'sscd' / next(iter(SSCD.files))
 _DOWNLOAD_LOCK = Lock()
 
 
@@ -49,8 +53,8 @@ def _matches(path, size, checksum):
     return stat.st_size == size and _checksum(path, stat.st_ino, stat.st_mtime_ns, stat.st_size) == checksum
 
 
-def _missing(cache, pose_only):
-    for model in ((PERSON, POSE) if pose_only else (PERSON, HEAD, POSE)):
+def _missing(cache):
+    for model in (PERSON, HEAD, POSE):
         base = cache / 'hub' / ('models--' + model.source.replace('/', '--'))
         ref = base / 'refs/main'
         current = ref.read_bytes() if ref.is_file() else b''
@@ -65,10 +69,10 @@ def _missing(cache, pose_only):
             yield model, snapshot, missing, ref
 
 
-def model_status(cache: Path, pose_only: bool, proxy: str | None):
+def model_status(cache: Path, proxy: str | None):
     models = [{'name': model.name, 'source': model.source, 'url': f'https://huggingface.co/{model.source}',
                'bytes': sum(model.files[name][0] for name in missing)}
-              for model, _, missing, _ in _missing(cache, pose_only)]
+              for model, _, missing, _ in _missing(cache)]
     return {'models': models, 'proxyEnabled': bool(proxy)}
 
 
@@ -89,13 +93,30 @@ def _download(session, model, name, target):
         raise ValueError(f'{model.name} 校验失败，请重新下载')
 
 
-def download_models(cache: Path, pose_only: bool, proxy: str | None):
+def cleaning_model_status(proxy: str | None, download=False):
+    size, checksum = SSCD.files[SSCD_PATH.name]
+    with _DOWNLOAD_LOCK:
+        ready = _matches(SSCD_PATH, size, checksum)
+        if download and not ready:
+            SSCD_PATH.parent.mkdir(parents=True, exist_ok=True)
+            with requests.Session() as session, tempfile.TemporaryDirectory(dir=SSCD_PATH.parent) as directory:
+                session.trust_env = False
+                if proxy:
+                    session.proxies.update(http=proxy, https=proxy)
+                target = Path(directory) / SSCD_PATH.name
+                _download(session, SSCD, SSCD_PATH.name, target)
+                target.replace(SSCD_PATH)
+                ready = True
+    return {'ready': ready, 'bytes': size, 'source': SSCD.source, 'proxyEnabled': bool(proxy)}
+
+
+def download_models(cache: Path, proxy: str | None):
     # 多个页面同时确认时，后到的请求重新检查缓存，避免重复消耗流量。
     with _DOWNLOAD_LOCK, requests.Session() as session:
         session.trust_env = False
         if proxy:
             session.proxies.update(http=proxy, https=proxy)
-        for model, snapshot, missing, ref in _missing(cache, pose_only):
+        for model, snapshot, missing, ref in _missing(cache):
             (cache / 'hub').mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=cache / 'hub') as directory:
                 staging = Path(directory)
@@ -109,4 +130,4 @@ def download_models(cache: Path, pose_only: bool, proxy: str | None):
                 ref.parent.mkdir(parents=True, exist_ok=True)
                 (staging / 'main').write_bytes(model.revision.encode())
                 (staging / 'main').replace(ref)
-        return model_status(cache, pose_only, proxy)
+        return model_status(cache, proxy)

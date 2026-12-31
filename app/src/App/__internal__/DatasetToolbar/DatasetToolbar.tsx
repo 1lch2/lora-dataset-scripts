@@ -6,7 +6,7 @@ import type { DatasetToolbarProps } from './types';
 
 export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
   const v = useReviewContext();
-  if (v.session.analysisOnly || !['crop', 'tagging', 'tag', 'audit'].includes(v.stage)) return null;
+  if (!['crop', 'tagging', 'tag', 'audit'].includes(v.stage)) return null;
 
   const path = v.state?.config.input_dir;
   const name = path?.split(/[\\/]/).filter(Boolean).at(-1);

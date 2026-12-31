@@ -98,7 +98,7 @@ class DatasetToolsJob:
     def __init__(self):
         self.lock = threading.RLock()
         self.cancelled = threading.Event()
-        self.state = {'status': 'idle', 'done': 0, 'total': 0, 'errors': [], 'entries': [], 'groups': []}
+        self.state = {'status': 'idle', 'done': 0, 'total': 0, 'errors': [], 'entries': []}
         self.plan = None
 
     def status(self):
@@ -123,19 +123,14 @@ class DatasetToolsJob:
             source = input_directory(data.get('directory'))
             output = output_directory(data.get('output'), source)
             operation = data.get('operation')
-            if operation not in ('resize', 'reverse', 'deduplicate'):
+            if operation not in ('resize', 'reverse'):
                 raise ValueError('未知数据集工具')
             paths = data.get('paths')
             if not isinstance(paths, list) or not paths or any(not isinstance(p, str) for p in paths):
                 raise ValueError('请至少选择一张图片')
-            length, threshold = data.get('length', 1280), data.get('threshold', 10)
-            if type(length) is not int or not 1 <= length <= 16384:
+            length = data.get('length', 1280)
+            if operation == 'resize' and (type(length) is not int or not 1 <= length <= 16384):
                 raise ValueError('短边长度须为 1–16384 的整数')
-            if type(threshold) is not int or not 0 <= threshold <= 64:
-                raise ValueError('哈希距离须为 0–64 的整数')
-            mode = data.get('duplicateMode', 'separate')
-            if mode not in ('separate', 'omit'):
-                raise ValueError('未知重复图处理方式')
             files, seen = [], set()
             for relative in sorted(set(paths)):
                 path = source / relative
@@ -151,14 +146,14 @@ class DatasetToolsJob:
             self.cancelled.clear()
             self.plan = None
             self.state = {'id': secrets.token_hex(12), 'status': 'preparing', 'done': 0,
-                          'total': len(files), 'errors': [], 'entries': [], 'groups': [],
+                          'total': len(files), 'errors': [], 'entries': [],
                           'directory': str(source), 'output': str(output), 'operation': operation}
-            threading.Thread(target=self.prepare, args=(source, output, files, operation, length, threshold, mode), daemon=True).start()
+            threading.Thread(target=self.prepare, args=(source, output, files, operation, length), daemon=True).start()
             return self.status()
 
-    def prepare(self, source, output, files, operation, length, threshold, mode):
+    def prepare(self, source, output, files, operation, length):
         try:
-            records, hashes = [], []
+            records = []
             captions_by_dir = {}
             for index, path in enumerate(files):
                 self.check_cancel()
@@ -171,15 +166,6 @@ class DatasetToolsJob:
                 if operation == 'resize' and min(size) >= length:
                     ratio = length / min(size)
                     result_size = (int(size[0] * ratio), int(size[1] * ratio))
-                if operation == 'deduplicate':
-                    # 与旧去重脚本一致：OpenCV 灰度、INTER_AREA 和 8×8 平均哈希。
-                    import cv2
-                    import numpy as np
-                    decoded = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
-                    if decoded is None:
-                        raise ValueError(f'无法读取图片：{path.name}')
-                    small = cv2.resize(cv2.cvtColor(decoded, cv2.COLOR_BGR2GRAY), (8, 8), interpolation=cv2.INTER_AREA)
-                    hashes.append(sum(int(bit) << i for i, bit in enumerate((small > small.mean()).flat)))
                 folder = path.parent
                 if folder not in captions_by_dir:
                     index_by_stem = {}
@@ -195,36 +181,12 @@ class DatasetToolsJob:
                 if caption:
                     ordinary_path(caption)
                 records.append({'path': path.relative_to(source).as_posix(), 'size': list(size),
-                                'resultSize': list(result_size), 'bytes': path.stat().st_size,
+                                'resultSize': list(result_size),
                                 'fingerprint': fingerprint, 'caption': caption.relative_to(source).as_posix() if caption else None,
-                                'captionFingerprint': file_digest(caption) if caption else None, 'duplicate': False})
+                                'captionFingerprint': file_digest(caption) if caption else None})
                 self.update(done=index + 1)
-            groups, processed = [], set()
-            if operation == 'deduplicate':
-                for i, value in enumerate(hashes):
-                    self.check_cancel()
-                    if i in processed:
-                        continue
-                    indices = [i]
-                    processed.add(i)
-                    for j in range(i + 1, len(hashes)):
-                        self.check_cancel()
-                        if j not in processed and (value ^ hashes[j]).bit_count() <= threshold:
-                            indices.append(j)
-                            processed.add(j)
-                    if len(indices) < 2:
-                        continue
-                    indices.sort(key=lambda k: -records[k]['bytes'])
-                    for j in indices[1:]:
-                        records[j]['duplicate'] = True
-                    groups.append({'keep': records[indices[0]]['path'], 'duplicates': [records[j]['path'] for j in indices[1:]]})
-            for record in records:
-                relative = record['path']
-                if operation == 'deduplicate' and mode == 'separate':
-                    relative = ('duplicates/' if record['duplicate'] else 'kept/') + relative
-                record['destination'] = None if record['duplicate'] and mode == 'omit' else relative
-            self.plan = (source, output, records, operation, length)
-            self.update(status='ready', entries=records, groups=groups)
+            self.plan = (source, output, records, operation)
+            self.update(status='ready', entries=records)
         except InterruptedError as error:
             self.update(status='cancelled', errors=[str(error)])
         except Exception as error:
@@ -241,7 +203,7 @@ class DatasetToolsJob:
             return self.status()
 
     def process(self):
-        source, output, records, operation, length = self.plan
+        source, output, records, operation = self.plan
         try:
             # 所有输入（含标签）先校验，再创建输出，避免过期预览触发部分处理。
             for record in records:
@@ -257,30 +219,29 @@ class DatasetToolsJob:
             copied_captions = set()
             for index, record in enumerate(records):
                 self.check_cancel()
-                if record['destination'] is not None:
-                    path = source / record['path']
-                    destination = output / record['destination']
-                    ordinary_path(destination)
-                    destination.parent.mkdir(parents=True, exist_ok=True)
-                    if operation == 'deduplicate' or (operation == 'resize' and record['size'] == record['resultSize']):
-                        with destination.open('xb') as stream, path.open('rb') as original:
+                path = source / record['path']
+                destination = output / record['path']
+                ordinary_path(destination)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                if operation == 'resize' and record['size'] == record['resultSize']:
+                    with destination.open('xb') as stream, path.open('rb') as original:
+                        shutil.copyfileobj(original, stream)
+                else:
+                    with Image.open(path) as image:
+                        result = ImageOps.exif_transpose(image)
+                        if operation == 'reverse':
+                            result = ImageOps.mirror(result)
+                        else:
+                            result = result.resize(tuple(record['resultSize']), Image.Resampling.LANCZOS)
+                        with destination.open('xb') as stream:
+                            result.save(stream, format=image.format)
+                if record['caption']:
+                    caption_output = destination.with_name(Path(record['caption']).name)
+                    if caption_output not in copied_captions:
+                        ordinary_path(caption_output)
+                        with caption_output.open('xb') as stream, (source / record['caption']).open('rb') as original:
                             shutil.copyfileobj(original, stream)
-                    else:
-                        with Image.open(path) as image:
-                            result = ImageOps.exif_transpose(image)
-                            if operation == 'reverse':
-                                result = ImageOps.mirror(result)
-                            else:
-                                result = result.resize(tuple(record['resultSize']), Image.Resampling.LANCZOS)
-                            with destination.open('xb') as stream:
-                                result.save(stream, format=image.format)
-                    if record['caption']:
-                        caption_output = destination.with_name(Path(record['caption']).name)
-                        if caption_output not in copied_captions:
-                            ordinary_path(caption_output)
-                            with caption_output.open('xb') as stream, (source / record['caption']).open('rb') as original:
-                                shutil.copyfileobj(original, stream)
-                            copied_captions.add(caption_output)
+                        copied_captions.add(caption_output)
                 self.update(done=index + 1)
             self.update(status='complete')
         except InterruptedError as error:

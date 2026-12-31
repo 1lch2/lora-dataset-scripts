@@ -117,7 +117,6 @@ def launch(forge_dir, port, timeout, open_browser=True, frontend_port=None, sett
             response.raise_for_status()
             data = response.json()
             existing = (data.get('manualWorkflow') is True and data.get('settingsEnabled') is True
-                        and not data.get('analysisOnly')
                         and data.get('settingsPath') == str(Path(settings_path).resolve()))
         except (requests.RequestException, ValueError, KeyError, TypeError):
             pass

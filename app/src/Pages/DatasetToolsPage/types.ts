@@ -1,5 +1,5 @@
 export type DatasetToolSection =
-  'training' | 'exports' | 'processing' | 'analysis' | 'scunet' | 'scunetSettings' | 'denoise';
+  'training' | 'exports' | 'processing' | 'cleaning' | 'scunet' | 'scunetSettings' | 'denoise';
 
 export interface CompletedExport {
   jobId: string;

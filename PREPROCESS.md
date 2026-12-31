@@ -7,7 +7,8 @@
 - 安装前请[安装 uv](README.md#安装与启动)。普通版和开发版共用 `.venv-preprocess`，uv 自动准备 Python 3.10 并安装 [requirements-preprocess.txt](requirements-preprocess.txt) 中的依赖。保持它与 Forge、SAM 3 的环境独立。已有环境损坏或版本不符时，先关闭工作台，重命名 `.venv-preprocess`，再运行对应版本的安装脚本。无需修改系统 Python。
 - [启动器](docs/features/launcher.md)默认由 Python 在同一端口提供 API 和 `app/dist/` 中的前端。缺少编译产物时，使用含该目录的完整程序包，或按 [README](README.md) 从源码构建。开发时用 `install-dev-deps.bat` 安装依赖，运行 `start-dev-webui.bat` 启动 API 和 Vite 热更新。首页不加载数据集。导入、手工裁切、编辑与导出都可在 Forge 离线时使用。
 - 顶部“设置”将 Forge、超分、裁框、默认移除标签、共享模型和网络代理等本机选项保存到 `.local/webui.json`，启动时加载。修改设置不会自动重新处理已有图片。项目内置[标签词表](data/tags/README.md)。本机 HTTP 代理默认关闭，预填 `http://127.0.0.1:7890`，用于外部 LLM 请求、获取模型列表、下载检测模型及[图片爬取](docs/features/danbooru.md)的全部 Danbooru 请求，跨数据集生效。
-- 主体识别和标签检查的几何复核离线使用人物检测、头部检测和 DWPose，默认缓存为 `runs/.models/`，与[数据集分析](ANALYSIS.md)共用。已自行配置 `HF_HOME` 时请确保该路径有完整缓存。
+- 主体识别和标签检查的几何复核离线使用人物检测、头部检测和 DWPose，默认缓存为 `runs/.models/`。已自行配置 `HF_HOME` 时请确保该路径有完整缓存。
+- [数据集清洗](docs/features/dataset-cleaning.md)独立使用 CPU 版 SSCD，权重按需下载到 `.local/sscd/`。下载完成后可离线运行。
 - 裁切页启动主体识别时，工作台检查人物、头部和 DWPose 模型（合计约 269 MiB）。构图与角度视觉检查会为缺少可复用检测结果的样本检查这些模型。弹窗只列[缺少的模型文件](docs/model-sources.md)，点击“下载并继续”后按当前网络代理设置从 Hugging Face 下载，校验 SHA-256 后继续原任务。取消不启动任务。启用代理时请留意流量，关闭时若无法直连，可取消后修改网络代理再试。
 - 超分和打标按需连接或启动 Forge Neo，默认 `http://127.0.0.1:7860`。未配置 Forge 时可以先保存模型设置。Forge 根目录应包含 `webui.bat`，填写目录后保存设置会检查已启用的 [WD14 Tagger 插件](https://github.com/1lch2/stable-diffusion-webui-wd14-tagger) 的 Git 来源。启动器读取 `webui-user.bat` 中的静态 `COMMANDLINE_ARGS` 并补充 API 和端口参数。依赖动态脚本时可手动启动带 `--api` 的 Forge。
 - 超分默认使用 `4x-UltraSharpV2` 和 `ScuNET`，混合比例 0.3。打标按选项检查 `wd-eva02-large-tagger-v3`、`pixai-tagger-v1.0` 或两者。连接成功但任务失败时，先核对所选模型是否由对应 API 列出。

@@ -1,5 +1,5 @@
 path_base: repository-root
-scope: 覆盖 WebUI 启动与设置、图片爬取、数据集导入与同步、裁切、打标、标签编辑与视觉检查、训练集导出，以及独立分析、训练估算与角色触发词、批量图片处理、图像降噪、实验性去水印和 LoRA 文件工具的主要调用链。
+scope: 覆盖 WebUI 启动与设置、图片爬取、数据集导入与同步、裁切、打标、标签编辑与视觉检查、训练集导出，以及数据集清洗、训练估算与角色触发词、批量图片处理、图像降噪、实验性去水印和 LoRA 文件工具的主要调用链。
 not_yet_mapped: []
 features:
   - id: danbooru
@@ -80,15 +80,16 @@ features:
       - app/src/Pages/CropPage/CropPage.tsx
       - app/src/Pages/TagEditorPage/TagEditorPage.tsx
       - dataset_pipeline/datasets.py
-  - id: dataset-analysis
-    name: 本地数据集分析
-    keywords: [数据集分析, 离线分析, 分析报告]
-    doc: docs/features/dataset-analysis.md
+  - id: dataset-cleaning
+    name: 数据集清洗、差分对比与推荐保留
+    keywords: [数据集清洗, SSCD, 同图副本, 作品差分, 画质排序, 图片去重, 批量去重, 原地去重]
+    doc: docs/features/dataset-cleaning.md
     entrypoints:
-      - app/src/Pages/DatasetToolsPage/AnalysisPage/AnalysisPage.tsx
-      - app/src/Pages/DatasetToolsPage/AnalysisPage/useAnalysis.ts
-      - tools/analysis/job.py
-      - tools/analysis/analysis.py
+      - app/src/Pages/DatasetToolsPage/CleaningPage/CleaningPage.tsx
+      - app/src/Pages/DatasetToolsPage/CleaningPage/__internal__/Review/Review.tsx
+      - tools/cleaning/job.py
+      - tools/cleaning/engine.py
+      - tools/cleaning/quality.py
   - id: lora-files
     name: LoRA 文件重命名、效果对比提示词与触发词提取
     keywords: [LoRA, 文件工具, LoRA 元数据]

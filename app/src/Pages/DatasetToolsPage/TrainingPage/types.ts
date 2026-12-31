@@ -1,7 +1,6 @@
 export interface TrainingPageProps {
   active: boolean;
   token: string;
-  analysisOnly: boolean;
 }
 
 export interface TrainingScan {

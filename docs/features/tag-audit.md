@@ -34,7 +34,7 @@ section_aliases:
 ## 标签检查入口与检查设置
 
 - [TagAuditPage](../../app/src/Pages/TagAuditPage/TagAuditPage.tsx) 通过与“数据集”页共用的 [SideTabLayout](../../app/src/components/SideTabLayout/SideTabLayout.tsx)，提供错标检查、漏标补充、换装检查、外套专项和检查设置。侧栏图标与顶栏共用 [NavigationIcon](../../app/src/components/NavigationIcon/NavigationIcon.tsx)。漏标和换装共用参考图选择弹窗，补标及删除建议共用应用历史与撤销。
-- [Header](../../app/src/App/__internal__/Header/Header.tsx)：顶栏“标签检查”入口，与“标签编辑”并列，工作台忙碌、独立分析会话或未加载数据集时禁用。
+- [Header](../../app/src/App/__internal__/Header/Header.tsx)：顶栏“标签检查”入口，与“标签编辑”并列，工作台忙碌或未加载数据集时禁用。
 - [AuditSettings](../../app/src/Pages/TagAuditPage/__internal__/AuditSettings/AuditSettings.tsx) 展示当前模型并提供直达[通用设置](launcher.md)的按钮。此页保留禁用标签、错标视觉开关、卸载 Forge 生图模型和外部检查范围。当前数据集禁用标签、包含任一标签和排除任一标签共用 [TagAutocomplete](../../app/src/components/TagAutocomplete/TagAutocomplete.tsx)，按当前数据集的词表版本补全。
 
 [tag_audit.py](../../dataset_pipeline/tag_audit.py) 的 `eligible_samples` 仅选择活跃源图中已接受且标签有效的样本，不受标签编辑页筛选和勾选影响。读取 `tag.image` 对应训练图，由 [image_part](../../dataset_pipeline/composition_evidence.py) 校正 EXIF 并转为 RGB，长边最多 1536 像素。标签检查的工作标签、特征选标和规则输入使用普通训练标签视图。四种 `rating:` 标签可用于打标筛选及外部检查范围控制，不进入检查建议。分级来源见[图片内容分级](tagging.md#图片内容分级)。

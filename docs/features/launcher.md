@@ -29,7 +29,7 @@ section_aliases:
 
 [start-webui.bat](../../start-webui.bat) 切到仓库根目录，检查 Python 3.10 虚拟环境，缺失或不可用时提示对应安装步骤。环境可用时直接执行 `python -m webui` 并透传参数，无需 uv。[start-dev-webui.bat](../../start-dev-webui.bat) 额外传入 `--dev`。[webui/__main__.py](../../webui/__main__.py) 调用 [launcher.py](../../webui/launcher.py) 的 `main`。
 
-`launch` 读取本机设置，检查 Python 服务端口（默认 8765）。已占用时通过 `/api/session` 核对手动工作流、设置已启用、非纯分析会话和设置文件绝对路径。匹配时复用，否则提示更换 `--port`。新服务调用 [server.py](../../webui/server.py) 的 `serve(None, config=...)`，初始不加载数据集。HTTP 路由在 `webui/`，数据集流水线在 `dataset_pipeline/`，独立分析和文件工具在 `tools/`。
+`launch` 读取本机设置，检查 Python 服务端口（默认 8765）。已占用时通过 `/api/session` 核对手动工作流、设置已启用和设置文件绝对路径。匹配时复用，否则提示更换 `--port`。新服务调用 [server.py](../../webui/server.py) 的 `serve(None, config=...)`，初始不加载数据集。HTTP 路由在 `webui/`，数据集流水线在 `dataset_pipeline/`，数据集清洗和文件工具在 `tools/`。
 
 ## 普通模式与开发模式热更新
 
@@ -65,6 +65,6 @@ section_aliases:
 
 [useDetectionModels](../../app/src/review/useDetectionModels.ts) 先请求 `POST /api/detection-models/status`。存在缺项时，[ModelDownloadDialog](../../app/src/App/__internal__/ModelDownloadDialog/ModelDownloadDialog.tsx) 显示来源、下载大小和代理开关。取消会中止原操作，下载失败可在弹窗中重试。
 
-[server.py](../../webui/server.py) 的 `detection_models` 区分[主体识别](crop-processing.md)、[姿势分析](dataset-analysis.md)和[标签检查](tag-audit.md)。姿势分析可指定模型缓存，检查任务按当前数据集及重试样本判断是否需要本地检测。提交 `POST /api/detection-models/download` 后重新核对缺失范围与代理开关，信息变化时返回新状态供再次确认。
+[server.py](../../webui/server.py) 的 `detection_models` 区分[主体识别](crop-processing.md)和[标签检查](tag-audit.md)。检查任务按当前数据集及重试样本判断是否需要本地检测。提交 `POST /api/detection-models/download` 后重新核对缺失范围与代理开关，信息变化时返回新状态供再次确认。[数据集清洗](dataset-cleaning.md)使用独立的 SSCD 下载入口。
 
 [detection_models.py](../../webui/detection_models.py) 从[固定上游版本](../model-sources.md)下载缺失或校验不符的文件，按模型校验 SHA-256 后写入缓存。关闭代理时直连。[test_model_install.py](../../tests/test_model_install.py) 覆盖共享缓存、代理与下载失败时的文件保护。

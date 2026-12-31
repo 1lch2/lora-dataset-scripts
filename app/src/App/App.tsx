@@ -32,8 +32,7 @@ function handleStepperHover({ target, clientY }: PointerEvent<HTMLDivElement>) {
 }
 
 function Workspace({ session }: WorkspaceProps) {
-  const startInAnalysis = session.analysisOnly || new URLSearchParams(location.search).has('analysis');
-  const review = useReview(session, startInAnalysis);
+  const review = useReview(session, new URLSearchParams(location.search).has('cleaning'));
   const [auditModelSlot, setAuditModelSlot] = useState<HTMLSpanElement | null>(null);
   const draftDialog = useRef<HTMLDialogElement>(null);
   const cropDialog = useRef<HTMLDialogElement>(null);
@@ -57,7 +56,7 @@ function Workspace({ session }: WorkspaceProps) {
         {review.modelDialog && <ModelDownloadDialog {...review.modelDialog} />}
         <DatasetToolbar modelSlotRef={setAuditModelSlot} />
         <HomePage />
-        {!session.analysisOnly && <DanbooruPage />}
+        <DanbooruPage />
         <div className='appShell' hidden={review.stage === 'home' || review.stage === 'danbooru'}>
           <DatasetToolsPage />
           <LoraToolsPage

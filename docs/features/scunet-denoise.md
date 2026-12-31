@@ -10,7 +10,7 @@ section_aliases:
 
 [返回功能导航](../feature-map.yaml)
 
-[数据集工具](../../app/src/Pages/DatasetToolsPage/DatasetToolsPage.tsx)在普通工作台提供“图像降噪”和“降噪设置”，无需导入数据集。独立分析会话禁用这两个页签。使用预缩放和 L0 的单图处理见[去除 GPT 水印](image-denoise.md)。
+[数据集工具](../../app/src/Pages/DatasetToolsPage/DatasetToolsPage.tsx)在普通工作台提供“图像降噪”和“降噪设置”，无需导入数据集。使用预缩放和 L0 的单图处理见[去除 GPT 水印](image-denoise.md)。
 
 ## 降噪设置与模型列表
 

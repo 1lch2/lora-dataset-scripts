@@ -1,12 +1,17 @@
 # LoRA 数据工作台 · 检测模型来源
 
-下表列出工作台用到的三个 ONNX 模型。点击权重文件名可查看本版采用的固定版本，点击发布账号可查看对应的上传记录。工作台使用上游原始权重，未重新训练、转换或量化。
+下表列出工作台用到的四个 ONNX 模型。点击权重文件名可查看本版采用的固定版本，点击发布账号可查看对应的上传记录。工作台使用上游原始权重，未重新训练、转换或量化。
 
 | 用途 | 上游仓库 | 权重文件 | 发布账号 |
 | --- | --- | --- | --- |
 | 动漫人物检测 | [DeepGHS / anime_person_detection](https://huggingface.co/deepghs/anime_person_detection) | [person_detect_v1.1_m/model.onnx](https://huggingface.co/deepghs/anime_person_detection/blob/e39c744c22432ad01f91dd254fe2b02c8d878b8c/person_detect_v1.1_m/model.onnx) | [narugo1992](https://huggingface.co/deepghs/anime_person_detection/commit/bc09e0eb4e9f942f25caf123a245603045b61e6c) |
 | 动漫头部检测 | [DeepGHS / anime_head_detection](https://huggingface.co/deepghs/anime_head_detection) | [head_detect_v2.0_s/model.onnx](https://huggingface.co/deepghs/anime_head_detection/blob/06604feee81983792a57c21081e539c0ae229833/head_detect_v2.0_s/model.onnx) | [narugo1992](https://huggingface.co/deepghs/anime_head_detection/commit/1b784b384f81b5018bc0516536af1adba7e95b68) |
 | 全身姿势估计 | [yzd-v / DWPose](https://huggingface.co/yzd-v/DWPose) | [dw-ll_ucoco_384.onnx](https://huggingface.co/yzd-v/DWPose/blob/1a7144101628d69ee7a3768d1ee3a094070dc388/dw-ll_ucoco_384.onnx) | [yzd-v](https://huggingface.co/yzd-v/DWPose/commit/f7c16a3d45ad3783db41471848c80fbc281cabac) |
+| 图片副本检索 | [SSCD ONNX](https://huggingface.co/chadloder/sscd-onnx) | [sscd_disc_mixup_fp32.onnx](https://huggingface.co/chadloder/sscd-onnx/blob/9dbf06ea45677a87eec0222520fefa6c146872df/sscd_disc_mixup_fp32.onnx) | [chadloder](https://huggingface.co/chadloder/sscd-onnx/commit/9dbf06ea45677a87eec0222520fefa6c146872df) |
+
+## SSCD 数据集清洗
+
+[Meta SSCD](https://github.com/facebookresearch/sscd-copy-detection) 的 `sscd_disc_mixup` 权重由 chadloder 转换为动态批次 FP32 ONNX。[作者确认模型权重采用 MIT](https://github.com/facebookresearch/sscd-copy-detection/issues/12)，许可与署名见[转换仓库的 NOTICE](https://huggingface.co/chadloder/sscd-onnx/blob/9dbf06ea45677a87eec0222520fefa6c146872df/NOTICE)。本机加载路径为 `.local/sscd/sscd_disc_mixup_fp32.onnx`。
 
 ## 动漫人物和头部检测
 
@@ -28,6 +33,7 @@
 
 | 模型 | SHA-256 |
 | --- | --- |
+| sscd_disc_mixup_fp32 | `c3c0732a3113bf29858902431e3fdbf054687e3c6ad621954775797dfc9d656a` |
 | person_detect_v1.1_m | `c80365a98ca8388fd2f01fd5abea0439e92265bceceb048bef38b0849303467c` |
 | head_detect_v2.0_s | `6679f9b71192298bbf174d82e9e5581c3237b0c3dc67deace7cdbf686b070a00` |
 | dw-ll_ucoco_384 | `724f4ff2439ed61afb86fb8a1951ec39c6220682803b4a8bd4f598cd913b1843` |

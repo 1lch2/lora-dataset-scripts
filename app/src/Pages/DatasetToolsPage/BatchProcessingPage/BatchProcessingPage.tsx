@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DisclosureSummary } from '../../../components/DisclosureSummary';
 import formStyles from '../../../components/FormControls/styles.module.css';
 import { Select } from '../../../components/Select';
 import { getAllDatasetList } from '../../../api/client';
@@ -34,8 +33,6 @@ export function BatchProcessingPage({ active, token, currentDirectory }: BatchPr
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [operation, setOperation] = useState<ToolsRequest['operation']>('resize');
   const [length, setLength] = useState(1280);
-  const [threshold, setThreshold] = useState(10);
-  const [duplicateMode, setDuplicateMode] = useState<ToolsRequest['duplicateMode']>('separate');
   const [scanSignature, setScanSignature] = useState('');
   const [previewSignature, setPreviewSignature] = useState('');
   const [previewId, setPreviewId] = useState<string>();
@@ -62,9 +59,7 @@ export function BatchProcessingPage({ active, token, currentDirectory }: BatchPr
     output: output.trim(),
     paths: [...selected].sort(),
     operation,
-    length,
-    threshold,
-    duplicateMode,
+    length: operation === 'resize' ? length : undefined,
   };
   const signature = JSON.stringify(data);
   const preview = useMutation({
@@ -264,7 +259,6 @@ export function BatchProcessingPage({ active, token, currentDirectory }: BatchPr
                 options={[
                   { value: 'resize', label: '按最短边长缩放' },
                   { value: 'reverse', label: '水平镜像翻转' },
-                  { value: 'deduplicate', label: '图片去重' },
                 ]}
               />
             </label>
@@ -282,39 +276,9 @@ export function BatchProcessingPage({ active, token, currentDirectory }: BatchPr
                 </label>
                 <p>保持比例，仅缩小短边达到目标值的图片；较小图片原样复制。</p>
               </>
-            ) : null}
-            {operation === 'reverse' ? (
+            ) : (
               <p>水平镜像另存。TXT 内容保持原样，涉及左右方向的标签请自行复核。</p>
-            ) : null}
-            {operation === 'deduplicate' ? (
-              <>
-                <label>
-                  平均哈希距离阈值
-                  <input
-                    type='number'
-                    min={0}
-                    max={64}
-                    value={threshold}
-                    onChange={(event) => setThreshold(Number(event.target.value))}
-                  />
-                </label>
-                <label>
-                  重复项处理
-                  <Select
-                    value={duplicateMode}
-                    onChange={setDuplicateMode}
-                    options={[
-                      { value: 'separate', label: '分离保存：kept / duplicates' },
-                      { value: 'omit', label: '只导出去重结果' },
-                    ]}
-                  />
-                </label>
-                <p>
-                  沿用旧工具的 8×8
-                  平均哈希与首图分组规则，每组保留文件字节数最大者。阈值越大越宽松；相似不等于完全相同，请核对重复组。
-                </p>
-              </>
-            ) : null}
+            )}
             <label>
               新输出目录
               <input
@@ -361,37 +325,25 @@ export function BatchProcessingPage({ active, token, currentDirectory }: BatchPr
                   disabled={!previewCurrent || busy}
                   onClick={() => execute.mutate()}
                 >
-                  确认另存 {info.entries.filter((entry) => entry.destination !== null).length} 张图片
+                  确认另存 {info.entries.length} 张图片
                 </button>
               ) : null}
               <div className={styles.previewList}>
-                {info.groups.map((group) => (
-                  <details key={group.keep} open>
-                    <DisclosureSummary>保留：{group.keep}</DisclosureSummary>
-                    <ul>
-                      {group.duplicates.map((name) => (
-                        <li key={name}>重复：{name}</li>
-                      ))}
-                    </ul>
-                  </details>
-                ))}
                 {info.entries.length ? (
                   <table>
                     <thead>
                       <tr>
-                        <th>图片</th>
-                        <th>尺寸</th>
-                        <th>输出</th>
+                        <th>相对路径</th>
+                        <th>原图尺寸</th>
+                        <th>输出尺寸</th>
                       </tr>
                     </thead>
                     <tbody>
                       {info.entries.map((entry) => (
                         <tr key={entry.path}>
                           <td>{entry.path}</td>
-                          <td>
-                            {entry.size.join(' × ')} → {entry.resultSize.join(' × ')}
-                          </td>
-                          <td>{entry.destination || '不导出重复项'}</td>
+                          <td>{entry.size.join(' × ')}</td>
+                          <td>{entry.resultSize.join(' × ')}</td>
                         </tr>
                       ))}
                     </tbody>

@@ -5,8 +5,7 @@ section_aliases:
   读取角色触发词的标签频次: [training-tags, 标签统计已过期]
   用标准参考图生成检查点例图提示词: [/api/tools/training-image, /api/tools/training-description, /api/tools/training-triggers, 分析触发词, 角色触发词]
   批量处理的扫描范围和图片勾选: [处理工具, 包含子目录, 仅选择筛选结果]
-  批量去重与保留图片: [图片去重, deduplicate, 哈希距离, 只导出去重结果]
-  短边缩放和水平镜像: [resize, reverse, 镜像翻转]
+  短边缩放和水平镜像: [resize, reverse, 按最短边长缩放, 镜像翻转]
   预览失效、确认另存与取消任务: [/api/tools/preview, /api/tools/execute, /api/tools/cancel, 生成处理预览, DatasetToolsJob, 输入图片或标签已变化, 处理失败]
 ---
 
@@ -18,15 +17,15 @@ section_aliases:
 
 ## 数据集工具与左侧导航切换
 
-[DatasetToolsPage](../../app/src/Pages/DatasetToolsPage/DatasetToolsPage.tsx) 的 `SECTIONS` 定义训练估算、[已导出数据集](dataset-utilities.md)、批量处理、[数据集分析](dataset-analysis.md)、[图像降噪和降噪设置](scunet-denoise.md)及[去除GPT水印（实验性）](image-denoise.md)。独立分析会话禁用 Forge 图像工具及降噪设置。
+[DatasetToolsPage](../../app/src/Pages/DatasetToolsPage/DatasetToolsPage.tsx) 的 `SECTIONS` 定义训练估算、[已导出数据集](dataset-utilities.md)、批量处理、[数据集清洗](dataset-cleaning.md)、[图像降噪和降噪设置](scunet-denoise.md)及[去除GPT水印（实验性）](image-denoise.md)。
 
-[useReview](../../app/src/review/useReview.ts) 保存 `datasetSection`。[App](../../app/src/App/App.tsx) 让独立分析会话或带 `?analysis` 的链接直达分析，其他会话默认选中训练估算。切换子页或顶级页签时工具面板保持挂载。后台打标完成时保留当前工具页，本次弹窗导出成功则选中 `exports` 并传入 `completedExport`。
+[useReview](../../app/src/review/useReview.ts) 保存 `datasetSection`。[App](../../app/src/App/App.tsx) 让带 `?cleaning` 的链接直达清洗页，默认选中训练估算。切换子页或顶级页签时工具面板保持挂载。后台打标完成时保留当前工具页，本次弹窗导出成功则选中 `exports` 并传入 `completedExport`。
 
 [SideTabLayout](../../app/src/components/SideTabLayout/SideTabLayout.tsx) 为数据集和[标签检查](tag-audit.md)提供侧栏与键盘导航，图标与[顶栏](../../app/src/App/__internal__/Header/Header.tsx)共用 [NavigationIcon](../../app/src/components/NavigationIcon/NavigationIcon.tsx) 和[图标定义](../../app/src/components/NavigationIcon/icons.tsx)。
 
 ## 训练估算与每轮步数
 
-[TrainingPage](../../app/src/Pages/DatasetToolsPage/TrainingPage/TrainingPage.tsx) 从已有数据集选择来源或导出目录，也可输入训练集根目录。普通会话支持浏览目录。路径变化清空扫描和标签结果，修改训练参数直接在前端重算。
+[TrainingPage](../../app/src/Pages/DatasetToolsPage/TrainingPage/TrainingPage.tsx) 从已有数据集选择来源或导出目录，也可输入训练集根目录。支持浏览目录。路径变化清空扫描和标签结果，修改训练参数直接在前端重算。
 
 [tools/dataset.py](../../tools/dataset.py) 的 `scan_training` 由 [server.py](../../webui/server.py) 的 `POST /api/tools/training-scan` 调用。只统计一级子目录内直接存放的 PNG、JPG、JPEG、WebP 和 BMP 文件，目录名按下划线分隔的首段须为正整数。根目录图片和无效目录另列，不计入估算。[导出时未分档的图片](dataset-utilities.md#导出设置质量分档和未分档图片)放在根目录，也适用此规则。
 
@@ -57,13 +56,9 @@ section_aliases:
 
 [api.ts](../../app/src/Pages/DatasetToolsPage/BatchProcessingPage/api.ts) 与 [types.ts](../../app/src/Pages/DatasetToolsPage/BatchProcessingPage/types.ts) 定义请求和结果。[server.py](../../webui/server.py) 校验 `/api/tools/scan`、`/api/tools/preview`、`/api/tools/execute`、`/api/tools/cancel` 的 POST 会话令牌，页面激活时轮询 `/api/tools/status`。
 
-### 批量去重与保留图片
-
-[DatasetToolsJob.prepare](../../tools/dataset.py) 按相对路径排序，使用 OpenCV 灰度 8×8 平均哈希。以首张未分组图片为基准，归入与它距离不超过阈值的后续未分组图片，每组保留字节数最大的一张。默认阈值 10，可设 0–64，0 也只表示哈希一致。
-
-[批量处理页](../../app/src/Pages/DatasetToolsPage/BatchProcessingPage/BatchProcessingPage.tsx) 预览每组保留项和重复项。分离保存输出到 `kept/` 与 `duplicates/`，只导出去重结果则跳过重复项。原图保留。只想查看重复统计时可用[数据集分析](dataset-analysis.md#亮度重复图姿势采样和标签统计)，两处的相似度算法不同。
-
 ### 短边缩放和水平镜像
+
+批量处理支持按最短边长缩放和水平镜像翻转。预览按相对路径列出原图尺寸和输出尺寸，确认后另存全部选中图片。查找副本、对比差分和调整保留项请使用[数据集清洗](dataset-cleaning.md)。
 
 [DatasetToolsJob.prepare 与 process](../../tools/dataset.py) 根据[处理参数](../../app/src/Pages/DatasetToolsPage/BatchProcessingPage/BatchProcessingPage.tsx)决定输出。短边目标默认 1280，可设 1–16384。短边达到目标才按比例用 LANCZOS 缩小，尺寸取整数。尺寸不变时按原字节复制，不做模型超分。水平镜像先校正 EXIF 方向再翻转，TXT 原样复制，方向标签需人工复核。
 

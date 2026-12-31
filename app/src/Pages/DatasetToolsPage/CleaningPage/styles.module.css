@@ -1,0 +1,77 @@
+.page {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--review-space-4) var(--review-editor-gutter);
+  gap: var(--review-space-3);
+  overflow: auto;
+}
+.page [role='group'] > button:global(.withIcon) {
+  flex: none;
+}
+.page button:global(.withIcon) svg {
+  flex: none;
+}
+.heading,
+.source,
+.progress {
+  display: flex;
+  gap: var(--review-space-3);
+  align-items: center;
+}
+.heading h2 {
+  font-size: var(--review-text-lg);
+}
+.heading p,
+.progress span {
+  color: var(--color-review-muted);
+}
+.source {
+  max-width: 1280px;
+}
+.source [role='combobox'],
+.source > input {
+  min-width: 0;
+  flex: 1;
+}
+.source label {
+  margin: 0;
+}
+.guide {
+  max-width: 720px;
+  margin-top: var(--review-space-3);
+  padding: var(--review-space-4) var(--review-space-6);
+  border: 1px solid var(--color-review-line);
+  border-radius: var(--review-panel-radius);
+  background: var(--color-review-surface);
+}
+.guide h3 {
+  font-size: var(--review-text-md);
+}
+.guide dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--review-space-3) var(--review-space-6);
+  margin: var(--review-space-4) 0 0;
+}
+.guide dd {
+  margin: 0;
+  color: var(--color-review-muted);
+}
+.progress {
+  max-width: 900px;
+}
+.progress progress {
+  flex: 1;
+  height: var(--review-space-2);
+  accent-color: var(--color-review-accent);
+}
+.message,
+.error {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  max-height: 5em;
+  overflow: auto;
+  flex: none;
+}

@@ -10,7 +10,7 @@ section_aliases:
 
 [返回功能导航](../feature-map.yaml)
 
-[数据集工具](../../app/src/Pages/DatasetToolsPage/DatasetToolsPage.tsx)中的“去除GPT水印（实验性）”针对 gpt-image-2 图像噪点提供单图处理。独立分析会话禁用此页签。普通工作台切换工具时保留图片和参数。批量与双模型融合见[图像降噪](scunet-denoise.md)。
+[数据集工具](../../app/src/Pages/DatasetToolsPage/DatasetToolsPage.tsx)中的“去除GPT水印（实验性）”针对 gpt-image-2 图像噪点提供单图处理。普通工作台切换工具时保留图片和参数。批量与双模型融合见[图像降噪](scunet-denoise.md)。
 
 ## 上传单图与处理限制
 

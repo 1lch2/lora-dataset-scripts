@@ -51,7 +51,7 @@ export function HomePage() {
   const list = useQuery({
     queryKey: ['datasets'],
     queryFn: getAllDatasetList,
-    enabled: !v.session.analysisOnly && v.stage === 'home',
+    enabled: v.stage === 'home',
   });
   const mutation = useMutation({
     mutationFn: (data: DatasetSelection) => {
@@ -226,7 +226,6 @@ export function HomePage() {
     if (dataset.thumbnail === undefined && dataset.runDir === currentRunDir) return fallback;
   }
 
-  if (v.session.analysisOnly) return null;
   return (
     <main
       id='homeView'

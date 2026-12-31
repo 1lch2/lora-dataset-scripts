@@ -1,7 +1,7 @@
 import { SideTabLayout } from '../../components/SideTabLayout';
 import { ExportsPage } from './ExportsPage';
 import { TrainingPage } from './TrainingPage';
-import { AnalysisPage } from './AnalysisPage';
+import { CleaningPage } from './CleaningPage';
 import { DenoisePage } from './DenoisePage';
 import { ScunetPage } from './ScunetPage';
 import { BatchProcessingPage } from './BatchProcessingPage';
@@ -11,7 +11,7 @@ const SECTIONS = [
   { section: 'training', icon: 'calculator', title: '训练估算', tab: 'trainingTab', panel: 'trainingView' },
   { section: 'exports', icon: 'export', title: '已导出数据集', tab: 'exportsTab', panel: 'exportsView' },
   { section: 'processing', icon: 'layers', title: '批量处理', tab: 'processingTab', panel: 'processingView' },
-  { section: 'analysis', icon: 'chart', title: '数据集分析', tab: 'analysisTab', panel: 'analysisView' },
+  { section: 'cleaning', icon: 'dedupe', title: '数据集清洗', tab: 'cleaningTab', panel: 'cleaningView' },
   { section: 'scunet', icon: 'enhance', title: '图像降噪', tab: 'scunetTab', panel: 'scunetView' },
   {
     section: 'scunetSettings',
@@ -34,12 +34,6 @@ export function DatasetToolsPage() {
   const active = v.stage === 'tools';
   const activeSection = active ? v.datasetSection : undefined;
   const token = v.session.token;
-  const tabs = SECTIONS.map((tab) => ({
-    ...tab,
-    disabled:
-      v.session.analysisOnly &&
-      (tab.section === 'scunet' || tab.section === 'scunetSettings' || tab.section === 'denoise'),
-  }));
 
   return (
     <SideTabLayout
@@ -47,15 +41,11 @@ export function DatasetToolsPage() {
       labelledBy='toolsTab'
       navigationLabel='数据集导航'
       hidden={!active}
-      tabs={tabs}
+      tabs={SECTIONS}
       selected={v.datasetSection}
       onSelect={v.setDatasetSection}
     >
-      <TrainingPage
-        token={token}
-        active={activeSection === 'training'}
-        analysisOnly={v.session.analysisOnly}
-      />
+      <TrainingPage token={token} active={activeSection === 'training'} />
       <ExportsPage
         key={v.completedExport?.jobId}
         active={activeSection === 'exports'}
@@ -66,7 +56,11 @@ export function DatasetToolsPage() {
         active={activeSection === 'processing'}
         currentDirectory={v.state?.datasetLoaded ? v.state.config.input_dir : undefined}
       />
-      <AnalysisPage token={token} active={activeSection === 'analysis'} />
+      <CleaningPage
+        token={token}
+        active={activeSection === 'cleaning'}
+        currentDirectory={v.state?.datasetLoaded ? v.state.config.input_dir : undefined}
+      />
       <ScunetPage
         token={token}
         active={activeSection === 'scunet'}

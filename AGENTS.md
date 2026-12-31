@@ -2,13 +2,13 @@
 
 ## 项目基本信息
 
-本项目是用于 Stable Diffusion LoRA 训练素材的本地 WebUI，包含图片处理、人工裁切审核、标签编辑与导出、数据集分析，以及 LoRA 文件工具；不提供旧版数据集处理 CLI。
+本项目是用于 Stable Diffusion LoRA 训练素材的本地 WebUI，包含图片处理、人工裁切审核、标签编辑与导出、数据集清洗，以及 LoRA 文件工具；不提供旧版数据集处理 CLI。
 
 - 前端：React 19、TypeScript、Vite 7、TanStack Query、Tailwind CSS 4 与 CSS Modules，源码位于 `app/src/`。
-- 后端：Python 3.10；`dataset_pipeline/` 仅放数据集处理流水线，`webui/` 管理启动、HTTP 服务与设置，`tools/` 放独立分析、降噪、批量图片工具与 LoRA 文件工具。
-- 模型调用：人物/头部检测与姿势估计由本地模型完成，超分、WD 与 PixAI 打标通过 Forge API 完成。视觉标签检查默认使用本机服务，可选外部模型。独立数据集分析无需 Forge。
+- 后端：Python 3.10；`dataset_pipeline/` 仅放数据集处理流水线，`webui/` 管理启动、HTTP 服务与设置，`tools/` 放数据集清洗、降噪、批量图片工具与 LoRA 文件工具。
+- 模型调用：人物/头部检测与姿势估计由本地模型完成，超分、WD 与 PixAI 打标通过 Forge API 完成。视觉标签检查默认使用本机服务，可选外部模型。数据集清洗使用本机 SSCD CPU ONNX，无需 Forge。
 - 运行方式：Windows 下使用 `start-webui.bat` 由 Python 提供编译后的前端和 API，开发时用 `start-dev-webui.bat` 启动 Vite 热更新。两种模式均按需启动 Forge。脚本和开发命令从仓库根目录执行。
-- Python 包从仓库根目录导入。启动入口为 `python -m webui`，内部分析进程为 `python -m tools.analysis.worker`，SAM 3 独立进程为 `python -m dataset_pipeline.sam_worker`。流水线不反向依赖 WebUI 或独立工具。
+- Python 包从仓库根目录导入。启动入口为 `python -m webui`，SAM 3 独立进程为 `python -m dataset_pipeline.sam_worker`。流水线不反向依赖 WebUI 或独立工具。
 
 ## 功能导航
 
@@ -38,7 +38,7 @@ npm run format --prefix app
 
 Node.js 要求 22.12.0 或更新版本。单独运行 Vite 时，需要已启动 Python API；默认代理 `http://127.0.0.1:8765`，可通过 `REVIEW_API_URL` 调整。构建产物位于 `app/dist/`。
 
-普通模式从 `app/dist/` 加载前端，与 API 共用端口 8765，开发模式另用 Vite 端口 5173。两种模式均接受 `--port`，仅开发模式接受 `--frontend-port`。分析从同一工作台进入。
+普通模式从 `app/dist/` 加载前端，与 API 共用端口 8765，开发模式另用 Vite 端口 5173。两种模式均接受 `--port`，仅开发模式接受 `--frontend-port`。数据集清洗从同一工作台进入。
 
 Python 预处理使用独立的 `.venv-preprocess` 环境，不与 Forge 环境或基础脚本依赖混装。普通模式运行 [install-deps.bat](install-deps.bat)，由 uv 管理 Python 3.10，通过 uv pip 按 [requirements-preprocess.txt](requirements-preprocess.txt) 安装 Python 依赖。源码开发运行 [install-dev-deps.bat](install-dev-deps.bat)，同时通过 npm ci 安装前端依赖。环境准备详见 [PREPROCESS.md](PREPROCESS.md)。
 
@@ -58,4 +58,4 @@ Python 预处理使用独立的 `.venv-preprocess` 环境，不与 Forge 环境�
 
 - [README.md](README.md)：项目概览、启动与 WebUI 使用流程。
 - [PREPROCESS.md](PREPROCESS.md)：预处理环境、配置、裁切审核、打标与导出。
-- [ANALYSIS.md](ANALYSIS.md)：本地数据集分析、报告与离线模型要求。
+- [数据集清洗](docs/features/dataset-cleaning.md)说明差分对比、批量推荐、逐组复核、确认另存和原地去重。

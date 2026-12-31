@@ -3,7 +3,6 @@ import type { ModelDownloadInfo } from '../App/__internal__/ModelDownloadDialog'
 
 export type ModelCheck =
   | { scope: 'detect' }
-  | { scope: 'pose'; model_cache: string }
   | { scope: 'audit'; runDir: string; retryStatus?: string; retrySample?: TagAuditReference };
 
 export interface ModelPrompt {

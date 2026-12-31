@@ -6,7 +6,7 @@ import { Settings } from '../Settings';
 
 export function Header() {
   const v = useReviewContext();
-  const datasetTabDisabled = v.busy || v.session.analysisOnly || !v.state?.datasetLoaded;
+  const datasetTabDisabled = v.busy || !v.state?.datasetLoaded;
   const showExport =
     v.state?.datasetLoaded &&
     v.samples.some(({ tag }) => tag && (!tag.missing_caption || tag.tags.length || tag.ratingTags?.length));
@@ -14,21 +14,19 @@ export function Header() {
     <header className='appHeader'>
       <h1>LoRA 数据工作台</h1>
       <nav className='tabs' role='tablist' aria-label='审核阶段' onKeyDown={handleTabKeys}>
-        {!v.session.analysisOnly ? (
-          <button
-            id='homeTab'
-            role='tab'
-            aria-selected={v.stage === 'home'}
-            aria-controls='homeView'
-            className={v.stage === 'home' ? 'active' : ''}
-            disabled={v.busy}
-            onClick={() => v.handleStage('home')}
-            tabIndex={v.stage === 'home' ? 0 : -1}
-          >
-            <NavigationIcon name='home' />
-            主页
-          </button>
-        ) : null}
+        <button
+          id='homeTab'
+          role='tab'
+          aria-selected={v.stage === 'home'}
+          aria-controls='homeView'
+          className={v.stage === 'home' ? 'active' : ''}
+          disabled={v.busy}
+          onClick={() => v.handleStage('home')}
+          tabIndex={v.stage === 'home' ? 0 : -1}
+        >
+          <NavigationIcon name='home' />
+          主页
+        </button>
         <button
           id='cropTab'
           role='tab'
@@ -107,21 +105,19 @@ export function Header() {
           <NavigationIcon name='lora' />
           LoRA 文件
         </button>
-        {!v.session.analysisOnly && (
-          <button
-            id='danbooruTab'
-            role='tab'
-            aria-selected={v.stage === 'danbooru'}
-            aria-controls='danbooruView'
-            tabIndex={v.stage === 'danbooru' ? 0 : -1}
-            disabled={v.busy}
-            onClick={() => v.handleStage('danbooru')}
-            className={v.stage === 'danbooru' ? 'active' : ''}
-          >
-            <NavigationIcon name='fileDownload' />
-            图片爬取
-          </button>
-        )}
+        <button
+          id='danbooruTab'
+          role='tab'
+          aria-selected={v.stage === 'danbooru'}
+          aria-controls='danbooruView'
+          tabIndex={v.stage === 'danbooru' ? 0 : -1}
+          disabled={v.busy}
+          onClick={() => v.handleStage('danbooru')}
+          className={v.stage === 'danbooru' ? 'active' : ''}
+        >
+          <NavigationIcon name='fileDownload' />
+          图片爬取
+        </button>
       </nav>
       {showExport && (
         <div className='stageActions'>
@@ -137,7 +133,7 @@ export function Header() {
         </div>
       )}
       <div className='ms-auto flex shrink-0 items-center gap-2'>
-        {!v.session.analysisOnly && <OnboardingTour autoStart={v.stage === 'home'} />}
+        <OnboardingTour autoStart={v.stage === 'home'} />
         {v.session.settingsEnabled && <Settings icon={<NavigationIcon name='settings' />} />}
       </div>
     </header>
