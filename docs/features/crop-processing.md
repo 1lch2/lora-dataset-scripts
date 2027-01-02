@@ -1,5 +1,6 @@
 ---
 section_aliases:
+  同步后筛选未识别图片: [未裁切, 单独裁切, 补裁切, 按分辨率超分, 零候选, proposal_version, undetectedSources]
   按尺寸超分与单图倍率调整: [start_upscale, 坐标映射, upscale_source]
   批量主体识别与单图识别: [start_detect, 识别此图主体, detect_source, 重新识别]
   人物检测与头部检测: [DWPose, imgutils, waifuc, 关键点]
@@ -14,6 +15,12 @@ section_aliases:
 
 覆盖裁切页的分步处理、候选生成和 Forge 请求。审核交互及更换完整底图见[审核工作台](review-app.md#裁切主体与恢复原始图)。
 
+## 同步后筛选未识别图片
+
+- 原始素材[同步](review-app.md#数据集栏与同步)后，点击裁切页左侧「未识别」，可再按文件名缩小范围。[数据集栏](../../app/src/App/__internal__/DatasetToolbar/DatasetToolbar.tsx)显示范围内的图片数。先按需超分，再识别主体。超分不会让图片离开列表，识别成功后图片移出，首次识别失败可重试。切换到「待审核」查看生成的裁框。
+- [datasets.detect_source](../../dataset_pipeline/datasets.py) 成功后写入 `proposal_version`，即使没有生成裁框也会记录。普通同步保留未变图的记录，源图重新初始化、裁切主体或恢复原图时清除。单纯调整倍率会清空检测结果，但保留识别过的记录。手动画框和打标均不改变识别记录。
+- [server.py](../../webui/server.py) 的 `is_undetected` 标记有工作图且没有候选版本的活跃源图，随 `/api/state` 返回 `undetected`。[useReview.startCropJob](../../app/src/review/useReview.ts) 在「未识别」下用 `undetectedSources` 提交列表中的源图 ID，空列表禁用两项批量操作。服务端按当前数据集或增量批次校验，拒绝空列表、重复或已失效的选择。其他审核筛选不改变批量范围。
+
 ## 按尺寸超分与单图倍率调整
 
 - [server.py](../../webui/server.py) 的 `process_job` 处理 [DatasetToolbar](../../app/src/App/__internal__/DatasetToolbar/DatasetToolbar.tsx) 发起的 `start_upscale`。按活跃图片逐张比较，只处理默认倍率高于当前倍率的图片。[geometry.default_scale](../../dataset_pipeline/geometry.py) 在底图总像素低于 `1024² × 80%` 时取 1.5 倍，其余取 1 倍。
@@ -22,7 +29,7 @@ section_aliases:
 
 ## 批量主体识别与单图识别
 
-- [useReview.startJob](../../app/src/review/useReview.ts) 先检查检测模型，用户取消时不会提交。[server.py](../../webui/server.py) 的 `/api/edit` 接收 `start_detect`，与超分、打标及导出任务互斥。裁切页工具栏处理原始素材的全部活跃图片，API 也接受 `group` 限定角色。“识别此图主体”发 `source`，优先于分组。完整打标模式仅允许单图且要求 `manual_processing`。
+- [useReview.startJob](../../app/src/review/useReview.ts) 先检查检测模型，用户取消时不会提交。[server.py](../../webui/server.py) 的 `/api/edit` 接收 `start_detect`，与超分、打标及导出任务互斥。裁切页工具栏默认处理原始素材的全部活跃图片，也可[只处理未识别图片](#同步后筛选未识别图片)。API 还接受 `group` 限定角色。“识别此图主体”发 `source`，优先于分组。完整打标模式仅允许单图且要求 `manual_processing`。
 - [datasets.detect_source](../../dataset_pipeline/datasets.py) 在当前工作图上进行 EXIF 转向和 RGB 转换后调用 `vision.analyze`。重识别保留完整图、已审核候选、手动候选及已有裁框编辑或标签的候选，过滤与保留候选 ID 相同或高度重叠的新提案。识别可在未超分时执行，使用本地检测模型。
 - 单张识别或超分失败时，`process_job` 记录源图错误并继续处理其余图片。前端轮询 `/api/job`，结束后刷新数据集列表和工作记录，失败详情见[工作台状态栏](review-app.md#状态栏任务进度与错误详情)。
 

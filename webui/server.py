@@ -84,6 +84,22 @@ def export_source_summary(source):
     return summary
 
 
+def is_undetected(source):
+    # 成功识别但未生成任何裁框时也会写入候选版本，手动改框或调整倍率不改变这段记录。
+    return source.get('active', True) and bool(source.get('working')) and not source.get('proposal_version')
+
+
+def crop_sources(run, group, source_id, undetected_ids):
+    if undetected_ids is not None:
+        sources = [run.locate(sid) for sid in undetected_ids]
+        if any(not is_undetected(s) for s in sources):
+            raise ValueError('所选图片缺少工作图或已识别，请刷新后重试')
+        return sources
+    if source_id is not None:
+        return [run.locate(source_id)]
+    return [s for s in run.data['sources'].values() if s.get('active', True) and (not group or s['group'] == group)]
+
+
 def audit_models(options, routing, target_count):
     """按单轮目标图统计分配数量，任务状态不携带请求配置或凭据。"""
     external_count = len(routing.versions) if routing else 0
@@ -398,7 +414,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
 
     def process_job(action, group=None, source_id=None, tagging=None, audit=None, audit_features=(), audit_retry=None,
                     costume_reference=None, specialty=None, routing=None, export_options=None, feature_batch=None,
-                    tag_selections=None):
+                    tag_selections=None, undetected_ids=None):
         nonlocal incremental_id
         try:
             with run_lock(directory):
@@ -407,9 +423,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     run, errors = import_sources(run.config)
                 elif action in ('start_upscale', 'start_detect'):
                     errors = []
-                    sources = ([run.locate(source_id)] if source_id is not None else
-                               [s for s in run.data['sources'].values() if s.get('active', True)
-                                and (not group or s['group'] == group)])
+                    sources = crop_sources(run, group, source_id, undetected_ids)
                     if action == 'start_upscale':
                         sources = [s for s in sources if default_scale(s['original_size']) > s['scale']]
                     with mutex:
@@ -516,6 +530,15 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 raise ValueError('角色范围无效')
             if source_id is not None and (action != 'start_detect' or not isinstance(source_id, str) or not source_id):
                 raise ValueError('单图识别参数无效')
+            undetected_ids = None
+            if request and 'undetectedSources' in request:
+                if action not in ('start_upscale', 'start_detect') or source_id is not None or group is not None:
+                    raise ValueError('未识别图片范围只能单独用于批量超分或识别')
+                undetected_ids = request['undetectedSources']
+                if (not isinstance(undetected_ids, list) or not undetected_ids
+                        or any(not isinstance(sid, str) or not sid for sid in undetected_ids)
+                        or len(set(undetected_ids)) != len(undetected_ids)):
+                    raise ValueError('请选择有效的未识别图片')
             if job["status"] == "running":
                 if action == "sync_sources":
                     return
@@ -618,15 +641,14 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         # 返回任务已开始前清除上一轮失败，避免后台准备图片时页面读到旧记录。
                         first_feature = audit_features[0]['id'] if audit_features else None
                         clear_previous_audit_failures(run, category, first_feature)
-                sources = ([run.locate(source_id)] if source_id is not None else
-                           [s for s in run.data["sources"].values() if s.get("active", True)
-                            and (action not in ('start_upscale', 'start_detect') or not group or s['group'] == group)])
                 if action in ('start_upscale', 'start_detect'):
+                    sources = crop_sources(run, group, source_id, undetected_ids)
                     if run.config.get('crop_mode') == 'prepared' and not (source_id and sources[0].get('manual_processing')):
                         raise ValueError('完整打标数据集保留导入尺寸，无需超分或识别')
                     if not sources:
                         raise ValueError('所选范围没有可用图片')
                 if action in ('start_tag', 'export'):
+                    sources = [s for s in run.data['sources'].values() if s.get('active', True)]
                     if action == 'start_tag' and (tagging is not None or 'selections' in request):
                         tagging = validate_options(tagging)
                         if 'selections' in request:
@@ -654,7 +676,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                        auditSpecialty=specialty['scope_id'] if specialty else None, failedCount=0)
         threading.Thread(target=process_job,
                          args=(action, group, source_id, tagging, audit, audit_features, audit_retry, costume_reference,
-                               specialty, routing, export_options, feature_batch, tag_selections),
+                               specialty, routing, export_options, feature_batch, tag_selections, undetected_ids),
                          daemon=True).start()
 
     class Handler(BaseHTTPRequestHandler):
@@ -853,6 +875,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             data['tag_edit_undo'] = {'id': batch['id'], 'mode': batch['mode'],
                                                      'count': len(batch['rows'])}
                         for source in [*data["sources"].values(), *extra_sources]:
+                            source['undetected'] = is_undetected(source)
                             source['candidates'] = [c for c in source.get('candidates', []) if c['status'] != 'rejected']
                             if compact:
                                 source.pop('history', None)

@@ -1,6 +1,6 @@
 import { revealReviewImage } from '../../../../review/useReviewKeys';
 import { imageUrl } from '../../../../review/utils';
-import { cropStatus } from '../../../../review/useTags';
+import { matchesCropFilter } from '../../../../review/useTags';
 import styles from './styles.module.css';
 import { useReviewContext } from '../../../../review/context';
 import { useEffect, useRef, useState } from 'react';
@@ -70,7 +70,7 @@ export function Library() {
 
       <section id='cropLibrary' className='sourcePanel' hidden={v.stage === 'tag'}>
         <div className={styles.filters} role='group' aria-label='审核状态'>
-          {Object.entries({ all: '全部', pending: '待审核', complete: '已完成', error: '异常' }).map(
+          {Object.entries({ all: '全部', pending: '待审核', complete: '无待审', error: '异常' }).map(
             ([value, label]) => (
               <button
                 key={value}
@@ -78,12 +78,21 @@ export function Library() {
                 aria-pressed={v.fields.cropStatus === value}
                 onClick={() => v.handleField('cropStatus', value)}
               >
-                {label}{' '}
-                {value === 'all'
-                  ? v.tags.searched.length
-                  : v.tags.searched.filter((s) => cropStatus(s) === value).length}
+                {label} {v.tags.searched.filter((s) => matchesCropFilter(s, value)).length}
               </button>
             ),
+          )}
+          {v.state?.config.crop_mode !== 'prepared' && (
+            <button
+              className={styles.undetected}
+              type='button'
+              disabled={v.busy}
+              aria-pressed={v.undetectedOnly}
+              title='当前底图未成功执行过主体识别。已识别但未生成裁框的图片不在此列。'
+              onClick={() => v.handleField('cropStatus', 'undetected')}
+            >
+              未识别 {v.tags.searched.filter((s) => s.undetected).length} · 仅对筛选结果超分和识别
+            </button>
           )}
         </div>
         <div className='sourceHeading'>

@@ -134,6 +134,7 @@ def incremental_info(data):
 
 def _initialize_image(source, fingerprint, original, size):
     full = {'id': 'full', 'kind': 'full', 'box': None, 'aliases': [], 'status': 'accepted'}
+    source.pop('proposal_version', None)
     source.update(fingerprint=fingerprint, original=original, working=original, scale=1,
                   original_size=size, working_size=size, prepare_key=digest([fingerprint, 'import-v1']),
                   candidates=[full], detection={'persons': [], 'heads': []}, notes=[])
@@ -549,7 +550,7 @@ def _reconcile_sources(run, removed, scanned):
                 # 增量图片的原始来源可能已经迁走，直接复用原始工作副本。
                 original = source.pop('original_backup', source)
                 _initialize_image(source, source['fingerprint'], original['original'], original['original_size'])
-                for key in ('history', 'person_index', 'scale_override', 'proposal_version', 'error'):
+                for key in ('history', 'person_index', 'scale_override', 'error'):
                     source.pop(key, None)
             else:
                 continue
@@ -750,7 +751,7 @@ def replace_source_image(run, source, box=None, restore=False):
                   prepare_key=digest([source['fingerprint'], original, 'subject-base-v1']),
                   candidates=[{'id': 'full', 'kind': 'full', 'box': None, 'aliases': [], 'status': 'accepted'}],
                   detection={'persons': [], 'heads': []}, notes=['处理底图已重置，请重新识别、裁切和打标。'])
-    for key in ('person_index', 'scale_override', 'error'):
+    for key in ('person_index', 'scale_override', 'proposal_version', 'error'):
         source.pop(key, None)
     run.save()
 

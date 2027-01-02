@@ -101,7 +101,13 @@ export function CropEditor() {
   });
   return (
     <main id='cropView' role='tabpanel' aria-labelledby='cropTab' hidden={v.stage !== 'crop'}>
-      {!v.source && <p className='emptyState'>当前条件下没有图片，请调整左侧筛选。</p>}
+      {!v.source && (
+        <p className='emptyState'>
+          {v.undetectedOnly
+            ? '当前范围内没有未识别的图片。可切换到「待审核」查看裁框，或选择「全部」查看识别结果。'
+            : '当前条件下没有图片，请调整左侧筛选。'}
+        </p>
+      )}
       <section className='editor' hidden={!v.source}>
         <div className='editorHeading'>
           <div className='sourceHeadingInfo'>
@@ -282,7 +288,9 @@ export function CropEditor() {
                 </button>
               </>
             ) : (
-              <p className='hint'>暂无主体识别结果，请先识别此图主体。</p>
+              <p className='hint'>
+                {v.source?.undetected ? '尚未识别此图主体。' : '当前没有可选主体，可查看检测提示或手动画框。'}
+              </p>
             )}
           </details>
           <details>

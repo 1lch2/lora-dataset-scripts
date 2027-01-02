@@ -3,9 +3,14 @@ import type { FieldName, ReviewFields } from './types';
 import type { Source, TagImage } from '../api/types';
 import { imageKey, sortedCounts, splitTags, tagContains, tagFilterKey, tagMatcher } from './utils';
 
-export function cropStatus(source: Source) {
-  if (source.error) return 'error';
-  return source.candidates.some((c) => c.status === 'pending') ? 'pending' : 'complete';
+/**
+ * 识别记录与人工审核状态独立，未识别的图片也可能有手动画的待审框。
+ */
+export function matchesCropFilter(source: Source, filter: string) {
+  if (filter === 'all') return true;
+  if (filter === 'undetected') return source.undetected;
+  if (source.error) return filter === 'error';
+  return filter === (source.candidates.some((c) => c.status === 'pending') ? 'pending' : 'complete');
 }
 
 function countTags(images: TagImage[]) {
@@ -62,9 +67,7 @@ export function useTags(
     outside,
   } = useMemo(() => {
     const searched = sources.filter((s) => s.relative.toLowerCase().includes(fields.search.toLowerCase()));
-    const filteredSources = searched.filter(
-      (s) => fields.cropStatus === 'all' || cropStatus(s) === fields.cropStatus,
-    );
+    const filteredSources = searched.filter((s) => matchesCropFilter(s, fields.cropStatus));
     const positive = splitTags(fields.hasTag),
       negative = splitTags(fields.notTag);
     const visibleTags = baseImages.filter(([, c]) => {

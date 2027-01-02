@@ -13,7 +13,15 @@ export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
   const batch = v.state?.incremental;
   const batchName = batch?.directory.split(/[\\/]/).filter(Boolean).at(-1);
   const type = v.state?.config.crop_mode === 'prepared' ? '图片 + TXT' : '原始素材';
-  const scope = batch ? '本批增量图片' : '当前数据集全部图片';
+  const scope = v.undetectedOnly
+    ? `仅处理未识别的 ${v.processingSources.length} 张`
+    : batch
+      ? '仅本批图片'
+      : '全部图片';
+  const scopeHint = v.undetectedOnly
+    ? '仅处理左侧列表中未识别的图片，受文件名筛选限制。'
+    : `处理${batch ? '本批增量图片' : '当前数据集全部图片'}，不受左侧筛选影响。`;
+  const processingDisabled = v.processing || !v.processingSources.length;
   const errors = v.sources.filter((s) => s.error).length;
   return (
     <section className={`${styles.manager} ${styles.compactManager}`} aria-label='当前数据集与处理'>
@@ -49,12 +57,12 @@ export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
       </div>
       {v.stage === 'crop' && v.state?.datasetLoaded && v.state.config.crop_mode !== 'prepared' ? (
         <div className={styles.processing}>
-          <span className='hint'>{batch ? '仅本批图片' : '全部图片'}</span>
+          <span className='hint'>{scope}</span>
           <div className={styles.processingAction}>
             <button
               id='upscaleDataset'
               type='button'
-              disabled={v.processing || !v.sources.length}
+              disabled={processingDisabled}
               onClick={() => v.handleAction('upscaleDataset')}
             >
               按尺寸超分
@@ -69,7 +77,7 @@ export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
                 ？
               </button>
               <span id='upscaleHelp' role='tooltip' className={formStyles.tooltip}>
-                作用于{scope}，不受筛选影响。总像素不足 1024² × 80% 时放大 1.5
+                {scopeHint}总像素不足 1024² × 80% 时放大 1.5
                 倍。此步骤独立执行，不自动识别主体或生成裁切候选。
               </span>
             </span>
@@ -78,7 +86,7 @@ export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
             <button
               id='detectDataset'
               type='button'
-              disabled={v.processing || !v.sources.length}
+              disabled={processingDisabled}
               onClick={() => v.handleAction('detectDataset')}
             >
               识别主体并生成裁切候选
@@ -93,7 +101,7 @@ export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
                 ？
               </button>
               <span id='detectHelp' role='tooltip' className={formStyles.tooltip}>
-                对{scope}识别主体并生成裁切候选，不受筛选影响。此步骤独立执行，不自动超分或打标。
+                {scopeHint}识别成功后，即使没有生成裁框，也会移出「未识别」列表。此步骤不自动超分或打标。
               </span>
             </span>
           </div>

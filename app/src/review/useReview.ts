@@ -17,7 +17,7 @@ import type {
 } from '../api/types';
 import type { ToastMessage, ToastVariant } from '../components/Toast';
 import { CROP_NAMES, imageKey, splitTags, tagFilterKey } from './utils';
-import { cropStatus, useTags } from './useTags';
+import { matchesCropFilter, useTags } from './useTags';
 import { useDetectionModels } from './useDetectionModels';
 import { INITIAL_FIELDS } from './constants';
 import type { FieldName, PendingChange, ReviewStage, TaskFailure } from './types';
@@ -119,10 +119,12 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
   useEffect(() => {
     if (!source) setFocusCrop(false);
   }, [source]);
+  // 筛选使当前图片移出列表时，下一张图应优先打开自己的待审框。
+  const selectedCandidateId = source?.id === sourceId ? candidateId : undefined;
   const candidate =
-    candidateId === null
+    selectedCandidateId === null
       ? undefined
-      : source?.candidates.find((c) => c.id === candidateId) ||
+      : source?.candidates.find((c) => c.id === selectedCandidateId) ||
         source?.candidates.find((c) => c.status === 'pending') ||
         source?.candidates.find((c) => c.box) ||
         source?.candidates.find((c) => c.id === 'full');
@@ -417,7 +419,7 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
     );
     const si = list.findIndex((s) => s.id === previousSource);
     const nextSource = [...list.slice(si + 1), ...list.slice(0, si)].find(
-      (s) => ['pending', 'all'].includes(fields.cropStatus) && cropStatus(s) === 'pending',
+      (s) => matchesCropFilter(s, fields.cropStatus) && matchesCropFilter(s, 'pending'),
     );
     if (nextSource) {
       setSourceId(nextSource.id);
@@ -559,9 +561,16 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
   const currentPreviewSignature = useRef(previewSignature);
   currentPreviewSignature.current = previewSignature;
   const previewValidSignature = useRef('');
+  const undetectedOnly = fields.cropStatus === 'undetected';
+  const processingSources = undetectedOnly ? tags.filteredSources : sources;
+  function startCropJob(action: 'start_upscale' | 'start_detect') {
+    if (!processingSources.length) return;
+    if (!undetectedOnly) return startJob({ action });
+    return startJob({ action, undetectedSources: processingSources.map((s) => s.id) });
+  }
   const actions: Record<string, () => void | Promise<unknown>> = {
-    upscaleDataset: () => startJob({ action: 'start_upscale' }),
-    detectDataset: () => startJob({ action: 'start_detect' }),
+    upscaleDataset: () => startCropJob('start_upscale'),
+    detectDataset: () => startCropJob('start_detect'),
     detectSource: () => {
       if (!source) return;
       return startJob({ action: 'start_detect', source: source.id });
@@ -742,7 +751,7 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
     if (
       dirty &&
       editingSource &&
-      ((name === 'cropStatus' && value !== 'all' && cropStatus(editingSource) !== value) ||
+      ((name === 'cropStatus' && !matchesCropFilter(editingSource, value)) ||
         (name === 'search' && !editingSource.relative.toLowerCase().includes(value.toLowerCase())))
     )
       return guardDraft(() => setField(name, value));
@@ -820,6 +829,8 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
     previewImage,
     setPreviewImage,
     tags,
+    undetectedOnly,
+    processingSources,
     reviewAdvance,
     stageStatus,
     pending,

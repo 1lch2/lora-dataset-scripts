@@ -127,7 +127,7 @@ section_aliases:
 
 - [CropPage](../../app/src/Pages/CropPage/CropPage.tsx) 组合图片列表与裁切编辑器。[Library](../../app/src/Pages/CropPage/__internal__/Library/Library.tsx) 按筛选后的顺序从 1 编号，在文件名前显示序号。提供工作图缩略图、文件名悬停与复制。
 - [server.py](../../webui/server.py) 的 `/image?kind=thumbnail` 从工作图按需生成长边至多 128 px 的 PNG，限制并发解码并按路径和文件版本缓存。列表请求失败会自动重试一次，仍失败可手动重试。画布继续读取完整工作图。
-- [useTags](../../app/src/review/useTags.ts) 的 `cropStatus` 按异常、待审核、已完成分类。状态与文件名只限制裁切页的列表和连续前进。裁切页使用 [DatasetFilters](../../app/src/components/DatasetFilters/DatasetFilters.tsx)。
+- [useTags](../../app/src/review/useTags.ts) 的 `matchesCropFilter` 按异常、待审核、无待审筛选列表与连续审核范围。原始素材另有[未识别筛选](crop-processing.md#同步后筛选未识别图片)，独立于审核状态。选中时，列表和批量超分、识别范围都受 [DatasetFilters](../../app/src/components/DatasetFilters/DatasetFilters.tsx) 的文件名筛选限制。
 
 ## 工作区缩略图与大图预览
 
