@@ -67,6 +67,14 @@ body:global(.focusCrop) .manager {
   gap: var(--review-space-1);
 }
 
+.jobButton {
+  display: grid;
+}
+
+.jobButton > span {
+  grid-area: 1 / 1;
+}
+
 .manager {
   background: var(--color-review-canvas);
 }

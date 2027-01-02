@@ -3,6 +3,7 @@ section_aliases:
   同步后筛选未识别图片: [未裁切, 单独裁切, 补裁切, 按分辨率超分, 零候选, proposal_version, undetectedSources]
   按尺寸超分与单图倍率调整: [start_upscale, 坐标映射, upscale_source]
   批量主体识别与单图识别: [start_detect, 识别此图主体, detect_source, 重新识别]
+  停止批量超分和主体识别: [停止超分, 停止识别, 停止生成裁切候选, 取消后续请求, stop_crop]
   人物检测与头部检测: [DWPose, imgutils, waifuc, 关键点]
   选择主体和生成裁框候选: [多人图, IoU, select_person, 与完整构图重复]
   裁片何时移除 full body: [full_body_conflict]
@@ -32,6 +33,12 @@ section_aliases:
 - [useReview.startJob](../../app/src/review/useReview.ts) 先检查检测模型，用户取消时不会提交。[server.py](../../webui/server.py) 的 `/api/edit` 接收 `start_detect`，与超分、打标及导出任务互斥。裁切页工具栏默认处理原始素材的全部活跃图片，也可[只处理未识别图片](#同步后筛选未识别图片)。API 还接受 `group` 限定角色。“识别此图主体”发 `source`，优先于分组。完整打标模式仅允许单图且要求 `manual_processing`。
 - [datasets.detect_source](../../dataset_pipeline/datasets.py) 在当前工作图上进行 EXIF 转向和 RGB 转换后调用 `vision.analyze`。重识别保留完整图、已审核候选、手动候选及已有裁框编辑或标签的候选，过滤与保留候选 ID 相同或高度重叠的新提案。识别可在未超分时执行，使用本地检测模型。
 - 单张识别或超分失败时，`process_job` 记录源图错误并继续处理其余图片。前端轮询 `/api/job`，结束后刷新数据集列表和工作记录，失败详情见[工作台状态栏](review-app.md#状态栏任务进度与错误详情)。
+
+## 停止批量超分和主体识别
+
+- 在[裁切页数据集栏](../../app/src/App/__internal__/DatasetToolbar/DatasetToolbar.tsx)启动「按尺寸超分」或「识别主体并生成裁切候选」后，对应按钮变为「停止」。点击后显示「正在停止…」，等待当前请求结束。全量、未识别筛选和增量批次都可停止，单图操作沿用原流程。
+- [useReview](../../app/src/review/useReview.ts) 通过 `/api/edit` 发送 `stop_crop` 和启动时返回的任务 ID。[server.py](../../webui/server.py) 校验数据集、批次、任务类型和 ID，停止分派后续图片。已经提交给 Forge 或进入本地识别的图片继续处理和保存，未开始的图片保留原记录。等待 [Forge 就绪](../../webui/launcher.py)时也可停止等待，不会关闭 Forge。
+- [状态栏](review-app.md#状态栏任务进度与错误详情)依据 `/api/job` 的 `stopping` 和终态 `stopped` 显示进度与结果，已处理数包含失败项，错误详情可单独查看。停止后刷新工作记录和数据集列表。再次启动时按当前范围重新计算，识别剩余图片可用[未识别筛选](#同步后筛选未识别图片)。
 
 ## 人物检测与头部检测
 

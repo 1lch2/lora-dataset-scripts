@@ -5,6 +5,7 @@ import re
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -74,9 +75,14 @@ def forge_console(directory, port):
             pass
 
 
-def ensure_forge(url, directory, timeout):
+def ensure_forge(url, directory, timeout, stop=None):
+    stop = stop or threading.Event()
+    if stop.is_set():
+        return
     if forge_ready(url):
         print(f'复用 Forge API：{url}', flush=True)
+        return
+    if stop.is_set():
         return
     address = urlparse(url)
     if address.hostname not in ('127.0.0.1', 'localhost', '::1') or address.scheme != 'http':
@@ -89,6 +95,8 @@ def ensure_forge(url, directory, timeout):
         forge_arguments(directory)  # Validate before opening a console.
         if os.name != 'nt':
             raise ValueError('自动启动 Forge 的 BAT 脚本仅支持 Windows')
+        if stop.is_set():
+            return
         subprocess.Popen([sys.executable, '-m', 'webui', '--forge-console',
                           '--forge-dir', str(directory), '--port', str(port)],
                          cwd=ROOT, creationflags=subprocess.CREATE_NEW_CONSOLE)
@@ -97,10 +105,13 @@ def ensure_forge(url, directory, timeout):
         print('Forge 端口已被占用，等待已有服务 API 就绪，不启动第二个实例…', flush=True)
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        if stop.is_set():
+            return
         if forge_ready(url):
             print('Forge API 已就绪。', flush=True)
             return
-        time.sleep(2)
+        if stop.wait(2):
+            return
     raise ValueError(f'等待 Forge API 超时：{url}。请检查 Forge 终端日志及 --api 参数；确认端口没有被其他服务占用')
 
 
@@ -132,12 +143,14 @@ def launch(forge_dir, port, timeout, open_browser=True, frontend_port=None, sett
                 stop_frontend(frontend)
         return
     print('正在启动 UI；请在网页中选择数据集，导入后手动执行所需处理。', flush=True)
+    crop_stop = threading.Event()
+
     def setup(selected):
         directory = Path(validate_forge(selected.get('forge_dir', '')))
-        ensure_forge(selected['forge_url'], directory, timeout)
+        ensure_forge(selected['forge_url'], directory, timeout, crop_stop)
 
     serve(None, port, open_browser, frontend_port, config=config,
-          model_setup=setup, settings_path=settings_path)
+          model_setup=setup, settings_path=settings_path, crop_stop=crop_stop)
 
 
 def main():

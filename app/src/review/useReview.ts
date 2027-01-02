@@ -96,6 +96,21 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
   const dismissToast = useCallback((message: ToastMessage) => {
     setToast((current) => (current === message ? null : current));
   }, []);
+  const stopCrop = useMutation({
+    mutationFn: (jobId: string) => updateReview({ action: 'stop_crop', jobId }, session.token, state),
+    onError: (error: Error) => showToast(error.message, 'error'),
+    onSettled: () => client.invalidateQueries({ queryKey: ['job'] }),
+  });
+  const activeCropAction =
+    job.status === 'running' &&
+    !job.singleSource &&
+    (job.action === 'start_upscale' || job.action === 'start_detect')
+      ? job.action
+      : undefined;
+  const stoppingCrop = !!activeCropAction && (stopCrop.isPending || !!job.stopping);
+  function handleStopCrop() {
+    if (activeCropAction && job.id && !stoppingCrop) stopCrop.mutate(job.id);
+  }
   function setField(name: FieldName, value: string) {
     setFields((previous) => {
       const next = { ...previous, [name]: value };
@@ -182,6 +197,16 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
       setJobStatus(message);
       if (runningAudit.current === job.id) showToast(message, 'info');
       void client.invalidateQueries({ queryKey: ['run'] });
+      return;
+    }
+    if (job.status === 'stopped' && (job.action === 'start_upscale' || job.action === 'start_detect')) {
+      const name = job.action === 'start_upscale' ? '按尺寸超分' : '主体识别';
+      const failures = job.errors.length ? `，其中失败 ${job.errors.length} 张` : '';
+      const message = `${name}已停止，已处理 ${job.done} 张${failures}，未处理 ${job.total - job.done} 张。`;
+      setJobStatus(message);
+      setFailure(job.errors.length ? { title: message, errors: job.errors } : undefined);
+      void client.invalidateQueries({ queryKey: ['run'] });
+      void client.invalidateQueries({ queryKey: ['datasets'] });
       return;
     }
     if (job.status === 'failed') {
@@ -481,8 +506,16 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
     const { action } = request;
     try {
       if (action === 'start_detect' && !(await ensureModels({ scope: 'detect' }))) return;
-      await mutation.mutateAsync(request);
-      client.setQueryData(['job'], { ...job, status: 'running', action });
+      const { result } = await mutation.mutateAsync(request);
+      client.setQueryData<JobInfo>(['job'], {
+        id: result.id,
+        status: 'running',
+        action,
+        singleSource: !!request.source,
+        total: 0,
+        done: 0,
+        errors: [],
+      });
       setToast(null);
     } catch (error) {
       if (action === 'export') return (error as Error).message;
@@ -775,6 +808,9 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
     showFailure,
     state,
     job,
+    activeCropAction,
+    stoppingCrop,
+    handleStopCrop,
     busy,
     processing,
     stage,
@@ -857,9 +893,9 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
           : job.action === 'sync_sources'
             ? '正在导入图片和已有 TXT 标签，不执行超分、识别或打标…'
             : job.action === 'start_upscale'
-              ? `正在按尺寸超分 ${job.done} / ${job.total} 张图片…`
+              ? `${stoppingCrop ? '正在停止超分' : '正在按尺寸超分'} ${job.done} / ${job.total} 张图片…`
               : job.action === 'start_detect'
-                ? `正在识别并生成裁切候选 ${job.done} / ${job.total} 张图片…`
+                ? `${stoppingCrop ? '正在停止识别' : '正在识别并生成裁切候选'} ${job.done} / ${job.total} 张图片…`
                 : job.action === 'start_audit'
                   ? `正在检查标签 ${job.done} / ${job.total} 份样本…`
                   : '正在导出训练集…'

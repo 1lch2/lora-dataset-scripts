@@ -4,6 +4,31 @@ import { useReviewContext } from '../../../review/context';
 import styles from './styles.module.css';
 import type { DatasetToolbarProps } from './types';
 
+interface CropJobButtonProps {
+  id: 'upscaleDataset' | 'detectDataset';
+  label: string;
+}
+
+function CropJobButton({ id, label }: CropJobButtonProps) {
+  const v = useReviewContext();
+  const action = id === 'upscaleDataset' ? 'start_upscale' : 'start_detect';
+  const running = v.activeCropAction === action;
+  const disabled = running ? !v.job.id || v.stoppingCrop : v.processing || !v.processingSources.length;
+  return (
+    <button
+      id={id}
+      type='button'
+      className={`${styles.jobButton}${running ? ' primary' : ''}`}
+      disabled={disabled}
+      title={running ? '不再处理后续图片，已开始的请求会完成并保存。' : undefined}
+      onClick={running ? v.handleStopCrop : () => v.handleAction(id)}
+    >
+      <span className={running ? 'invisible' : undefined}>{label}</span>
+      {running && <span>{v.stoppingCrop ? '正在停止…' : '停止'}</span>}
+    </button>
+  );
+}
+
 export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
   const v = useReviewContext();
   if (!['crop', 'tagging', 'tag', 'audit'].includes(v.stage)) return null;
@@ -21,7 +46,6 @@ export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
   const scopeHint = v.undetectedOnly
     ? '仅处理左侧列表中未识别的图片，受文件名筛选限制。'
     : `处理${batch ? '本批增量图片' : '当前数据集全部图片'}，不受左侧筛选影响。`;
-  const processingDisabled = v.processing || !v.processingSources.length;
   const errors = v.sources.filter((s) => s.error).length;
   return (
     <section className={`${styles.manager} ${styles.compactManager}`} aria-label='当前数据集与处理'>
@@ -59,14 +83,7 @@ export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
         <div className={styles.processing}>
           <span className='hint'>{scope}</span>
           <div className={styles.processingAction}>
-            <button
-              id='upscaleDataset'
-              type='button'
-              disabled={processingDisabled}
-              onClick={() => v.handleAction('upscaleDataset')}
-            >
-              按尺寸超分
-            </button>
+            <CropJobButton id='upscaleDataset' label='按尺寸超分' />
             <span className={formStyles.help}>
               <button
                 type='button'
@@ -83,14 +100,7 @@ export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
             </span>
           </div>
           <div className={styles.processingAction}>
-            <button
-              id='detectDataset'
-              type='button'
-              disabled={processingDisabled}
-              onClick={() => v.handleAction('detectDataset')}
-            >
-              识别主体并生成裁切候选
-            </button>
+            <CropJobButton id='detectDataset' label='识别主体并生成裁切候选' />
             <span className={formStyles.help}>
               <button
                 type='button'

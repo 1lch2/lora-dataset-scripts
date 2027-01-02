@@ -7,6 +7,7 @@ import secrets
 import subprocess
 import sys
 import threading
+from concurrent.futures import CancelledError
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -61,6 +62,7 @@ from .settings import ROOT, RUNTIME_KEYS, SYSTEM_DEFAULTS, save_settings, settin
 
 DANBOORU_FILES = {f'/api/danbooru/{date}.csv': ROOT / 'data' / 'tags' / 'danbooru' / f'danbooru-{date}.csv'
                   for date in DANBOORU_DATES}
+CROP_JOBS = ('start_upscale', 'start_detect')
 
 
 def select_dataset_directory():
@@ -112,7 +114,7 @@ def audit_models(options, routing, target_count):
     return models
 
 
-def make_server(directory=None, port=8765, config=None, model_setup=None, settings_path=None):
+def make_server(directory=None, port=8765, config=None, model_setup=None, settings_path=None, crop_stop=None):
     directory = Path(directory).resolve() if directory is not None else None
     incremental_id = None
     if directory is not None:
@@ -132,6 +134,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
 
     cleaning = CleaningJob(SSCD_PATH, on_sync=on_cleaned)
     audit_stop = threading.Event()
+    crop_stop = crop_stop or threading.Event()
     if directory is None and config is None:
         config = {**DEFAULTS, 'forge_dir': ''}
     template = dict(config if config is not None else Run.load(directory).config)
@@ -421,22 +424,27 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 run = load_run(directory)
                 if action == "sync_sources":
                     run, errors = import_sources(run.config)
-                elif action in ('start_upscale', 'start_detect'):
+                elif action in CROP_JOBS:
                     errors = []
                     sources = crop_sources(run, group, source_id, undetected_ids)
                     if action == 'start_upscale':
+                        run.client.stop = crop_stop
                         sources = [s for s in sources if default_scale(s['original_size']) > s['scale']]
                     with mutex:
                         job.update(total=len(sources), done=0)
-                    if sources and action == 'start_upscale' and model_setup:
+                    if sources and action == 'start_upscale' and model_setup and not crop_stop.is_set():
                         model_setup(run.config)
                     for source in sources:
+                        if crop_stop.is_set():
+                            break
                         try:
                             if action == 'start_upscale':
-                                upscale_source(run, source, default_scale(source['original_size']))
+                                upscale_source(run, source, default_scale(source['original_size']), stop=crop_stop)
                             else:
-                                detect_source(run, source)
+                                detect_source(run, source, stop=crop_stop)
                             source.pop('error', None)
+                        except CancelledError:
+                            break
                         except Exception as error:
                             source['error'] = str(error)
                             errors.append(f"{source['relative']}: {error}")
@@ -512,9 +520,15 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 status = 'failed' if errors else 'complete'
                 if action == 'start_audit' and audit_stop.is_set():
                     status = 'stopped'
+                if action in CROP_JOBS and crop_stop.is_set():
+                    status = 'stopped'
+                    # 启动器也使用此信号等待 Forge，必须在允许下一项任务启动前复位。
+                    crop_stop.clear()
                 job.update(status=status, errors=errors, count=count)
         except Exception as error:
             with mutex:
+                if action in CROP_JOBS:
+                    crop_stop.clear()
                 job.update(status="failed", errors=[str(error)])
 
     def start_job(action, group=None, source_id=None, tagging=None, replace_confirmed=False, audit=None,
@@ -532,7 +546,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 raise ValueError('单图识别参数无效')
             undetected_ids = None
             if request and 'undetectedSources' in request:
-                if action not in ('start_upscale', 'start_detect') or source_id is not None or group is not None:
+                if action not in CROP_JOBS or source_id is not None or group is not None:
                     raise ValueError('未识别图片范围只能单独用于批量超分或识别')
                 undetected_ids = request['undetectedSources']
                 if (not isinstance(undetected_ids, list) or not undetected_ids
@@ -641,7 +655,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         # 返回任务已开始前清除上一轮失败，避免后台准备图片时页面读到旧记录。
                         first_feature = audit_features[0]['id'] if audit_features else None
                         clear_previous_audit_failures(run, category, first_feature)
-                if action in ('start_upscale', 'start_detect'):
+                if action in CROP_JOBS:
                     sources = crop_sources(run, group, source_id, undetected_ids)
                     if run.config.get('crop_mode') == 'prepared' and not (source_id and sources[0].get('manual_processing')):
                         raise ValueError('完整打标数据集保留导入尺寸，无需超分或识别')
@@ -667,7 +681,9 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                                               for s in sources for c in s["candidates"] if c["status"] == "accepted"):
                         raise ValueError("请先完成所有接受样本的打标")
             audit_stop.clear()
-            job.update(id=secrets.token_hex(8), status="running", action=action, errors=[], count=None,
+            job_id = secrets.token_hex(8)
+            job.update(id=job_id, status="running", action=action, errors=[], count=None,
+                       singleSource=source_id is not None,
                        incremental=incremental_id is not None,
                        total=job_total, done=0, explicitTagging=tagging is not None,
                        auditFeature=audit_features[0] if audit_features else None, auditModels=models,
@@ -678,6 +694,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                          args=(action, group, source_id, tagging, audit, audit_features, audit_retry, costume_reference,
                                specialty, routing, export_options, feature_batch, tag_selections, undetected_ids),
                          daemon=True).start()
+        if action in CROP_JOBS:
+            return {'id': job_id}
 
     class Handler(BaseHTTPRequestHandler):
         def valid_host(self):
@@ -899,6 +917,8 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                             data['stopping'] = audit_stop.is_set()
                         else:
                             data.pop('auditModels', None)
+                        if data['action'] in CROP_JOBS and data['status'] == 'running':
+                            data['stopping'] = crop_stop.is_set()
                     if directory is not None and data.get('action') == 'start_tag' and not data.get('explicitTagging'):
                         run = load_run(directory)
                         samples = [(s, c) for s in run.data["sources"].values() if s.get("active", True)
@@ -1167,6 +1187,15 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                     self.reply(200, {"ok": True, "result": {}})
                     return
                 action = data.get('action')
+                if action == 'stop_crop':
+                    with mutex:
+                        check_scope(data)
+                        if job['action'] not in CROP_JOBS or job['singleSource'] or job['id'] != data.get('jobId'):
+                            raise ValueError('批量裁切任务已变化，请刷新后重试')
+                        if job['status'] == 'running':
+                            crop_stop.set()
+                    self.reply(200, {'ok': True, 'result': {}})
+                    return
                 if action == 'stop_audit':
                     with mutex:
                         if job['action'] != 'start_audit' or job['id'] != data.get('jobId'):
@@ -1375,8 +1404,9 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
     return ReviewServer(("127.0.0.1", port), Handler)
 
 
-def serve(directory, port=8765, open_browser=True, frontend_port=None, config=None, model_setup=None, settings_path=None):
-    server = make_server(directory, port, config, model_setup, settings_path)
+def serve(directory, port=8765, open_browser=True, frontend_port=None, config=None, model_setup=None, settings_path=None,
+          crop_stop=None):
+    server = make_server(directory, port, config, model_setup, settings_path, crop_stop)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     frontend = None

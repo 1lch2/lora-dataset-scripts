@@ -8,6 +8,7 @@ import tempfile
 import time
 import uuid
 from collections import Counter
+from concurrent.futures import CancelledError
 from pathlib import Path
 
 from PIL import Image, ImageOps
@@ -756,7 +757,7 @@ def replace_source_image(run, source, box=None, restore=False):
     run.save()
 
 
-def upscale_source(run, source, scale):
+def upscale_source(run, source, scale, *, stop=None):
     """只变更工作图倍率，已有裁框跟随实际尺寸映射，不触发检测。"""
     check_source(run, source)
     if scale not in (1, 1.5, 2):
@@ -768,11 +769,15 @@ def upscale_source(run, source, scale):
                   {k: run.config[k] for k in ('forge_url', 'upscaler_1', 'upscaler_2', 'blend')}, 'upscale-only-v1'])
     working = source['original'] if scale == 1 else f"working/{source['id']}-{key[:16]}.png"
     destination = asset(run.directory, working)
+    if stop and stop.is_set():
+        raise CancelledError()
     if not destination.exists():
         destination.parent.mkdir(parents=True, exist_ok=True)
         with Image.open(asset(run.directory, source['original'])) as image:
             original = ImageOps.exif_transpose(image).convert('RGB')
             run.client.check()
+            if stop and stop.is_set():
+                raise CancelledError()
             result = run.client.upscale(original, scale)
         temporary = destination.with_suffix('.tmp')
         try:
@@ -802,7 +807,7 @@ def upscale_source(run, source, scale):
     return True
 
 
-def detect_source(run, source):
+def detect_source(run, source, *, stop=None):
     """在当前工作图上识别并生成候选，不放大，也不覆盖已有审核与手动裁框。"""
     check_source(run, source)
     analyzer = run.analyzer
@@ -810,7 +815,10 @@ def detect_source(run, source):
         from .vision import analyze
         analyzer = analyze
     with Image.open(asset(run.directory, source['working'])) as image:
-        analysis = analyzer(ImageOps.exif_transpose(image).convert('RGB'), run.config)
+        working = ImageOps.exif_transpose(image).convert('RGB')
+        if stop and stop.is_set():
+            raise CancelledError()
+        analysis = analyzer(working, run.config)
     preserved = [c for c in source['candidates'] if c['kind'] == 'full' or c['status'] != 'pending'
                  or c['id'].startswith('manual_') or c.get('box_history') or c.get('tag')]
     ids = {c['id'] for c in preserved}

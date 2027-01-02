@@ -1,5 +1,6 @@
 import base64
 import io
+from concurrent.futures import CancelledError
 from pathlib import Path
 
 import requests
@@ -16,8 +17,12 @@ class ForgeClient:
     def __init__(self, config):
         self.config = config
         self.url = config["forge_url"].rstrip("/")
+        self.stop = None
 
     def request(self, method, route, *, timeout=(10, 600), **kwargs):
+        # 编码大图也需要时间，发送前再检查一次，已发出的请求仍正常返回。
+        if self.stop and self.stop.is_set():
+            raise CancelledError()
         response = requests.request(method, self.url + route, timeout=timeout, **kwargs)
         response.raise_for_status()
         return response.json()

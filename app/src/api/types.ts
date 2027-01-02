@@ -194,6 +194,7 @@ export interface AuditModelUsage {
 }
 export interface JobInfo {
   incremental?: boolean;
+  singleSource?: boolean;
   id?: string;
   status: string;
   action?: string;
