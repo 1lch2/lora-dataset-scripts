@@ -1,3 +1,4 @@
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ExportDialog } from './__internal__/ExportDialog';
 import { Activity, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -33,19 +34,13 @@ function handleStepperHover({ target, clientY }: PointerEvent<HTMLDivElement>) {
 
 function Workspace({ session }: WorkspaceProps) {
   const review = useReview(session, new URLSearchParams(location.search).has('cleaning'));
+  const { pendingChange } = review;
+  const discardLabel = pendingChange?.discardLabel ?? '放弃修改并继续';
   const [auditModelSlot, setAuditModelSlot] = useState<HTMLSpanElement | null>(null);
-  const draftDialog = useRef<HTMLDialogElement>(null);
-  const cropDialog = useRef<HTMLDialogElement>(null);
   const failureDialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    if (review.cropComplete) cropDialog.current?.showModal();
-  }, [review.cropComplete]);
   useEffect(() => {
     if (review.failureOpen && review.failure) failureDialog.current?.showModal();
   }, [review.failureOpen, review.failure]);
-  useEffect(() => {
-    if (review.pendingChange) draftDialog.current?.showModal();
-  }, [review.pendingChange]);
   const runDirectory = review.state?.datasetLoaded
     ? `${review.state.config.run_dir}:${review.state.incremental?.id ?? ''}:${review.lastCleaningId}`
     : undefined;
@@ -96,33 +91,23 @@ function Workspace({ session }: WorkspaceProps) {
           <ExportDialog key={runDirectory} state={review.state} />
         )}
         {review.cropComplete && (
-          <dialog
-            ref={cropDialog}
-            className={styles.draftDialog}
-            aria-labelledby='cropCompleteTitle'
-            aria-describedby='cropCompleteDescription'
+          <ConfirmDialog
+            title='裁切审核完成'
+            cancelLabel='留在裁切页'
+            confirmLabel='前往打标'
             onCancel={() => review.setCropComplete(false)}
+            onConfirm={() => {
+              review.setCropComplete(false);
+              review.handleStage('tagging');
+            }}
           >
-            <h2 id='cropCompleteTitle'>裁切审核完成</h2>
-            <p id='cropCompleteDescription'>共 {review.samples.length} 份样本。现在前往打标页选择模型吗？</p>
-            <div className='toolbar'>
-              <button onClick={() => review.setCropComplete(false)}>留在裁切页</button>
-              <button
-                className='primary'
-                onClick={() => {
-                  review.setCropComplete(false);
-                  review.handleStage('tagging');
-                }}
-              >
-                前往打标
-              </button>
-            </div>
-          </dialog>
+            <p>共 {review.samples.length} 份样本。现在前往打标页选择模型吗？</p>
+          </ConfirmDialog>
         )}
         {review.failureOpen && review.failure && (
           <dialog
             ref={failureDialog}
-            className={`${styles.draftDialog} ${styles.failureDialog}`}
+            className={styles.failureDialog}
             aria-labelledby='failureTitle'
             onCancel={() => review.setFailureOpen(false)}
           >
@@ -142,42 +127,30 @@ function Workspace({ session }: WorkspaceProps) {
             </div>
           </dialog>
         )}
-        {review.pendingChange && (
-          <dialog
-            ref={draftDialog}
-            className={styles.draftDialog}
-            aria-labelledby='draftTitle'
-            aria-describedby='draftDescription'
-            onCancel={(event) => {
-              event.preventDefault();
-              void review.handleDraftDecision('cancel');
-            }}
-          >
-            <h2 id='draftTitle'>
-              {review.singleDirty ? '单图标签' : review.subjectBox ? '主体裁切' : '裁框'}尚未保存
-            </h2>
-            <p id='draftDescription'>
-              取消可返回编辑。选择放弃后，当前修改将丢失。
-              {review.pendingChange.allowSave && !review.singleDirty ? '保存后，裁框将进入待审状态。' : ''}
-            </p>
-            <div className='toolbar'>
-              <button autoFocus onClick={() => void review.handleDraftDecision('cancel')}>
-                取消
-              </button>
-              <button className='destructive' onClick={() => void review.handleDraftDecision('discard')}>
-                {review.pendingChange.discardLabel ?? '放弃修改并继续'}
-              </button>
-              {review.pendingChange.allowSave && (
+        {pendingChange && (
+          <ConfirmDialog
+            title={`${review.singleDirty ? '单图标签' : review.subjectBox ? '主体裁切' : '裁框'}尚未保存`}
+            onCancel={() => void review.handleDraftDecision('cancel')}
+            extraAction={
+              pendingChange.allowSave && (
                 <button
-                  className='primary'
-                  disabled={review.processing}
-                  onClick={() => void review.handleDraftDecision('save')}
+                  type='button'
+                  className='destructive'
+                  onClick={() => void review.handleDraftDecision('discard')}
                 >
-                  保存并继续
+                  {discardLabel}
                 </button>
-              )}
-            </div>
-          </dialog>
+              )
+            }
+            confirmLabel={pendingChange.allowSave ? '保存并继续' : discardLabel}
+            confirmDisabled={review.processing}
+            onConfirm={() => void review.handleDraftDecision(pendingChange.allowSave ? 'save' : 'discard')}
+          >
+            <p>
+              取消可返回编辑。选择放弃后，当前修改将丢失。
+              {pendingChange.allowSave && !review.singleDirty ? '保存后，裁框将进入待审状态。' : ''}
+            </p>
+          </ConfirmDialog>
         )}
         <Toast message={review.toast} onDismiss={review.dismissToast} />
       </div>

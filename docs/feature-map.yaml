@@ -72,7 +72,7 @@ features:
       - dataset_pipeline/forge.py
   - id: review-app
     name: 主页与数据集管理、裁切审核、标签编辑和快捷键
-    keywords: [审核工作台, 新手引导, 数据集管理, 增量数据, 裁切审核, 删除数据, 标签编辑, 预处理]
+    keywords: [审核工作台, 新手引导, 二次确认, 数据集管理, 增量数据, 裁切审核, 删除数据, 标签编辑, 预处理]
     doc: docs/features/review-app.md
     entrypoints:
       - app/src/App/App.tsx

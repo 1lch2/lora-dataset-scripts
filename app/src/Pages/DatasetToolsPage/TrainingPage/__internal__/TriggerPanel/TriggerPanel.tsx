@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { request } from '../../../../../api/client';
+import { ConfirmDialog } from '../../../../../components/ConfirmDialog';
 import { Select } from '../../../../../components/Select';
 import form from '../../../../../components/FormControls/styles.module.css';
 import { useReviewContext } from '../../../../../review/context';
@@ -41,7 +42,7 @@ function ModelAction({ scan, task, index, description, disabled, pending, onRun 
   const [provider, setProvider] = useState<Provider>('local');
   const { settings, openSettings, session } = useReviewContext();
   const models = settings.data?.values.model_settings ?? getDatasetModels(scan.audit);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [confirming, setConfirming] = useState(false);
   const model = models[provider];
   const endpoint = costumeDescriptionEndpoint(model?.endpoint ?? '');
   const external = provider === 'external';
@@ -50,6 +51,13 @@ function ModelAction({ scan, task, index, description, disabled, pending, onRun 
   const reference = scan.images[index];
   const block = describe && external && reference?.externalBlock;
   const action = describe ? '生成描述' : '分析触发词';
+  const blocked =
+    disabled ||
+    !!block ||
+    !endpoint ||
+    !model?.model.trim() ||
+    !reference ||
+    (!describe && !description.trim());
 
   function handleRun() {
     if (!model) return;
@@ -91,23 +99,25 @@ function ModelAction({ scan, task, index, description, disabled, pending, onRun 
         <button
           className={describe ? '' : 'primary'}
           type='button'
-          disabled={
-            disabled ||
-            !!block ||
-            !endpoint ||
-            !model?.model.trim() ||
-            !reference ||
-            (!describe && !description.trim())
-          }
-          onClick={() => (external ? dialog.current?.showModal() : handleRun())}
+          disabled={blocked}
+          onClick={() => (external ? setConfirming(true) : handleRun())}
         >
           {pending ? '处理中…' : action}
         </button>
       </div>
       {block && <strong>{block}</strong>}
-      {external && model && (
-        <dialog ref={dialog} className={styles.dialog} aria-label='确认发送给外部模型'>
-          <h3>确认发送给外部模型</h3>
+      {confirming && external && model && (
+        <ConfirmDialog
+          className={styles.dialog}
+          title='确认发送给外部模型'
+          confirmLabel={describe ? '确认 SFW 并发送' : '确认发送文字'}
+          confirmDisabled={blocked}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            handleRun();
+          }}
+        >
           <p>
             {model.model} · {endpoint}
           </p>
@@ -129,22 +139,7 @@ function ModelAction({ scan, task, index, description, disabled, pending, onRun 
               </div>
             </>
           )}
-          <div className={styles.actions}>
-            <button type='button' autoFocus onClick={() => dialog.current?.close()}>
-              取消
-            </button>
-            <button
-              type='button'
-              className='primary'
-              onClick={() => {
-                dialog.current?.close();
-                handleRun();
-              }}
-            >
-              {describe ? '确认 SFW 并发送' : '确认发送文字'}
-            </button>
-          </div>
-        </dialog>
+        </ConfirmDialog>
       )}
     </div>
   );

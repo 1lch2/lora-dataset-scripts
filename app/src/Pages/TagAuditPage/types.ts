@@ -21,7 +21,8 @@ export type AuditRetryStatus = 'failed' | 'uncertain';
 export type AuditClearStatus = AuditRetryStatus | 'pending' | 'stale';
 
 export type AuditConfirmation =
-  | { action: 'supplement'; ids: string[]; tags: string[] }
+  | { action: 'supplement' | 'remove'; ids: string[]; tags: string[] }
+  | { action: 'delete'; feature: TagAuditFeature }
   | {
       action: 'clear';
       mode: AuditMode;

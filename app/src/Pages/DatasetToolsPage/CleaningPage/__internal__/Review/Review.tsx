@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
+import { ConfirmDialog } from '../../../../../components/ConfirmDialog';
 import formStyles from '../../../../../components/FormControls/styles.module.css';
 import { NavigationIcon } from '../../../../../components/NavigationIcon';
 import { Select } from '../../../../../components/Select';
@@ -195,7 +196,7 @@ function captionPaths(image: CleaningImage) {
 function SavePanel({ result, disabled, excluded, reviewed, pending, onReview, onSave }: SavePanelProps) {
   const [inPlace, setInPlace] = useState(false);
   const [output, setOutput] = useState('');
-  const confirm = useRef<HTMLDialogElement>(null);
+  const [confirming, setConfirming] = useState(false);
   const kept = result.images.filter((img) => !excluded.has(img.id));
   const removed = result.images.filter((img) => excluded.has(img.id));
   // 多种扩展名的同名图片可能使用同一份标签，保留其中任意一张就保留标签。
@@ -210,7 +211,7 @@ function SavePanel({ result, disabled, excluded, reviewed, pending, onReview, on
   const blocked = disabled || pending > 0 || !kept.length || (inPlace ? !removed.length : !output.trim());
 
   function handleConfirm() {
-    confirm.current?.close();
+    setConfirming(false);
     const selection = { id: result.id, keep: kept.map((img) => img.id), reviewed };
     onSave(
       inPlace
@@ -269,69 +270,74 @@ function SavePanel({ result, disabled, excluded, reviewed, pending, onReview, on
             去复核剩余 {pending} 组
           </button>
         )}
-        <button className='primary withIcon' disabled={blocked} onClick={() => confirm.current?.showModal()}>
+        <button className='primary withIcon' disabled={blocked} onClick={() => setConfirming(true)}>
           <NavigationIcon name={inPlace ? 'trash' : 'export'} />
           {inPlace ? `核对删除清单（${deleteCount} 张）` : `另存 ${kept.length} 张`}
         </button>
       </div>
-      <dialog className={styles.confirm} ref={confirm} aria-labelledby='cleaningConfirmTitle'>
-        <h3 id='cleaningConfirmTitle'>{inPlace ? '确认原地去重' : '确认另存清洗结果'}</h3>
-        {inPlace ? (
-          <>
-            <strong className={styles.warning}>
-              将永久删除 {deleteCount} 张图片和 {captions.size} 个 TXT。文件不会进入回收站，删除后无法恢复。
-            </strong>
-            <p>原目录　{result.directory}</p>
-            {result.runDir && <p>工作目录　{result.runDir}</p>}
-            <p>保留 {kept.length} 张图片。仅删除排除项独有的 TXT，保留共用标签。</p>
-            {result.runDir ? (
-              <>
-                <p>
-                  「增量/」开头的图片来自工作副本，外部增量目录中的原图保留。
-                  {workImages.size > 0 &&
-                    `另有 ${workImages.size} 张在原目录和工作目录各有一份，两份都会删除。`}
-                </p>
-                <p>
-                  未打标的数据集将清除旧裁切结果，按来源重新生成候选。已有打标时，保留图片的标签和裁切结果不变。
-                </p>
-              </>
-            ) : (
-              <p>若此目录已导入，建议切换至「已导入数据集」后重新扫描，以便同时清理增量副本和工作标签。</p>
-            )}
-          </>
-        ) : (
-          <>
-            <p>
-              从 {result.directory} 复制 {kept.length} 张图片与同名 TXT，保留相对路径。原文件不变。
-            </p>
-            <strong>另存到 {output.trim()}</strong>
-            {removed.length > 0 && <p>以下 {removed.length} 张不会复制到新目录。</p>}
-          </>
-        )}
-        {removed.length > 0 && (
-          <ul aria-label={inPlace ? '永久删除清单' : '排除清单'}>
-            {removed.map((img) => (
-              <li key={img.id}>{img.path}</li>
-            ))}
-            {inPlace && Array.from(workImages, (path) => <li key={path}>{path}</li>)}
-            {inPlace && Array.from(captions, (path) => <li key={path}>{path}</li>)}
-          </ul>
-        )}
-        <div className={styles.actions}>
-          <button className={`withIcon ${formStyles.control}`} onClick={() => confirm.current?.close()}>
-            <NavigationIcon name='back' />
-            返回调整
-          </button>
-          <button
-            className={`withIcon primary ${formStyles.control}`}
-            disabled={blocked}
-            onClick={handleConfirm}
-          >
-            <NavigationIcon name={inPlace ? 'trash' : 'check'} />
-            {inPlace ? '确认永久删除' : '确认另存'}
-          </button>
-        </div>
-      </dialog>
+      {confirming && (
+        <ConfirmDialog
+          className={styles.confirm}
+          title={inPlace ? '确认原地去重' : '确认另存清洗结果'}
+          cancelLabel={
+            <>
+              <NavigationIcon name='back' />
+              返回调整
+            </>
+          }
+          confirmLabel={
+            <>
+              <NavigationIcon name={inPlace ? 'trash' : 'check'} />
+              {inPlace ? '确认永久删除' : '确认另存'}
+            </>
+          }
+          confirmDisabled={blocked}
+          onCancel={() => setConfirming(false)}
+          onConfirm={handleConfirm}
+        >
+          {inPlace ? (
+            <>
+              <strong className={styles.warning}>
+                将永久删除 {deleteCount} 张图片和 {captions.size} 个 TXT。文件不会进入回收站，删除后无法恢复。
+              </strong>
+              <p>原目录　{result.directory}</p>
+              {result.runDir && <p>工作目录　{result.runDir}</p>}
+              <p>保留 {kept.length} 张图片。仅删除排除项独有的 TXT，保留共用标签。</p>
+              {result.runDir ? (
+                <>
+                  <p>
+                    「增量/」开头的图片来自工作副本，外部增量目录中的原图保留。
+                    {workImages.size > 0 &&
+                      `另有 ${workImages.size} 张在原目录和工作目录各有一份，两份都会删除。`}
+                  </p>
+                  <p>
+                    未打标的数据集将清除旧裁切结果，按来源重新生成候选。已有打标时，保留图片的标签和裁切结果不变。
+                  </p>
+                </>
+              ) : (
+                <p>若此目录已导入，建议切换至「已导入数据集」后重新扫描，以便同时清理增量副本和工作标签。</p>
+              )}
+            </>
+          ) : (
+            <>
+              <p>
+                从 {result.directory} 复制 {kept.length} 张图片与同名 TXT，保留相对路径。原文件不变。
+              </p>
+              <strong>另存到 {output.trim()}</strong>
+              {removed.length > 0 && <p>以下 {removed.length} 张不会复制到新目录。</p>}
+            </>
+          )}
+          {removed.length > 0 && (
+            <ul aria-label={inPlace ? '永久删除清单' : '排除清单'}>
+              {removed.map((img) => (
+                <li key={img.id}>{img.path}</li>
+              ))}
+              {inPlace && Array.from(workImages, (path) => <li key={path}>{path}</li>)}
+              {inPlace && Array.from(captions, (path) => <li key={path}>{path}</li>)}
+            </ul>
+          )}
+        </ConfirmDialog>
+      )}
     </>
   );
 }

@@ -538,16 +538,6 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
   }
   function deleteSource(target: Source) {
     if (processing || !state?.datasetLoaded) return;
-    const crops = target.candidates.filter((c) => c.kind !== 'full').length;
-    const warning = dirty ? '当前未保存的裁框也会丢失。\n' : '';
-    const previous = state.source_delete_undo;
-    const undo = previous ? `删除后将无法再撤销对「${previous.relative}」的删除。` : '只能撤销最近一次删除。';
-    if (
-      !window.confirm(
-        `从当前数据集删除「${target.relative}」？\n\n将移除完整图、${crops} 个裁切和全部关联打标，保留原始素材和已导出文件。\n${warning}\n${undo}`,
-      )
-    )
-      return;
     return edit({ action: 'delete_source', source: target.id, updatedAt: state.updated_at });
   }
   function undoDeleteSource() {

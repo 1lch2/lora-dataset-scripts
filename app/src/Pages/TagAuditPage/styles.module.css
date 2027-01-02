@@ -77,28 +77,22 @@
   height: 72px;
   object-fit: contain;
 }
-.picker,
-.confirmation {
+.picker {
   padding: 0;
   overflow: hidden;
   background: var(--color-review-surface);
   color: var(--color-review-ink);
   border-radius: var(--review-panel-radius);
-}
-.picker {
   width: min(94vw, 1080px);
   height: min(80dvh, 740px);
-}
-.confirmation {
-  width: min(94vw, 560px);
-  height: fit-content;
-  max-height: 80dvh;
 }
 .uploadDialog {
   width: min(94vw, 820px);
 }
 .uploadDialog .referenceGrid {
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .uploadTile {
   display: grid;
@@ -112,23 +106,19 @@
 .conflict {
   color: var(--color-review-accent);
 }
-.picker[open],
-.confirmation[open] {
+.picker[open] {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
-.picker:modal,
-.confirmation:modal {
+.picker:modal {
   overscroll-behavior: contain;
 }
-.picker::backdrop,
-.confirmation::backdrop {
+.picker::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
 }
 .dialogHeading,
 .dialogActions,
-.confirmationBody,
 .pickerGallery,
 .pickerTags {
   padding: var(--review-space-4);
@@ -224,18 +214,8 @@
   gap: var(--review-space-2);
   border-top: 1px solid var(--color-review-line);
 }
-.confirmationBody {
-  display: grid;
-  align-content: start;
-  gap: var(--review-space-3);
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.confirmationBody p,
 .confirmationTags {
   margin: 0;
-}
-.confirmationTags {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type PropsWithChildren } from 'react';
 import { useMutation } from '@tanstack/react-query';
+import { ConfirmDialog } from '../../../../../components/ConfirmDialog';
 import { getAllAuditModelList } from '../../../../../api/client';
 import { useReviewContext } from '../../../../../review/context';
 import { DisclosureSummary } from '../../../../../components/DisclosureSummary';
@@ -233,8 +234,7 @@ export function ModelSettings({
   const { session } = useReviewContext();
   const { local, external } = value;
   const apiKeyHintId = useId();
-  const noticeId = useId();
-  const notice = useRef<HTMLDialogElement>(null);
+  const [confirmation, setConfirmation] = useState<'enable' | 'deleteKey'>();
   const [drafts, setDrafts] = useState<
     Partial<Record<TagAuditCostumeEndpointType, TagAuditCostumeDescriptionModelOptions>>
   >({});
@@ -276,11 +276,12 @@ export function ModelSettings({
     onChange({ ...value, external: { ...(drafts[next] ?? preset), endpointType: next } });
   }
 
-  function handleDeleteKey() {
-    if (
-      !window.confirm(`保存设置后，将关闭外部模型并删除本机浏览器为 ${endpoint} 保存的 API Key。确认继续？`)
-    )
+  function handleConfirm() {
+    setConfirmation(undefined);
+    if (confirmation === 'enable') {
+      handleEndpoint(lastType);
       return;
+    }
     onKeyEdit({ endpoint, value: '', remove: true });
     handleEndpoint(null);
   }
@@ -309,7 +310,7 @@ export function ModelSettings({
         <div className={styles.heading}>
           <Switch
             checked={!!external}
-            onChange={(enabled) => (enabled ? notice.current?.showModal() : handleEndpoint(null))}
+            onChange={(enabled) => (enabled ? setConfirmation('enable') : handleEndpoint(null))}
           >
             启用外部模型
           </Switch>
@@ -368,7 +369,7 @@ export function ModelSettings({
                 />
               </label>
               {storedKey && (
-                <button type='button' onClick={handleDeleteKey}>
+                <button type='button' aria-haspopup='dialog' onClick={() => setConfirmation('deleteKey')}>
                   删除已保存的 API Key
                 </button>
               )}
@@ -396,35 +397,26 @@ export function ModelSettings({
           </>
         )}
       </fieldset>
-      <dialog
-        ref={notice}
-        className={styles.notice}
-        aria-labelledby={noticeId}
-        onCancel={(event) => event.stopPropagation()}
-        onClose={(event) => event.stopPropagation()}
-      >
-        <h3 id={noticeId}>使用外部模型前请核对图片</h3>
-        <p>
-          外部服务会收到所选图片和任务所需文字。分级和标签可能有误，发送前请确认所有图片均为
-          SFW，并符合服务商的内容政策。
-        </p>
-        <div className={styles.actions}>
-          <button type='button' onClick={() => notice.current?.close()}>
-            取消
-          </button>
-          <button
-            type='button'
-            className='primary'
-            disabled={disabled}
-            onClick={() => {
-              notice.current?.close();
-              handleEndpoint(lastType);
-            }}
-          >
-            了解并启用
-          </button>
-        </div>
-      </dialog>
+      {confirmation && (
+        <ConfirmDialog
+          title={confirmation === 'enable' ? '使用外部模型前请核对图片' : '删除 API Key'}
+          confirmLabel={confirmation === 'enable' ? '了解并启用' : '删除并关闭外部模型'}
+          confirmDisabled={disabled}
+          onCancel={() => setConfirmation(undefined)}
+          onConfirm={handleConfirm}
+        >
+          {confirmation === 'enable' ? (
+            <p>
+              外部服务会收到所选图片和任务所需文字。分级和标签可能有误，发送前请确认所有图片均为
+              SFW，并符合服务商的内容政策。
+            </p>
+          ) : (
+            <p>
+              保存设置后，将关闭外部模型并删除本机浏览器为 <strong>{endpoint}</strong> 保存的 API Key。
+            </p>
+          )}
+        </ConfirmDialog>
+      )}
     </>
   );
 }

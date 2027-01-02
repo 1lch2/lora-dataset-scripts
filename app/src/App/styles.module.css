@@ -997,21 +997,18 @@ dialog img {
   display: none !important;
 }
 
-.draftDialog {
-  width: min(480px, 90vw);
+.failureDialog {
+  width: 760px;
   height: fit-content;
   padding: var(--review-space-6);
   border-radius: var(--review-panel-radius);
 }
-.draftDialog p {
+.failureDialog p {
   margin-block: var(--review-space-4);
   color: var(--color-review-muted);
 }
-.draftDialog > div {
+.failureDialog > div {
   justify-content: flex-end;
-}
-.failureDialog {
-  width: 760px;
 }
 .failureDialog ol {
   max-height: 50dvh;

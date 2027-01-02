@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import formStyles from '../../components/FormControls/styles.module.css';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { NavigationIcon } from '../../components/NavigationIcon';
 import {
   addIncrementalDataset,
@@ -35,6 +36,8 @@ export function HomePage() {
   const [importing, setImporting] = useState(false);
   const [managing, setManaging] = useState(false);
   const [editing, setEditing] = useState<DatasetInfo>();
+  const [deleting, setDeleting] = useState<DatasetInfo>();
+  const [discarding, setDiscarding] = useState<DatasetInfo>();
   const [adding, setAdding] = useState<DatasetInfo>();
   const [cropMode, setCropMode] = useState<DatasetImportRequest['cropMode']>();
   const [recursive, setRecursive] = useState(true);
@@ -156,30 +159,16 @@ export function HomePage() {
     mutation.reset();
     setAdding(dataset);
   }
-  /**
-   * 删除最后一张图后仍保留撤销入口，确认结束空批次后才允许新增下一批。
-   */
-  function handleDiscardRedo(dataset: DatasetInfo) {
-    const batch = dataset.incremental;
-    if (disabled || !batch || batch.pending || (!batch.redo && batch.count)) return;
-    const message = batch.redo
-      ? `放弃“${dataset.name}”的增量重做？\n\n本次对 ${batch.count} 张图片的修改将丢失，已合并的数据和导出文件会保留。此操作无法撤销。`
-      : `结束“${dataset.name}”的空增量批次？结束后无法再撤销本批最后一次删除。`;
-    if (!window.confirm(message)) return;
-    discardRedo.mutate({ runDir: dataset.runDir, id: batch.id });
+  function handleDiscardRedo() {
+    const batch = discarding?.incremental;
+    if (disabled || !discarding || !batch || batch.pending || (!batch.redo && batch.count)) return;
+    setDiscarding(undefined);
+    discardRedo.mutate({ runDir: discarding.runDir, id: batch.id });
   }
-  function handleDelete(dataset: DatasetInfo) {
-    if (disabled || !dataset.deletable) return;
-    const warning = dataset.incremental
-      ? `当前批次的 ${dataset.incremental.count} 张增量数据也会被清理。\n`
-      : '';
-    if (
-      !window.confirm(
-        `永久移除“${dataset.name}”？\n\n将清理工作记录、临时数据及导出产物：\n${dataset.runDir}\n${dataset.outputDir}\n\n${warning}导入来源的原始素材将保留。此操作无法撤销。`,
-      )
-    )
-      return;
-    deletion.mutate(dataset.runDir);
+  function handleDelete() {
+    if (disabled || !deleting?.deletable) return;
+    setDeleting(undefined);
+    deletion.mutate(deleting.runDir);
   }
   const datasets = list.data?.datasets.filter((dataset) =>
     `${dataset.name} ${dataset.inputDir}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
@@ -232,6 +221,42 @@ export function HomePage() {
       className={styles.home}
       hidden={v.stage !== 'home'}
     >
+      {deleting && (
+        <ConfirmDialog
+          title='永久删除数据集'
+          confirmLabel='永久删除'
+          confirmDisabled={disabled}
+          onCancel={() => setDeleting(undefined)}
+          onConfirm={handleDelete}
+        >
+          <p>
+            将删除「<strong>{deleting.name}</strong>」的工作记录、临时数据和导出产物。
+            <strong>此操作无法撤销。</strong>
+          </p>
+          <p>工作目录　{deleting.runDir}</p>
+          <p>导出目录　{deleting.outputDir}</p>
+          {deleting.incremental && <p>当前批次的 {deleting.incremental.count} 张增量数据也会被清理。</p>}
+          <p>导入来源的原始素材将保留。</p>
+        </ConfirmDialog>
+      )}
+      {discarding?.incremental && (
+        <ConfirmDialog
+          title={discarding.incremental.redo ? '放弃增量重做' : '结束空批次'}
+          confirmLabel={discarding.incremental.redo ? '放弃重做' : '结束空批次'}
+          confirmDisabled={disabled}
+          onCancel={() => setDiscarding(undefined)}
+          onConfirm={handleDiscardRedo}
+        >
+          {discarding.incremental.redo ? (
+            <p>
+              放弃「{discarding.name}」的增量重做后，本次对 {discarding.incremental.count}{' '}
+              张图片的修改将丢失，已合并的数据和导出文件会保留。此操作无法撤销。
+            </p>
+          ) : (
+            <p>结束「{discarding.name}」的空增量批次后，无法再撤销本批最后一次删除。</p>
+          )}
+        </ConfirmDialog>
+      )}
       <div className={styles.layout}>
         <div className={styles.pageHeading}>
           <div>
@@ -594,7 +619,8 @@ export function HomePage() {
                             aria-label={`${dataset.incremental.redo ? '放弃重做' : '结束空批次'} ${dataset.name}`}
                             disabled={disabled || dataset.incremental.pending}
                             title={dataset.incremental.pending ? '上次更新中断，请先完成更新' : undefined}
-                            onClick={() => handleDiscardRedo(dataset)}
+                            aria-haspopup='dialog'
+                            onClick={() => setDiscarding(dataset)}
                           >
                             {dataset.incremental.redo ? '放弃重做' : '结束空批次'}
                           </button>
@@ -612,7 +638,8 @@ export function HomePage() {
                           type='button'
                           className='danger'
                           disabled={disabled || !dataset.deletable}
-                          onClick={() => handleDelete(dataset)}
+                          aria-haspopup='dialog'
+                          onClick={() => setDeleting(dataset)}
                           aria-label={`删除数据集 ${dataset.name}`}
                         >
                           {deletion.isPending && deletion.variables === dataset.runDir

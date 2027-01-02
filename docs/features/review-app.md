@@ -2,6 +2,7 @@
 section_aliases:
   工作台入口与页签切换: [React, app/src, 导出, ReviewStage]
   首次打开与新手引导: [onboarding, tour, 跳过引导, 重看引导, 裁切打标]
+  操作提示与二次确认: [ConfirmDialog, 确认框, 确认弹窗, window.confirm, 原生弹窗]
   未保存的草稿与快捷键: [useReviewKeys, guardDraft, 切图, beforeunload]
   状态栏、任务进度与错误详情: [Toast, 通知, 浮动提示, 任务失败, /api/job]
   打开或切换数据集: [已有数据集, 全部分组, 继续工作, /api/datasets/open, handleDatasetChange]
@@ -52,6 +53,11 @@ section_aliases:
 
 - 首次从主页进入时，[OnboardingTour](../../app/src/App/__internal__/OnboardingTour/OnboardingTour.tsx) 依次标出导入、裁切、打标、单图与批量编辑、标签检查、导出结果的顶栏入口。引导只展示操作说明，不切换工作区、提交编辑或启动任务。直接进入 `?cleaning` 时不自动播放。
 - 点击“跳过引导”、按 Esc 或完成最后一步后，当前站点的 `localStorage` 记录 `workspace:tourDismissed`。之后可从顶栏“新手引导”重看。浏览器禁止存储时仍可关闭，刷新后可能再次出现。
+
+## 操作提示与二次确认
+
+- [ConfirmDialog](../../app/src/components/ConfirmDialog/ConfirmDialog.tsx) 统一工作台内的二次确认。打开时优先聚焦取消或返回按钮，Esc 执行相同操作。正文过长时在框内滚动，底部保留操作按钮。下载模型等暂时禁止取消的操作同时禁用 Esc。
+- [App](../../app/src/App/App.tsx) 用它处理未保存的草稿和裁切完成后的跳转。[主页](../../app/src/Pages/HomePage/HomePage.tsx)的删除数据集与放弃批次、[删除源图](#按源图删除数据与撤销删除)、[打标覆盖](tagging.md)、[标签检查](tag-audit.md)、[清洗清单](dataset-cleaning.md)及[外部模型设置](../../app/src/App/__internal__/Settings/__internal__/ModelSettings/ModelSettings.tsx)共用该组件。各入口负责展示影响范围、检查操作条件和执行确认后的动作。
 
 ## 未保存的草稿与快捷键
 

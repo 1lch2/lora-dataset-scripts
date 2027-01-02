@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DisclosureSummary } from '../../components/DisclosureSummary';
 import formStyles from '../../components/FormControls/styles.module.css';
 import { Select } from '../../components/Select';
@@ -180,66 +181,56 @@ interface AuditConfirmationDialogProps {
 
 function AuditConfirmationDialog({ confirmation, disabled, onClose }: AuditConfirmationDialogProps) {
   const incremental = useReviewContext().state?.incremental;
-  const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useId();
-  const summary = useId();
-  const consequence = useId();
-  const clearing = confirmation.action === 'clear';
-  const title = clearing ? '确认清空检查结果' : '确认补标';
-  const clearLabel = clearing
-    ? (confirmation.mode === 'anomaly' ? ANOMALY_STATUS_LABELS : FEATURE_STATUS_LABELS)[confirmation.status]
-    : undefined;
+  const actions = {
+    confirmDisabled: disabled,
+    onCancel: () => onClose(false),
+    onConfirm: () => onClose(true),
+  };
+  if (confirmation.action === 'delete') {
+    return (
+      <ConfirmDialog title='删除特征' confirmLabel='删除特征' {...actions}>
+        <p>删除「{confirmation.feature.name}」后，该特征的待处理建议将过期。</p>
+      </ConfirmDialog>
+    );
+  }
+  if (confirmation.action === 'clear') {
+    const { mode, status, category, count } = confirmation;
+    const clearLabel = (mode === 'anomaly' ? ANOMALY_STATUS_LABELS : FEATURE_STATUS_LABELS)[status];
+    return (
+      <ConfirmDialog title='确认清空检查结果' confirmLabel='确认清空' {...actions}>
+        <p>
+          将清空「{SECTIONS[mode].title}」的「{clearLabel}」中
+          {category === 'all' || (incremental && category === 'composition')
+            ? ''
+            : `「${CATEGORY_LABELS[category]}」类型的`}{' '}
+          {count} 项检查记录。
+        </p>
+        <p>此操作只清理当前数据集的检查记录。</p>
+      </ConfirmDialog>
+    );
+  }
 
-  useEffect(() => {
-    if (dialog.current && !dialog.current.open) dialog.current.showModal();
-  }, []);
-
+  const removing = confirmation.action === 'remove';
   return (
-    <dialog
-      ref={dialog}
-      className={styles.confirmation}
-      aria-labelledby={heading}
-      aria-describedby={`${summary} ${consequence}`}
-      onClose={(event) => onClose(event.currentTarget.returnValue === 'confirm')}
+    <ConfirmDialog
+      title={removing ? '确认删除标签' : '确认补标'}
+      confirmLabel={removing ? '确认删除' : '确认补标'}
+      {...actions}
     >
-      <div className={styles.dialogHeading}>
-        <h2 id={heading}>{title}</h2>
-      </div>
-      <div className={styles.confirmationBody}>
-        {clearing ? (
-          <>
-            <p id={summary}>
-              将清空「{SECTIONS[confirmation.mode].title}」的「{clearLabel}」中
-              {confirmation.category === 'all' || (incremental && confirmation.category === 'composition')
-                ? ''
-                : `「${CATEGORY_LABELS[confirmation.category]}」类型的`}{' '}
-              {confirmation.count} 项检查记录。
-            </p>
-            <p id={consequence}>此操作只清理当前数据集的检查记录。</p>
-          </>
-        ) : (
-          <>
-            <p id={summary}>将应用 {confirmation.ids.length} 项补标建议，追加以下标签。</p>
-            <ul className={styles.confirmationTags}>
-              {confirmation.tags.map((tag) => (
-                <li className='tagChip' key={tag}>
-                  {tag}
-                </li>
-              ))}
-            </ul>
-            <p id={consequence}>仅修改工作 TXT，可通过「应用历史与撤销」恢复该批次。</p>
-          </>
-        )}
-      </div>
-      <form className={styles.dialogActions} method='dialog'>
-        <button type='submit' value='cancel' autoFocus>
-          取消
-        </button>
-        <button type='submit' className='primary' value='confirm' disabled={disabled}>
-          {clearing ? '确认清空' : '确认补标'}
-        </button>
-      </form>
-    </dialog>
+      <p>
+        {removing
+          ? `已选择 ${confirmation.ids.length} 项异常，将删除以下标签。`
+          : `将应用 ${confirmation.ids.length} 项补标建议，追加以下标签。`}
+      </p>
+      <ul className={styles.confirmationTags}>
+        {confirmation.tags.map((tag) => (
+          <li className='tagChip' key={tag}>
+            {tag}
+          </li>
+        ))}
+      </ul>
+      <p>仅修改工作 TXT，可通过「应用历史与撤销」恢复该批次。</p>
+    </ConfirmDialog>
   );
 }
 
@@ -1130,16 +1121,8 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
           rows.flatMap(({ finding }) => (finding && idSet.has(finding.id) ? getFindingTags(finding) : [])),
         ),
       ];
-      if (!anomalyMode) {
-        setConfirmation({ action: 'supplement', ids, tags });
-        return;
-      }
-      if (
-        !window.confirm(
-          `将删除所选异常对应的标签（${ids.length} 项）：\n${tags.join(', ')}\n\n仅修改工作 TXT，可在本页撤销该批次。`,
-        )
-      )
-        return;
+      setConfirmation({ action: anomalyMode ? 'remove' : 'supplement', ids, tags });
+      return;
     }
     mutation.mutate({ action, ids });
   }
@@ -1161,6 +1144,10 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
   function handleConfirmationClose(confirmed: boolean) {
     setConfirmation(undefined);
     if (!confirmed || !confirmation || disabled) return;
+    if (confirmation.action === 'delete') {
+      featureMutation.mutate(confirmation);
+      return;
+    }
     if (confirmation.action === 'clear') {
       const { mode, status, category, runDir, auditRunId } = confirmation;
       mutation.mutate({
@@ -1626,10 +1613,7 @@ export function TagAuditPage({ modelSlot }: TagAuditPageProps) {
                     </button>
                     <button
                       disabled={disabled || !!form}
-                      onClick={() => {
-                        if (window.confirm(`删除特征「${feature.name}」？该特征的待处理建议将过期。`))
-                          featureMutation.mutate({ action: 'delete', feature });
-                      }}
+                      onClick={() => setConfirmation({ action: 'delete', feature })}
                     >
                       删除特征
                     </button>

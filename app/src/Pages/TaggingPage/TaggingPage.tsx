@@ -2,6 +2,7 @@ import { revealReviewImage, useReviewKeys } from '../../review/useReviewKeys';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useIsFetching, useMutation, useQueryClient } from '@tanstack/react-query';
 import formStyles from '../../components/FormControls/styles.module.css';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { RangeInput } from '../../components/RangeInput';
 import { Select } from '../../components/Select';
 import { SourceDataActions, UndoDeleteSourceButton } from '../../components/SourceDataActions';
@@ -81,9 +82,7 @@ function ThresholdControl({ label, value, disabled, onChange }: ThresholdControl
 export function TaggingPage() {
   const v = useReviewContext();
   const client = useQueryClient();
-  const retagDialog = useRef<HTMLDialogElement>(null);
-  const retagTitle = useId();
-  const retagDescription = useId();
+  const [confirmation, setConfirmation] = useState<'retag' | 'apply' | 'restore'>();
   const thresholdsTitle = useId();
   const refreshing = useIsFetching({ queryKey: ['run'], exact: true }) > 0;
   const [loadedJobId, setLoadedJobId] = useState(v.job.status === 'running' ? undefined : v.job.id);
@@ -352,7 +351,7 @@ export function TaggingPage() {
       return;
     }
     if (hasExistingTags && !replaceConfirmed) {
-      retagDialog.current?.showModal();
+      setConfirmation('retag');
       return;
     }
     mutation.mutate({
@@ -362,28 +361,19 @@ export function TaggingPage() {
       selections: tagAll ? undefined : taggingTargets.map(({ source, candidate }) => ({ source, candidate })),
     });
   }
-  function handleApply() {
-    if (!canApplyFilters) return;
-    if (
-      !window.confirm(
-        `将当前阈值应用到「${scopeLabel}」${targets.length} 份样本，并替换工作标签（包括人工编辑和已应用的检查修订）。原始模型分数保留，可调低阈值恢复。`,
-      )
-    )
+  function handleConfirm() {
+    setConfirmation(undefined);
+    if (confirmation === 'retag') return handleStart(true);
+    if (confirmation === 'restore') {
+      mutation.mutate({ action: 'restore_captions', replaceConfirmed: true });
       return;
+    }
+    if (!canApplyFilters) return;
     mutation.mutate({
       action: 'filter_tagging',
       filters,
       selections: targets.map(({ source, candidate }) => ({ source, candidate })),
     });
-  }
-  function handleRestore() {
-    if (
-      !window.confirm(
-        '重新读取原始导入目录中的同名 TXT，替换对应完整图的工作标签？\n源文件、裁片和已合并的增量图片不受影响。',
-      )
-    )
-      return;
-    mutation.mutate({ action: 'restore_captions', replaceConfirmed: true });
   }
   const mixed = mode === 'mixed' || scored.some((sample) => sample.evidence?.mode === 'mixed');
   const showWd = mixed || mode === 'wd' || scored.some((sample) => sample.evidence?.mode === 'wd');
@@ -463,7 +453,12 @@ export function TaggingPage() {
           />
         </label>
         {prepared ? (
-          <button type='button' disabled={disabled} onClick={handleRestore}>
+          <button
+            type='button'
+            disabled={disabled}
+            aria-haspopup='dialog'
+            onClick={() => setConfirmation('restore')}
+          >
             重新导入源 TXT
           </button>
         ) : null}
@@ -493,9 +488,46 @@ export function TaggingPage() {
       {!v.ready ? <p role='status'>{v.stageStatus}</p> : null}
     </section>
   );
+  const confirmOptions = {
+    retag: { title: '确认重新打标', confirmLabel: '确认重新打标', confirmDisabled: !canStart },
+    apply: { title: '应用打标阈值', confirmLabel: '应用并替换标签', confirmDisabled: !canApplyFilters },
+    restore: { title: '重新导入源 TXT', confirmLabel: '重新导入并替换', confirmDisabled: disabled },
+  };
+  const confirmDialog = confirmation && (
+    <ConfirmDialog
+      {...confirmOptions[confirmation]}
+      onCancel={() => setConfirmation(undefined)}
+      onConfirm={handleConfirm}
+    >
+      {confirmation === 'retag' && (
+        <>
+          <p>
+            将重新打标{datasetScope}中的「{taggingLabel}」，并<strong>覆盖这些图片的工作标签</strong>
+            ，包括「标签编辑」中已保存的修改和「标签检查」中已应用的修订。
+          </p>
+          {taggingTargets.length === 1 && <p>{taggingTargets[0].name}</p>}
+          <p>{v.state?.config.run_dir}</p>
+          {prepared && <p>「重新导入源 TXT」仅可恢复原始导入目录中有同名 TXT 的完整图标签。</p>}
+        </>
+      )}
+      {confirmation === 'apply' && (
+        <p>
+          将当前阈值应用到「{scopeLabel}」{targets.length} 份样本，并<strong>替换工作标签</strong>
+          ，包括人工编辑和已应用的检查修订。原始模型分数保留，可调低阈值恢复。
+        </p>
+      )}
+      {confirmation === 'restore' && (
+        <p>
+          将重新读取原始导入目录中的同名
+          TXT，替换对应完整图的工作标签。源文件、裁片和已合并的增量图片不受影响。
+        </p>
+      )}
+    </ConfirmDialog>
+  );
   if (!showGallery) {
     return (
       <main id='taggingView' role='tabpanel' aria-labelledby='taggingTab' className={styles.setup}>
+        {confirmDialog}
         <div className={styles.setupContent}>
           <UndoDeleteSourceButton disabled={disabled} />
           {settings}
@@ -507,36 +539,7 @@ export function TaggingPage() {
 
   return (
     <main id='taggingView' role='tabpanel' aria-labelledby='taggingTab' className={styles.page}>
-      {hasExistingTags ? (
-        <dialog
-          ref={retagDialog}
-          className={styles.retagDialog}
-          aria-labelledby={retagTitle}
-          aria-describedby={retagDescription}
-          onClose={({ currentTarget }) => {
-            const confirmed = currentTarget.returnValue === 'confirm';
-            currentTarget.returnValue = '';
-            if (confirmed) handleStart(true);
-          }}
-        >
-          <h1 id={retagTitle}>确认重新打标</h1>
-          <p id={retagDescription}>
-            将重新打标{datasetScope}中的「{taggingLabel}」，并<strong>覆盖这些图片的工作标签</strong>
-            ，包括「标签编辑」中已保存的修改和「标签检查」中已应用的修订。
-          </p>
-          {taggingTargets.length === 1 && <p className={styles.retagDirectory}>{taggingTargets[0].name}</p>}
-          <p className={styles.retagDirectory}>{v.state?.config.run_dir}</p>
-          {prepared ? <p>「重新导入源 TXT」仅可恢复原始导入目录中有同名 TXT 的完整图标签。</p> : null}
-          <form className={styles.retagActions} method='dialog'>
-            <button type='submit' value='cancel' autoFocus>
-              取消
-            </button>
-            <button type='submit' className='primary' value='confirm' disabled={!canStart}>
-              确认重新打标
-            </button>
-          </form>
-        </dialog>
-      ) : null}
+      {confirmDialog}
       <section className={styles.gallery} aria-label='打标样本'>
         <div className={styles.galleryHeading}>
           <strong>
@@ -783,7 +786,13 @@ export function TaggingPage() {
               <button disabled={disabled} onClick={handleCancelAdjust}>
                 取消
               </button>
-              <button type='button' className='primary' disabled={!canApplyFilters} onClick={handleApply}>
+              <button
+                type='button'
+                className='primary'
+                disabled={!canApplyFilters}
+                aria-haspopup='dialog'
+                onClick={() => setConfirmation('apply')}
+              >
                 应用至 {targets.length} 张
               </button>
             </div>

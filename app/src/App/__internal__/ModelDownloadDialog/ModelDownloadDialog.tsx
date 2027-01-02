@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import styles from './styles.module.css';
 import type { ModelDownloadDialogProps } from './types';
 
@@ -15,33 +15,23 @@ export function ModelDownloadDialog({
   onDownload,
   onCancel,
 }: ModelDownloadDialogProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  const summaryId = useId();
-  const proxyId = useId();
   const total = models.reduce((sum, model) => sum + model.bytes, 0);
   const repairOnly = total === 0;
   const action = repairOnly ? '修复缓存' : '下载并继续';
   const retry = repairOnly ? '重试修复' : '重试下载';
   const pending = repairOnly ? '正在修复…' : '正在下载…';
 
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
-
   return (
-    <dialog
-      ref={dialog}
+    <ConfirmDialog
       className={styles.dialog}
-      aria-labelledby={titleId}
-      aria-describedby={`${summaryId} ${proxyId}`}
-      onCancel={(event) => {
-        if (downloading) event.preventDefault();
-      }}
-      onClose={onCancel}
+      title={repairOnly ? '修复模型缓存' : '下载检测模型'}
+      confirmLabel={downloading ? pending : error ? retry : action}
+      confirmDisabled={downloading}
+      cancelDisabled={downloading}
+      onConfirm={onDownload}
+      onCancel={onCancel}
     >
-      <h2 id={titleId}>{repairOnly ? '修复模型缓存' : '下载检测模型'}</h2>
-      <p id={summaryId}>
+      <p>
         {repairOnly
           ? '以下模型已保存在本地，仅需修复缓存索引，无需联网下载。'
           : `需要从 Hugging Face 下载缺少的模型文件，共约 ${formatSize(total)}。`}
@@ -57,7 +47,7 @@ export function ModelDownloadDialog({
           </li>
         ))}
       </ul>
-      <p id={proxyId}>
+      <p>
         <strong>{proxyEnabled ? '网络代理已开启。' : '网络代理未开启。'}</strong>
         {!repairOnly &&
           (proxyEnabled
@@ -72,14 +62,6 @@ export function ModelDownloadDialog({
           {error}
         </p>
       )}
-      <div className='flex justify-end gap-2'>
-        <button type='button' autoFocus disabled={downloading} onClick={onCancel}>
-          取消
-        </button>
-        <button type='button' className='primary' disabled={downloading} onClick={onDownload}>
-          {downloading ? pending : error ? retry : action}
-        </button>
-      </div>
-    </dialog>
+    </ConfirmDialog>
   );
 }

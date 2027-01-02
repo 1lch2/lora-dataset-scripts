@@ -1,32 +1,7 @@
 .dialog {
   width: 600px;
-  height: fit-content;
-  padding: var(--review-space-6);
-  border-radius: var(--review-panel-radius);
-  background: var(--color-review-surface);
-  color: var(--color-review-ink);
 }
 
-.dialog[open] {
-  display: grid;
-  gap: var(--review-space-4);
-}
-
-.dialog h2 {
-  font-size: var(--review-text-md);
-}
-
-.dialog p {
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-
-.dialog p:not([role='alert']),
-.models a {
-  color: var(--color-review-muted);
-}
-
-.dialog strong,
 .models a:hover {
   color: var(--color-review-ink);
 }
@@ -49,15 +24,6 @@
 
 .models a {
   justify-self: start;
+  color: var(--color-review-muted);
   text-underline-offset: 0.2em;
-}
-
-.dialog button {
-  height: var(--review-control-height);
-  padding-inline: var(--review-space-3);
-}
-
-.dialog :is(button, a):focus-visible {
-  outline: 1px solid var(--color-review-accent);
-  box-shadow: var(--review-control-focus-ring);
 }

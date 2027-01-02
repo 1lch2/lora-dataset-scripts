@@ -1,0 +1,32 @@
+.dialog {
+  height: fit-content;
+  max-height: 90dvh;
+  padding: var(--review-space-6);
+  border-radius: var(--review-panel-radius);
+  background: var(--color-review-surface);
+  color: var(--color-review-ink);
+  overflow-wrap: anywhere;
+}
+
+.standard {
+  width: min(480px, 90vw);
+}
+
+.dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--review-space-4);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--review-space-2);
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--color-review-muted);
+}
+
+.body strong {
+  color: var(--color-review-ink);
+}

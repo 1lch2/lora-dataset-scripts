@@ -2,7 +2,6 @@
 .batch,
 .rule,
 .output,
-.actions,
 .tools,
 .selection {
   display: flex;
@@ -180,20 +179,7 @@
   white-space: nowrap;
 }
 .confirm {
-  height: fit-content;
   width: 620px;
-  padding: var(--review-space-6);
-  border-radius: var(--review-panel-radius);
-  overflow-wrap: anywhere;
-  color: var(--color-review-ink);
-  background: var(--color-review-surface);
-}
-.confirm[open] {
-  display: grid;
-  gap: var(--review-space-3);
-}
-.confirm h3 {
-  font-size: var(--review-text-md);
 }
 .confirm ul {
   margin: 0;
@@ -202,8 +188,4 @@
   overflow: auto;
   border-radius: var(--review-radius);
   background: var(--color-review-canvas);
-}
-.actions {
-  justify-content: flex-end;
-  margin-top: var(--review-space-2);
 }
