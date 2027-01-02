@@ -105,7 +105,7 @@ export function HomePage() {
     onSuccess: async (result) => {
       if (result.currentChanged) await v.handleDatasetChange(true);
       await list.refetch();
-      v.showToast('已放弃重做，保留上次合并结果。', 'success');
+      v.showToast('已结束本批增量处理，原数据集未变。', 'success');
     },
     onError: async (error: Error) => {
       await list.refetch();
@@ -157,17 +157,15 @@ export function HomePage() {
     setAdding(dataset);
   }
   /**
-   * 仅丢弃尚未更新到导出目录的重做内容。
+   * 删除最后一张图后仍保留撤销入口，确认结束空批次后才允许新增下一批。
    */
   function handleDiscardRedo(dataset: DatasetInfo) {
     const batch = dataset.incremental;
-    if (disabled || !batch?.redo || batch.pending) return;
-    if (
-      !window.confirm(
-        `放弃“${dataset.name}”的增量重做？\n\n本次对 ${batch.count} 张图片的修改将丢失，已合并的数据和导出文件会保留。此操作无法撤销。`,
-      )
-    )
-      return;
+    if (disabled || !batch || batch.pending || (!batch.redo && batch.count)) return;
+    const message = batch.redo
+      ? `放弃“${dataset.name}”的增量重做？\n\n本次对 ${batch.count} 张图片的修改将丢失，已合并的数据和导出文件会保留。此操作无法撤销。`
+      : `结束“${dataset.name}”的空增量批次？结束后无法再撤销本批最后一次删除。`;
+    if (!window.confirm(message)) return;
     discardRedo.mutate({ runDir: dataset.runDir, id: batch.id });
   }
   function handleDelete(dataset: DatasetInfo) {
@@ -590,15 +588,15 @@ export function HomePage() {
                         >
                           {incrementalAction(dataset.incremental)}
                         </button>
-                        {dataset.incremental?.redo && (
+                        {dataset.incremental && (dataset.incremental.redo || !dataset.incremental.count) && (
                           <button
                             type='button'
-                            aria-label={`放弃重做 ${dataset.name}`}
+                            aria-label={`${dataset.incremental.redo ? '放弃重做' : '结束空批次'} ${dataset.name}`}
                             disabled={disabled || dataset.incremental.pending}
                             title={dataset.incremental.pending ? '上次更新中断，请先完成更新' : undefined}
                             onClick={() => handleDiscardRedo(dataset)}
                           >
-                            放弃重做
+                            {dataset.incremental.redo ? '放弃重做' : '结束空批次'}
                           </button>
                         )}
                         <button

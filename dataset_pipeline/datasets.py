@@ -15,7 +15,8 @@ from PIL import Image, ImageOps
 
 from . import ROOT
 from .core import (DANBOORU_DATES, DEFAULTS, EXTENSIONS, Run, asset, digest, file_digest, inside,
-                   parse_caption_tags, run_lock, upscale_cache_key, upscale_rgb, validate_config)
+                   parse_caption_tags, prune_references, restore_references, run_lock, upscale_cache_key,
+                   upscale_rgb, validate_config)
 from .geometry import area, iou, validate_box
 
 
@@ -250,8 +251,8 @@ def resume_incremental(run, batch_id):
 
 def discard_incremental_redo(run, batch_id):
     batch = run.data.get('incremental_batch', {})
-    if not batch.get('redo') or batch.get('id') != batch_id:
-        raise ValueError('重做批次已变化，请刷新列表')
+    if not batch or batch['id'] != batch_id or (not batch.get('redo') and batch['sources']):
+        raise ValueError('增量批次已变化，请刷新列表')
     if 'export_pending' in batch:
         raise ValueError('更新已开始写入，请先完成中断的更新')
     del run.data['incremental_batch']
@@ -505,31 +506,79 @@ def import_sources(config):
     return _sync_sources(run)
 
 
-def _prune_references(data, removed_ids):
-    if not removed_ids:
-        return
-    # 撤销必须覆盖整个操作批次，不能只在剩下的图片上执行其中一部分。
-    if any(row['source'] in removed_ids for row in data.get('tag_edit_undo', {}).get('rows', [])):
-        data.pop('tag_edit_undo')
-    settings = data.get('export_settings', {})
-    if 'assignments' in settings:
-        settings['assignments'] = {key: tier for key, tier in settings['assignments'].items()
-                                   if key.partition('/')[0] not in removed_ids}
-    audit = data.get('tag_audit', {})
-    options = audit.get('options', {})
-    if 'incrementalReferences' in options:
-        options['incrementalReferences'] = [item for item in options['incrementalReferences']
-                                            if item['source'] not in removed_ids]
-    for key in ('localOnly', 'findings', 'samples'):
-        if key in audit:
-            audit[key] = [item for item in audit[key] if item['source'] not in removed_ids]
-    if 'batches' in audit:
-        audit['batches'] = [batch for batch in audit['batches']
-                            if not any(item['source'] in removed_ids for item in batch.get('changes', []))]
-    for scope in (*audit.get('featureRuns', {}).values(), *audit.get('specialtyRuns', {}).values(),
-                  audit.get('costumeRun', {})):
-        if 'samples' in scope:
-            scope['samples'] = [item for item in scope['samples'] if item['source'] not in removed_ids]
+def delete_source(run, source_id):
+    """只移除当前工作记录。原图、共享工作文件和已导出的文件均不改写。"""
+    source = run.locate(source_id)
+    data = run.data
+    last = data.get('last_incremental')
+    batch = data.get('incremental_batch')
+    if batch and batch.get('redo') and source_id in last['source_ids']:
+        raise ValueError('此图正在重做增量，请进入重做批次删除，或先放弃重做')
+    undo = {'id': uuid.uuid4().hex, 'source': source_id, 'relative': source['relative'],
+            'record': source, 'index': list(data['sources']).index(source_id)}
+    choice = (run.base_data if data.get('redo') else data).get('thumbnail_choice')
+    if choice and any(key == choice and s['id'] == source_id for key, s, _ in _thumbnail_crops(run)):
+        if data.get('redo'):
+            data['deleted_thumbnail'] = choice
+        else:
+            data.pop('thumbnail_choice')
+        undo['thumbnail_choice'] = choice
+    if last and source_id in last['source_ids']:
+        if len(last['source_ids']) == 1:
+            undo['last_incremental'] = data.pop('last_incremental')
+            undo['incremental_files'] = data.pop('incremental_files')
+        else:
+            undo['last'] = {'id': last['id'], 'index': last['source_ids'].index(source_id)}
+            last['source_ids'].remove(source_id)
+            prune_references(last, {source_id}, undo['last'])
+    if batch:
+        undo['batch'] = {'id': batch['id']}
+        prune_references(batch, {source_id}, undo['batch'])
+    del data['sources'][source_id]
+    data.setdefault('deleted_sources', {})[source_id] = {
+        'fingerprint': source.get('fingerprint'), 'managed_copy': source.get('managed_copy', False)}
+    prune_references(data, {source_id}, undo)
+    data['source_delete_undo'] = undo
+    run.save()
+
+
+def undo_delete_source(run, undo_id):
+    data = run.data
+    undo = data.get('source_delete_undo')
+    if not undo or undo['id'] != undo_id:
+        raise ValueError('可撤销的删除已变化，请刷新后重试')
+    source = undo['record']
+    sid = source['id']
+    if sid in data['sources']:
+        raise ValueError('图片已重新导入，无法覆盖当前记录')
+    last = data.get('last_incremental')
+    batch = data.get('incremental_batch')
+    if batch and batch.get('redo') and 'last' in undo:
+        raise ValueError('请先完成或放弃当前重做，再撤销删除')
+    if not source.get('managed_copy'):
+        source['source_path'] = str(Path(run.config['input_dir']) / source['relative'])
+    if source.get('fingerprint') and not source.get('error'):
+        check_source(run, source)
+    sources = list(data['sources'].items())
+    sources.insert(undo['index'], (sid, source))
+    data['sources'] = dict(sources)
+    del data['deleted_sources'][sid]
+    if 'thumbnail_choice' in undo:
+        if data.get('redo'):
+            data.pop('deleted_thumbnail', None)
+        else:
+            data.setdefault('thumbnail_choice', undo['thumbnail_choice'])
+    if 'last_incremental' in undo and not last and not batch:
+        data['last_incremental'] = undo['last_incremental']
+        data['incremental_files'] = undo['incremental_files']
+    elif last and last['id'] == undo.get('last', {}).get('id'):
+        last['source_ids'].insert(undo['last']['index'], sid)
+        restore_references(last, undo['last'])
+    if batch and batch['id'] == undo.get('batch', {}).get('id'):
+        restore_references(batch, undo['batch'])
+    restore_references(data, undo)
+    del data['source_delete_undo']
+    run.save()
 
 
 def _reconcile_sources(run, removed, scanned):
@@ -557,10 +606,11 @@ def _reconcile_sources(run, removed, scanned):
                 continue
             discarded.add(sid)
         if scope is batch:
-            if not batch['sources']:
+            if not batch['sources'] and not batch.get('source_delete_undo'):
                 del data['incremental_batch']
             elif batch.get('redo') and discarded.intersection(data['last_incremental']['source_ids']):
-                batch['redo_baseline'] = digest({sid: data['sources'][sid] for sid in batch['sources']})
+                batch['redo_baseline'] = digest({sid: data['sources'][sid] for sid in data['last_incremental']['source_ids']
+                                                 if sid in data['sources']})
     last = data.get('last_incremental')
     if last:
         last['source_ids'] = [sid for sid in last['source_ids'] if sid in data['sources']]
@@ -569,7 +619,7 @@ def _reconcile_sources(run, removed, scanned):
             data.pop('incremental_files', None)
     for scope in (data, batch, last):
         if scope:
-            _prune_references(scope, discarded)
+            prune_references(scope, discarded)
     if 'thumbnail_choice' in data and not any(key == data['thumbnail_choice'] for key, *_ in _thumbnail_crops(run)):
         del data['thumbnail_choice']
 
@@ -595,7 +645,10 @@ def _sync_sources(run, removed=None):
     if removed:
         _reconcile_sources(run, removed, scanned)
     # 新增目录可以是原始目录的一部分。已登记的副本不随原目录失活，也不重复接入。
-    retained = {s['fingerprint'] for s in run.data.get('incremental_batch', {}).get('sources', {}).values()}
+    batch = run.data.get('incremental_batch', {})
+    retained = {s['fingerprint'] for s in batch.get('sources', {}).values()}
+    for scope in (run.data, batch):
+        retained.update(s['fingerprint'] for s in scope.get('deleted_sources', {}).values() if s['managed_copy'])
     for source in run.data['sources'].values():
         if source.get('managed_copy'):
             retained.add(source['fingerprint'])
@@ -603,6 +656,7 @@ def _sync_sources(run, removed=None):
             source['active'] = False
     failures = []
     captions_by_directory = {}
+    deleted = run.data.get('deleted_sources', {})
     if retained:
         retained.update(s['fingerprint'] for s in run.data['sources'].values()
                         if not s.get('managed_copy') and s.get('fingerprint') and Path(s['source_path']) in scanned)
@@ -616,6 +670,13 @@ def _sync_sources(run, removed=None):
                       group=config['identity'] or (relative.parts[0] if len(relative.parts) > 1 else folder.name))
         try:
             fingerprint = file_digest(path)
+            if source_id in deleted:
+                if deleted[source_id]['fingerprint'] in (None, fingerprint):
+                    continue
+                # 同名文件已被替换，允许作为新图导入，旧记录不能再覆盖它。
+                del deleted[source_id]
+                if run.data.get('source_delete_undo', {}).get('source') == source_id:
+                    del run.data['source_delete_undo']
             if source_id not in run.data['sources'] and fingerprint in retained:
                 continue
             if path.parent not in captions_by_directory:
@@ -689,6 +750,8 @@ def _sync_sources(run, removed=None):
                     tag.setdefault('missing_caption', caption is None and not tag.get('raw'))
             source.pop('error', None)
         except Exception as error:
+            if source_id in deleted:
+                continue
             source['error'] = str(error)
             failures.append(f'{relative}: {error}')
         run.data['sources'][source_id] = source

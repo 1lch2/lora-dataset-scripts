@@ -93,6 +93,7 @@ export interface RunInfo {
   exports?: Record<string, string>;
   export_pending?: Record<string, string>;
   tag_edit_undo?: { id: string; mode: 'add' | 'remove' | 'replace'; count: number };
+  source_delete_undo?: { id: string; source: string; relative: string };
   tag_audit?: TagAuditInfo;
   auditVersion?: string;
   tagging_options?: { mode: TaggingMode; filters: TaggingFilters };

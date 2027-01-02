@@ -22,8 +22,8 @@ from dataset_pipeline.core import DANBOORU_DATES, DEFAULTS, Run, asset, caption_
 from dataset_pipeline.costume_audit import prepare_costume_reference, validate_costume_description
 from dataset_pipeline.datasets import (
     add_incremental, discard_incremental_redo, incremental_info, resume_incremental,
-    dataset_thumbnail_options, delete_dataset, detect_source, export_detail, import_config, import_sources,
-    list_datasets, list_exports, replace_source_image, update_dataset_copyright, upscale_source,
+    dataset_thumbnail_options, delete_dataset, delete_source, detect_source, export_detail, import_config, import_sources,
+    list_datasets, list_exports, replace_source_image, undo_delete_source, update_dataset_copyright, upscale_source,
 )
 from dataset_pipeline.forge import ForgeClient
 from dataset_pipeline.geometry import default_scale, validate_box
@@ -866,6 +866,10 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         data.pop('incremental_batch', None)
                         data.pop('last_incremental', None)
                         data.pop('incremental_files', None)
+                        data.pop('deleted_sources', None)
+                        data.pop('deleted_thumbnail', None)
+                        if undo := data.get('source_delete_undo'):
+                            data['source_delete_undo'] = {key: undo[key] for key in ('id', 'source', 'relative')}
                         if run.base_data is not None:
                             for key in ('id', 'directory', 'recursive', 'skipped', 'redo', 'redo_baseline'):
                                 data.pop(key, None)
@@ -954,7 +958,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 self.reply(400, {"error": str(error)})
 
         def do_POST(self):
-            nonlocal directory, incremental_id
+            nonlocal directory, incremental_id, review_images, audit_snapshot
             # A local website cannot trigger edits, model calls or arbitrary file writes.
             if not self.valid_host() or self.headers.get("X-Review-Token") != token:
                 self.reply(403, {"error": "审核会话无效，请刷新页面"})
@@ -1353,6 +1357,17 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                         result = run.change_crop(data["source"], data.get("candidate"), data.get("box"), data.get("status"))
                     elif action == 'delete_crop':
                         run.delete_crop(data['source'], data.get('candidate'))
+                        result = {}
+                    elif action in ('delete_source', 'undo_delete_source'):
+                        if data.get('runDir') != str(run.directory):
+                            raise ValueError('当前数据集已变化，请刷新后重试')
+                        if action == 'delete_source':
+                            if run.data['updated_at'] != data.get('updatedAt'):
+                                raise ValueError('数据集已变化，请刷新后重新确认删除')
+                            delete_source(run, data.get('source'))
+                        else:
+                            undo_delete_source(run, data.get('batchId'))
+                        review_images = audit_snapshot = None
                         result = {}
                     elif action in ('crop_subject', 'restore_original'):
                         replace_source_image(run, run.locate(data['source']), data.get('box'), action == 'restore_original')

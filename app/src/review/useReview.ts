@@ -473,12 +473,47 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
       if (result.result.id) setCandidateId(result.result.id);
       const updated = client.getQueryData<RunInfo>(['run'])!;
       setPreview(undefined);
-      if (data.action === 'delete_crop' && previousSource && previousCandidate) {
-        const key = `${previousSource}/${previousCandidate}`;
-        tags.setSelected((previous) => new Set([...previous].filter((item) => item !== key)));
-        tags.setImageBasket((previous) => new Set([...previous].filter((item) => item !== key)));
-        tags.setImageFilter((previous) => previous && new Set([...previous].filter((item) => item !== key)));
-        if (tags.singleKey === key) tags.setSingleKey(undefined);
+      if (data.action === 'delete_source' || data.action === 'delete_crop') {
+        const keep = (key: string) =>
+          data.action === 'delete_source'
+            ? !key.startsWith(`${data.source}/`)
+            : key !== `${data.source}/${data.candidate}`;
+        const remaining = (keys: Set<string>) => new Set([...keys].filter(keep));
+        tags.setSelected(remaining);
+        tags.setImageBasket(remaining);
+        tags.setImageFilter((previous) => previous && remaining(previous));
+        if (tags.singleKey && !keep(tags.singleKey)) tags.handleFocus();
+      }
+      if (data.action === 'delete_source') {
+        if (previousSource === data.source) {
+          const list = tags.filteredSources;
+          const index = list.findIndex((s) => s.id === previousSource);
+          const next = list[index + 1] ?? list[index - 1];
+          setSourceId(next?.id);
+          restoreDraft(next);
+          setSubjectBox(null);
+        }
+        showToast(
+          `已删除「${updated.source_delete_undo!.relative}」及其裁切和打标，可撤销本次删除。`,
+          'success',
+        );
+        return true;
+      }
+      if (data.action === 'undo_delete_source') {
+        const restored = updated.sources[state!.source_delete_undo!.source];
+        if (
+          stage === 'crop' &&
+          !dirty &&
+          matchesCropFilter(restored, fields.cropStatus) &&
+          restored.relative.toLowerCase().includes(fields.search.toLowerCase())
+        ) {
+          setSourceId(restored.id);
+          restoreDraft(restored);
+        }
+        showToast(`已恢复「${restored.relative}」及其裁切和打标。`, 'success');
+        return true;
+      }
+      if (data.action === 'delete_crop') {
         setCandidateId(undefined);
         setBox(null);
       }
@@ -500,6 +535,24 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
       showToast((error as Error).message, 'error');
       return false;
     }
+  }
+  function deleteSource(target: Source) {
+    if (processing || !state?.datasetLoaded) return;
+    const crops = target.candidates.filter((c) => c.kind !== 'full').length;
+    const warning = dirty ? '当前未保存的裁框也会丢失。\n' : '';
+    const previous = state.source_delete_undo;
+    const undo = previous ? `删除后将无法再撤销对「${previous.relative}」的删除。` : '只能撤销最近一次删除。';
+    if (
+      !window.confirm(
+        `从当前数据集删除「${target.relative}」？\n\n将移除完整图、${crops} 个裁切和全部关联打标，保留原始素材和已导出文件。\n${warning}\n${undo}`,
+      )
+    )
+      return;
+    return edit({ action: 'delete_source', source: target.id, updatedAt: state.updated_at });
+  }
+  function undoDeleteSource() {
+    if (!state?.source_delete_undo || processing) return;
+    return edit({ action: 'undo_delete_source', batchId: state.source_delete_undo.id });
   }
   async function startJob(request: EditRequest) {
     if (processing || !state?.datasetLoaded) return;
@@ -856,6 +909,8 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
     candidateId,
     setCandidateId,
     restoreDraft,
+    deleteSource,
+    undoDeleteSource,
     box,
     setBox,
     toast,

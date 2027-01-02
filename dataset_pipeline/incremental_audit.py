@@ -20,7 +20,8 @@ Each reference number starts at 1. Give a short, specific reason in Chinese for 
 
 def _reference(run, source, candidate):
     # 重做已合并批次时，主记录仍含本批的上一版，不能用目标图自身作为参考。
-    if source['id'] in run.data['sources'] or source.get('error') or not source.get('prepare_key'):
+    if (source['id'] in run.data['sources'] or source['id'] in run.data.get('deleted_sources', {})
+            or source.get('error') or not source.get('prepare_key')):
         raise ValueError('参考样本不可用')
     version = image_version(run, source, candidate)
     tags = caption_tags(candidate['tag']['tags'])

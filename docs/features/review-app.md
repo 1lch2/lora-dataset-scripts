@@ -19,6 +19,7 @@ section_aliases:
   预览与画布操作: [PreviewDialog, 撤销选框, 重做选框, 滚轮缩放, 空格平移]
   专注裁切与倍率设置: [focusCrop, 裁切操作说明, 放大, 批量超分, 单图识别]
   保存为待审、保存并接受与删除裁切: [前往打标, 接受本图全部待审裁框, accept_source, delete_crop]
+  按源图删除数据与撤销删除: [移除图片, 删除整张图, 删除关联打标, delete_source, undo_delete_source, 结束空批次]
   裁切主体与恢复原始图: [替换完整图, crop_subject, restore_original]
   图片筛选、勾选与操作范围: [虚线, 全部复位, 筛选外, 仅看勾选, 追加选择, 缩略图大小, 筛选条件, 放大镜, 清除筛选, 正选和反选互斥, 包含标签, 排除标签]
   标签分类与输入框: [标签类别背景色, useTagCategories, 标签字体, Fira Sans, TagInput, 快捷清空]
@@ -154,6 +155,13 @@ section_aliases:
 - [CropEditor](../../app/src/Pages/CropPage/__internal__/CropEditor/CropEditor.tsx) 仅允许对修改过的普通裁框“保存为待审”。达到最低面积后可“保存并接受”，[Run.change_crop](../../dataset_pipeline/core.py) 还会校验重复范围。“接受本图全部待审裁框”由 [server.py](../../webui/server.py) 的 `accept_source` 逐框校验和保存，后续候选失败时之前接受的裁框已写入。
 - “删除裁切”对未保存画框丢弃草稿，对已保存候选调用 `delete_crop`。`Run.delete_crop` 保留删除历史并从活动候选数组移除对应项，同时清除该候选的导出分档。完整图禁止删除。`advanceReview` 从删除项原位置继续定位待审候选。`/api/state` 隐藏旧版 `rejected` 记录，前端只展示待审/已接受状态。源图和工作文件未变化时，同步保留删除后的候选清单。
 - [useReview.advanceReview](../../app/src/review/useReview.ts) 先找本图的待审框，再查筛选范围内的下一张。筛选内已审完但全局还有待审或错误时提示用户。全部活跃图片无待审裁框且无处理错误时，App 弹窗询问是否前往打标页，确认仅切换页面。
+
+## 按源图删除数据与撤销删除
+
+- [裁切页](../../app/src/Pages/CropPage/__internal__/CropEditor/CropEditor.tsx)在文件名右侧、[打标页](../../app/src/Pages/TaggingPage/TaggingPage.tsx)在“当前图片”旁提供[删除数据](../../app/src/components/SourceDataActions/SourceDataActions.tsx)。打标页需点开具体样本，勾选范围不参与删除。确认后移除这张源图的完整图、全部裁切（含待审）和关联打标。“删除裁切”仍只处理单个裁框。
+- [useReview](../../app/src/review/useReview.ts) 清理已删样本的选择和筛选记录。两页共享“撤销删除”，空列表也可操作。每个数据集或独立增量批次仅保留最近一次删除，连续删除 A、B 后只能恢复 B，撤销后不能继续回退。未保存的草稿无法恢复。
+- [server.py](../../webui/server.py) 在 `/api/edit` 校验工作范围和版本。[datasets.py](../../dataset_pipeline/datasets.py) 的 `delete_source` 与 `undo_delete_source` 将单步记录保存在 `source_delete_undo`，恢复时按原位置插入。[core.py](../../dataset_pipeline/core.py) 清理关联分档、批量编辑撤销和检查结果，撤销时保留后续新检查和编辑。输入素材、工作文件和既有导出文件保留。同步或重新打开时跳过已删除的原图，同路径换成不同内容后可作为新图导入。
+- 增量重做的删除在更新成功后才合入原数据集。新增批次删空后可撤销，或从主页管理数据集选择“结束空批次”放弃撤销，再新增下一批。
 
 ## 裁切主体与恢复原始图
 

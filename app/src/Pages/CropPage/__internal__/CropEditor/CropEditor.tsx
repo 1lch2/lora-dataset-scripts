@@ -3,6 +3,7 @@ import { DisclosureSummary } from '../../../../components/DisclosureSummary';
 import formStyles from '../../../../components/FormControls/styles.module.css';
 import { NavigationIcon } from '../../../../components/NavigationIcon';
 import { Select } from '../../../../components/Select';
+import { SourceDataActions, UndoDeleteSourceButton } from '../../../../components/SourceDataActions';
 import { useReviewContext } from '../../../../review/context';
 import { CROP_NAMES, imageUrl } from '../../../../review/utils';
 import { useReviewKeys } from '../../../../review/useReviewKeys';
@@ -61,6 +62,12 @@ export function CropEditor() {
       );
   }
   const canAccept = !v.processing && !subjectCropping && v.enough && !v.full;
+  function getEmptyHint() {
+    if (!v.sources.length) return '当前数据集没有图片。';
+    if (v.undetectedOnly)
+      return '当前范围内没有未识别的图片。可切换到「待审核」查看裁框，或选择「全部」查看识别结果。';
+    return '当前条件下没有图片，请调整左侧筛选。';
+  }
   /**
    * 在画布上方说明当前可执行的下一步，区分暂存与完成审核。
    */
@@ -102,11 +109,17 @@ export function CropEditor() {
   return (
     <main id='cropView' role='tabpanel' aria-labelledby='cropTab' hidden={v.stage !== 'crop'}>
       {!v.source && (
-        <p className='emptyState'>
-          {v.undetectedOnly
-            ? '当前范围内没有未识别的图片。可切换到「待审核」查看裁框，或选择「全部」查看识别结果。'
-            : '当前条件下没有图片，请调整左侧筛选。'}
-        </p>
+        <div className='emptyState'>
+          <p>{getEmptyHint()}</p>
+          <div className='mt-3 flex justify-center gap-2'>
+            <UndoDeleteSourceButton disabled={v.processing} />
+            {v.focusCrop && (
+              <button type='button' disabled={v.busy} onClick={() => v.handleAction('focusCrop')}>
+                退出专注
+              </button>
+            )}
+          </div>
+        </div>
       )}
       <section className='editor' hidden={!v.source}>
         <div className='editorHeading'>
@@ -121,6 +134,7 @@ export function CropEditor() {
               </span>
             ) : null}
           </div>
+          {v.source && <SourceDataActions source={v.source} disabled={v.processing || subjectCropping} />}
           <span className={formStyles.help}>
             <button
               type='button'

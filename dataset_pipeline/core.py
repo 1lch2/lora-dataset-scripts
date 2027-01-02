@@ -288,6 +288,62 @@ def run_lock(directory):
                 fcntl.flock(stream, fcntl.LOCK_UN)
 
 
+def _audit_lists(audit):
+    yield 'references', audit.get('options', {}).get('incrementalReferences', [])
+    for key in ('localOnly', 'findings', 'samples', 'batches'):
+        yield key, audit.get(key, [])
+    for key in ('featureRuns', 'specialtyRuns'):
+        for name, scope in audit.get(key, {}).items():
+            yield f'{key}/{name}', scope.get('samples', [])
+    yield 'costumeRun', audit.get('costumeRun', {}).get('samples', [])
+
+
+def prune_references(data, removed_ids, undo=None):
+    if not removed_ids:
+        return
+    # 撤销必须覆盖整个操作批次，不能只在剩下的图片上执行其中一部分。
+    if any(row['source'] in removed_ids for row in data.get('tag_edit_undo', {}).get('rows', [])):
+        batch = data.pop('tag_edit_undo')
+        if undo is not None:
+            undo['tag_edit_undo'] = batch
+    assignments = data.get('export_settings', {}).get('assignments', {})
+    for key in list(assignments):
+        if key.partition('/')[0] in removed_ids:
+            tier = assignments.pop(key)
+            if undo is not None:
+                undo.setdefault('assignments', {})[key] = tier
+    audit = data.get('tag_audit', {})
+    for key, rows in _audit_lists(audit):
+        if key == 'batches':
+            removed = [(i, row) for i, row in enumerate(rows)
+                       if any(item['source'] in removed_ids for item in row.get('changes', []))]
+        else:
+            removed = [(i, row) for i, row in enumerate(rows) if row['source'] in removed_ids]
+        if removed:
+            for i, _ in reversed(removed):
+                del rows[i]
+            if undo is not None:
+                undo.setdefault('audit_rows', {})[key] = removed
+    if undo and 'audit_rows' in undo:
+        undo['audit_version'] = digest(audit)
+
+
+def restore_references(data, undo):
+    if 'tag_edit_undo' in undo and 'tag_edit_undo' not in data:
+        data['tag_edit_undo'] = undo['tag_edit_undo']
+    settings = data.get('export_settings', {})
+    tiers = {tier['id'] for tier in settings.get('tiers', [])}
+    for key, tier in undo.get('assignments', {}).items():
+        if tier in tiers:
+            settings['assignments'][key] = tier
+    # 只恢复原轮次的检查记录，避免覆盖删除后重新执行的检查或人工决定。
+    audit = data.get('tag_audit', {})
+    if 'audit_rows' in undo and digest(audit) == undo['audit_version']:
+        for key, rows in _audit_lists(audit):
+            for i, row in undo['audit_rows'].get(key, []):
+                rows.insert(i, row)
+
+
 class Run:
     base_data: dict | None = None
 
@@ -333,6 +389,15 @@ class Run:
     def finish_incremental(self):
         """导出落盘后一次性提交新样本、导出登记和仅限本地的图片选择。"""
         base = self.base_data
+        removed = self.data.get('deleted_sources', {})
+        if removed:
+            base.setdefault('deleted_sources', {}).update(removed)
+        if self.data.get('redo') and removed:
+            for sid in removed:
+                del base['sources'][sid]
+            prune_references(base, removed)
+            if 'deleted_thumbnail' in self.data and base.get('thumbnail_choice') == self.data['deleted_thumbnail']:
+                base.pop('thumbnail_choice')
         base['sources'].update(self.data['sources'])
         for key in ('exports', 'export_dir', 'export_history', 'export_settings', 'export_snapshot', 'incremental_files'):
             base[key] = self.data[key]
@@ -841,7 +906,7 @@ class Run:
             raise ValueError('增量数据尚未更新完成，请先进入增量批次继续更新')
         if self.base_data is not None:
             if self.data.get('redo') and self.data['redo_baseline'] != digest(
-                    {sid: self.base_data['sources'].get(sid) for sid in self.data['sources']}):
+                    {sid: self.base_data['sources'].get(sid) for sid in self.base_data['last_incremental']['source_ids']}):
                 raise ValueError('重做期间原批次已被编辑，请检查原数据后放弃重做并重新进入')
             if self.base_data.get('export_pending'):
                 raise ValueError('原数据集的导出尚未完成，请先恢复导出')
@@ -877,7 +942,8 @@ class Run:
         registered = self.base_data.get('exports', {})
         if not self.data.get('redo'):
             return registered, {}
-        if set(self.base_data['last_incremental']['source_ids']) != self.data['sources'].keys():
+        if set(self.base_data['last_incremental']['source_ids']) != (
+                self.data['sources'].keys() | self.data.get('deleted_sources', {}).keys()):
             raise ValueError('最近增量批次已变化，请重新打开')
         names = set(self.base_data['incremental_files'])
         if not names <= registered.keys():
@@ -1100,7 +1166,8 @@ class Run:
                 old_settings = self.base_data.get('export_settings', {})
                 self.data['export_settings']['assignments'].update(
                     {key: tier for key, tier in old_settings.get('assignments', {}).items()
-                     if key.partition('/')[0] not in self.data['sources']})
+                     if key.partition('/')[0] not in self.data['sources']
+                     and key.partition('/')[0] not in self.data.get('deleted_sources', {})})
                 old_count = self.base_data.get('export_snapshot', {}).get('source_count')
                 if old_count is None:
                     old_count = sum(1 for s in self.base_data['sources'].values() if s.get('active', True))

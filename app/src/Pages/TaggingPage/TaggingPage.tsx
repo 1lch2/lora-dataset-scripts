@@ -4,6 +4,7 @@ import { useIsFetching, useMutation, useQueryClient } from '@tanstack/react-quer
 import formStyles from '../../components/FormControls/styles.module.css';
 import { RangeInput } from '../../components/RangeInput';
 import { Select } from '../../components/Select';
+import { SourceDataActions, UndoDeleteSourceButton } from '../../components/SourceDataActions';
 import { TagResultList } from '../../components/TagResultList';
 import { scoreStyle, sortTags } from '../../components/TagResultList/tagResults';
 import type { PreviewTag, TagSort, TagSorting } from '../../components/TagResultList/types';
@@ -496,6 +497,7 @@ export function TaggingPage() {
     return (
       <main id='taggingView' role='tabpanel' aria-labelledby='taggingTab' className={styles.setup}>
         <div className={styles.setupContent}>
+          <UndoDeleteSourceButton disabled={disabled} />
           {settings}
           {thresholds}
         </div>
@@ -620,6 +622,10 @@ export function TaggingPage() {
                 当前图片
               </button>
             </div>
+            <SourceDataActions
+              source={selectedSample ? v.state?.sources[selectedSample.source] : undefined}
+              disabled={disabled || adjusting}
+            />
             {!!results.length && !needsForge && (
               <button
                 className={styles.previewButton}
