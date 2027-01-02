@@ -46,6 +46,20 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
+def upscale_cache_key(key, image, scale):
+    # 仅透明底图的超分结果需要避开旧缓存。
+    return digest([key, "white-background-v1"]) if scale != 1 and image.has_transparency_data else key
+
+
+def upscale_rgb(image):
+    if not image.has_transparency_data:
+        return image.convert("RGB")
+    rgba = image if image.mode == "RGBA" else image.convert("RGBA")
+    background = Image.new("RGB", image.size, "white")
+    background.paste(rgba, mask=rgba.getchannel("A"))
+    return background
+
+
 def file_digest(path):
     sha = hashlib.sha256()
     with Path(path).open("rb") as stream:
@@ -421,12 +435,12 @@ class Run:
         with Image.open(source) as image:
             original = ImageOps.exif_transpose(image).copy()
         if original.mode not in ("RGB", "RGBA"):
-            original = original.convert("RGBA" if "transparency" in original.info else "RGB")
+            original = original.convert("RGBA" if original.has_transparency_data else "RGB")
         prepared = self.config.get("crop_mode", "auto") == "prepared"
         selected_scale = scale if scale is not None else record.get("scale_override", 1 if prepared else default_scale(original.size))
         if selected_scale not in (1, 1.5, 2):
             raise ValueError("倍率只能为 1、1.5 或 2")
-        key = self._prepare_key(fingerprint, selected_scale)
+        key = upscale_cache_key(self._prepare_key(fingerprint, selected_scale), original, selected_scale)
         cached = (record.get("prepare_key") == key and not record.get("error")
                 and asset(self.directory, record["original"]).is_file()
                 and asset(self.directory, record["working"]).is_file())
@@ -462,7 +476,7 @@ class Run:
         else:
             if selected_scale != 1:
                 self.client.check()
-                working = self.client.upscale(original, selected_scale)
+                working = self.client.upscale(upscale_rgb(original), selected_scale)
             else:
                 working = original.copy()
             working.save(working_file)

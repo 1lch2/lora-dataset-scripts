@@ -16,7 +16,7 @@ from PIL import Image
 from webui import launcher
 from dataset_pipeline.core import DEFAULTS, Run, file_digest, prepare
 from dataset_pipeline.datasets import (add_incremental, discard_incremental_redo, import_config, import_sources,
-                                       list_datasets, resume_incremental)
+                                       list_datasets, resume_incremental, upscale_source)
 from dataset_pipeline.tagging import DEFAULT_FILTERS, MODELS, restore_captions, tag_run
 from webui.server import make_server
 
@@ -49,6 +49,30 @@ class DatasetTests(unittest.TestCase):
 
     def post(self, route, data):
         return requests.post(self.url + route, headers={'X-Review-Token': self.token}, json=data, timeout=5)
+
+    def test_upscale_flattens_transparency_on_white_only_for_working_image(self):
+        folder = self.root / 'transparent'
+        folder.mkdir()
+        path = folder / 'a.png'
+        image = Image.new('RGBA', (16, 16), (10, 20, 30, 0))
+        image.putpixel((1, 0), (255, 0, 0, 128))
+        image.putpixel((2, 0), (10, 20, 30, 255))
+        image.save(path)
+        original = path.read_bytes()
+        config = import_config({'directory': str(folder), 'identity': 'hero', 'cropMode': 'manual'}, {})
+        run, errors = import_sources(config)
+        self.assertFalse(errors)
+        source = next(iter(run.data['sources'].values()))
+        with patch.object(run.client, 'check'), patch.object(
+                run.client, 'upscale', side_effect=lambda im, scale: im.resize((32, 32), Image.Resampling.NEAREST)):
+            upscale_source(run, source, 2)
+        with Image.open(run.directory / source['working']) as result:
+            self.assertEqual(result.mode, 'RGB')
+            self.assertEqual([result.getpixel((x, 0)) for x in (0, 2, 4)],
+                             [(255, 255, 255), (255, 127, 127), (10, 20, 30)])
+        upscale_source(run, source, 1)
+        self.assertEqual((run.directory / source['working']).read_bytes(), original)
+        self.assertEqual(path.read_bytes(), original)
 
     def test_training_scan_counts_only_direct_images_and_reads_repeat_prefix(self):
         self.server()

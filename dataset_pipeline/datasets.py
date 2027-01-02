@@ -15,7 +15,7 @@ from PIL import Image, ImageOps
 
 from . import ROOT
 from .core import (DANBOORU_DATES, DEFAULTS, EXTENSIONS, Run, asset, digest, file_digest, inside,
-                   parse_caption_tags, run_lock, validate_config)
+                   parse_caption_tags, run_lock, upscale_cache_key, upscale_rgb, validate_config)
 from .geometry import area, iou, validate_box
 
 
@@ -767,24 +767,25 @@ def upscale_source(run, source, scale, *, stop=None):
     image_key = [source['fingerprint'], source['original']] if source.get('original_backup') else source['fingerprint']
     key = digest([image_key, scale,
                   {k: run.config[k] for k in ('forge_url', 'upscaler_1', 'upscaler_2', 'blend')}, 'upscale-only-v1'])
-    working = source['original'] if scale == 1 else f"working/{source['id']}-{key[:16]}.png"
-    destination = asset(run.directory, working)
     if stop and stop.is_set():
         raise CancelledError()
-    if not destination.exists():
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        with Image.open(asset(run.directory, source['original'])) as image:
-            original = ImageOps.exif_transpose(image).convert('RGB')
+    with Image.open(asset(run.directory, source['original'])) as image:
+        key = upscale_cache_key(key, image, scale)
+        working = source['original'] if scale == 1 else f"working/{source['id']}-{key[:16]}.png"
+        destination = asset(run.directory, working)
+        if not destination.exists():
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            original = upscale_rgb(ImageOps.exif_transpose(image))
             run.client.check()
             if stop and stop.is_set():
                 raise CancelledError()
             result = run.client.upscale(original, scale)
-        temporary = destination.with_suffix('.tmp')
-        try:
-            result.save(temporary, format='PNG')
-            temporary.replace(destination)
-        finally:
-            temporary.unlink(missing_ok=True)
+            temporary = destination.with_suffix('.tmp')
+            try:
+                result.save(temporary, format='PNG')
+                temporary.replace(destination)
+            finally:
+                temporary.unlink(missing_ok=True)
     with Image.open(destination) as image:
         size = list(ImageOps.exif_transpose(image).size)
     previous_size = source['working_size']

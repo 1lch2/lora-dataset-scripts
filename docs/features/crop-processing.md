@@ -1,7 +1,7 @@
 ---
 section_aliases:
   同步后筛选未识别图片: [未裁切, 单独裁切, 补裁切, 按分辨率超分, 零候选, proposal_version, undetectedSources]
-  按尺寸超分与单图倍率调整: [start_upscale, 坐标映射, upscale_source]
+  按尺寸超分与单图倍率调整: [start_upscale, 坐标映射, upscale_source, 透明背景, 透明底, 白底超分, Alpha 通道]
   批量主体识别与单图识别: [start_detect, 识别此图主体, detect_source, 重新识别]
   停止批量超分和主体识别: [停止超分, 停止识别, 停止生成裁切候选, 取消后续请求, stop_crop]
   人物检测与头部检测: [DWPose, imgutils, waifuc, 关键点]
@@ -28,6 +28,7 @@ section_aliases:
 - [server.py](../../webui/server.py) 的 `process_job` 处理 [DatasetToolbar](../../app/src/App/__internal__/DatasetToolbar/DatasetToolbar.tsx) 发起的 `start_upscale`。按活跃图片逐张比较，只处理默认倍率高于当前倍率的图片。[geometry.default_scale](../../dataset_pipeline/geometry.py) 在底图总像素低于 `1024² × 80%` 时取 1.5 倍，其余取 1 倍。
 - [CropEditor](../../app/src/Pages/CropPage/__internal__/CropEditor/CropEditor.tsx) 的单图 `scale` 可选 1、1.5 或 2 倍。完整打标模式下隐藏批量入口，仅更换或恢复过底图的图片允许手动调整。
 - [dataset_pipeline/datasets.py](../../dataset_pipeline/datasets.py) 的 `upscale_source` 从当前完整底图生成工作图，倍率为 1 时直接使用底图。它根据实际宽高映射已有裁框，面积不足的已接受裁框退回待审，旧裁片标签失效，并清空检测记录。工作图缓存键含来源或替换底图身份、倍率和 Forge 超分配置。
+- 单图和批量超分遇到带透明通道或透明色的底图时，[upscale_rgb](../../dataset_pipeline/core.py) 按每个像素的透明度合成白底 RGB 图后再交给 Forge。原始文件和 1 倍底图保留透明度。带透明信息的图片重新超分时使用独立缓存键，避免复用未合成白底的旧工作图。
 
 ## 批量主体识别与单图识别
 
