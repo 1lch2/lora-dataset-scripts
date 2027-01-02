@@ -1,2 +1,2 @@
 @echo off
-"%~dp0install-deps.bat" --dev
+"%~dp0install-deps.bat" --dev %*

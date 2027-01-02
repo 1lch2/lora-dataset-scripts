@@ -1,8 +1,41 @@
+import type { DetectionDevice } from '../../../api/types';
 import formStyles from '../../../components/FormControls/styles.module.css';
 import { NavigationIcon } from '../../../components/NavigationIcon';
 import { useReviewContext } from '../../../review/context';
 import styles from './styles.module.css';
 import type { DatasetToolbarProps } from './types';
+
+function DetectionDeviceBadge({ providers, fallback }: DetectionDevice) {
+  const devices = new Set(Object.values(providers));
+  const labels = [];
+  if (devices.has('CUDA')) labels.push('GPU');
+  if (devices.has('CPU')) labels.push('CPU');
+  return (
+    <span
+      className={`${formStyles.help} ${styles.badge} cursor-help`}
+      tabIndex={0}
+      aria-describedby='detectionDeviceHelp'
+    >
+      识别 · {labels.join(' + ') || '待检测'}
+      {fallback && '（已回退）'}
+      <span id='detectionDeviceHelp' role='tooltip' className={formStyles.tooltip}>
+        本次启动后各识别模型最近使用的设备
+        <br />
+        人物检测 · {providers.person ?? '未加载'}
+        <br />
+        头部检测 · {providers.head ?? '未加载'}
+        <br />
+        DWPose 姿势估计 · {providers.pose ?? '未加载'}
+        {fallback && (
+          <>
+            <br />
+            部分或全部模型已从 CUDA 回退到 CPU。
+          </>
+        )}
+      </span>
+    </span>
+  );
+}
 
 interface CropJobButtonProps {
   id: 'upscaleDataset' | 'detectDataset';
@@ -77,6 +110,7 @@ export function DatasetToolbar({ modelSlotRef }: DatasetToolbarProps) {
           {v.pending > 0 && <strong> · 待审 {v.pending} 框</strong>}
           {errors > 0 && <strong> · 异常 {errors} 张</strong>}
         </span>
+        {v.stage === 'crop' && v.job.detectionDevice && <DetectionDeviceBadge {...v.job.detectionDevice} />}
         {v.stage === 'audit' && <span ref={modelSlotRef} className={styles.models} />}
       </div>
       {v.stage === 'crop' && v.state?.datasetLoaded && v.state.config.crop_mode !== 'prepared' ? (

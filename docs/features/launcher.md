@@ -1,6 +1,6 @@
 ---
 section_aliases:
-  安装运行依赖与开发依赖: [install-deps.bat, install-dev-deps.bat, uv, venv, Python, Node.js, install-sam3.bat, SAM 3 环境]
+  安装运行依赖与开发依赖: [install-deps.bat, install-dev-deps.bat, uv, venv, Python, Node.js, install-sam3.bat, SAM 3 环境, --gpu, --cpu, onnxruntime-gpu, nvidia-smi]
   启动工作台与复用端口: [start-webui.bat, start-dev-webui.bat, python -m webui, --port, /api/session, 目录结构, 后端分层]
   普通模式与开发模式热更新: [--dev, app/dist, 静态资源, Vite, npm run dev, --frontend-port, 缺少前端编译产物]
   Forge 按需启动与等待超时: [启动失败, 独立终端, ensure_forge, --forge-dir, --api]
@@ -17,9 +17,11 @@ section_aliases:
 
 ## 安装运行依赖与开发依赖
 
-[install-deps.bat](../../install-deps.bat) 通过 uv 创建或复用 Python 3.10 环境 `.venv-preprocess`，从清华 PyPI 镜像安装 [requirements-preprocess.txt](../../requirements-preprocess.txt)。没有 `app/dist/index.html` 时提示使用完整程序包或开发模式。Forge、插件与模型权重另行准备。
+[install-deps.bat](../../install-deps.bat) 通过 uv 创建或复用 Python 3.10 环境 `.venv-preprocess`，从清华 PyPI 镜像安装[通用依赖](../../requirements-preprocess-common.txt)及一种 ONNX Runtime。没有 `app/dist/index.html` 时提示使用完整程序包或开发模式。Forge、插件与模型权重另行准备。
 
-[install-dev-deps.bat](../../install-dev-deps.bat) 向同一脚本传入 `--dev`，额外检查 Node.js 22.12+ 和 npm，安装 Python 依赖后再执行 `npm ci --prefix app`。
+默认根据 `nvidia-smi -L` 是否列出显卡选择 [GPU 版](../../requirements-preprocess-gpu.txt)或 [CPU 版](../../requirements-preprocess.txt)，可用 `--gpu` 或 `--cpu` 指定。两种包共用文件，切换前需关闭工作台，脚本检查运行库占用并卸载冲突包。GPU 依赖安装失败时尝试安装 CPU 版。安装结束时打印可用的执行提供程序，实际推理设备见[裁切页](crop-processing.md#gpu-推理与-cpu-回退)。
+
+[install-dev-deps.bat](../../install-dev-deps.bat) 向同一脚本传入 `--dev` 和指定的设备参数，额外检查 Node.js 22.12+ 和 npm，安装 Python 依赖后再执行 `npm ci --prefix app`。
 
 可选的 [install-sam3.bat](../../install-sam3.bat) 还需要 Git，在 `.local/sam3-runtime` 使用 Python 3.12 安装 [SAM 3 依赖](../../requirements-sam3.txt)。脚本检查检测器导入、CUDA 和原生 BF16 支持。若已有工作台解释器，还会从该环境启动一次 [SAM 3 子进程](tag-audit.md#sam-3-视觉证据与检测缓存)，检查能否正常退出。检查期间不加载权重，通过后才下载缺少的模型文件。配置和启用见[预处理说明](../../PREPROCESS.md#可选的-sam-3-视觉证据)。
 

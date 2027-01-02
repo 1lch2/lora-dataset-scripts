@@ -512,6 +512,7 @@ export function useReview(session: SessionInfo, startInCleaning: boolean) {
         status: 'running',
         action,
         singleSource: !!request.source,
+        detectionDevice: job.detectionDevice,
         total: 0,
         done: 0,
         errors: [],

@@ -63,7 +63,7 @@ features:
       - dataset_pipeline/datasets.py
   - id: crop-processing
     name: 工作图超分、人物检测、几何裁框与 Forge 客户端
-    keywords: [工作图, 超分, 主体检测, 裁框, 裁切候选, Forge]
+    keywords: [工作图, 超分, 主体检测, GPU 推理, 裁框, 裁切候选, Forge]
     doc: docs/features/crop-processing.md
     entrypoints:
       - dataset_pipeline/datasets.py

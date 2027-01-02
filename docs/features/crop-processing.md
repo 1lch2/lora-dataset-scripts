@@ -5,6 +5,7 @@ section_aliases:
   批量主体识别与单图识别: [start_detect, 识别此图主体, detect_source, 重新识别]
   停止批量超分和主体识别: [停止超分, 停止识别, 停止生成裁切候选, 取消后续请求, stop_crop]
   人物检测与头部检测: [DWPose, imgutils, waifuc, 关键点]
+  GPU 推理与 CPU 回退: [CUDA, 显卡加速, 推理设备, ONNX_MODE, detectionDevice, cuDNN, TF32]
   选择主体和生成裁框候选: [多人图, IoU, select_person, 与完整构图重复]
   裁片何时移除 full body: [full_body_conflict]
   Forge 客户端: [ForgeClient, upscalers, extra-single-image]
@@ -43,6 +44,12 @@ section_aliases:
 ## 人物检测与头部检测
 
 [dataset_pipeline/vision.py](../../dataset_pipeline/vision.py) 按需导入 `imgutils` 和 waifuc。`detect` 使用动漫人物检测 `m/v1.1`、头部检测 `head_detect_v2.0_s`，将已检测人物框交给 DWPose，保存框、置信度和关键点。`analyze` 通过 waifuc 的单图处理动作调用检测与候选计算，与 `detect` 均在导入模型库前启用离线模式，沿用 `HF_HOME` 或默认指向项目的 `runs/.models`。单图或批量识别前按需[检查和下载模型](launcher.md#按需下载检测模型)。
+
+## GPU 推理与 CPU 回退
+
+- [安装 GPU 版](launcher.md#安装运行依赖与开发依赖)后，[vision.py](../../dataset_pipeline/vision.py) 在首次检测时预载 CUDA 和 cuDNN。设置 `ONNX_MODE=cpu` 可强制使用 CPU。人物、头部和姿势模型关闭 TF32，减少坐标取整偏差。裁框几何计算仍在 CPU 上完成。
+- 裁切与[标签检查的几何复核](../../dataset_pipeline/audit_geometry.py)共用单个推理线程，跨任务复用模型。读取设备和设置精度依赖 imgutils 0.19.0 的内部会话缓存，升级时需核对 YOLO 与 DWPose 实际调用的会话。若 CUDA 库加载失败或运行时自动回退，可继续使用 CPU。推理抛出可识别的 CUDA 库错误时，清除会话缓存，在 CPU 上重试当前图片一次，后续图片沿用 CPU。
+- [server.py](../../webui/server.py) 通过 `/api/job` 的 `detectionDevice` 返回本次启动后各模型最近一次成功推理的会话设备和回退标记。[裁切页数据集栏](../../app/src/App/__internal__/DatasetToolbar/DatasetToolbar.tsx) 显示「待检测」「GPU」「CPU」或「GPU + CPU」，部分或全部回退时附加「已回退」。悬停或聚焦可查看各模型详情，尚未运行过的模型显示「未加载」。
 
 ## 选择主体和生成裁框候选
 

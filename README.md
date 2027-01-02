@@ -7,7 +7,7 @@
 以下步骤适用于包含 `app/dist/` 的完整程序包。直接下载或克隆了仓库源码？请先看文末的[开发与构建](#开发与构建)。
 
 1. **安装 uv**。已安装可跳过。在 PowerShell 运行 `winget install --id=astral-sh.uv -e`，或按 [uv 官网说明](https://docs.astral.sh/uv/getting-started/installation/)安装。安装后重新打开终端，运行 `uv --version` 确认可用。
-2. **安装工作台依赖**。在项目根目录双击 [install-deps.bat](install-deps.bat)。uv 会准备独立的 Python 3.10 环境，无需手动安装 Python 或 Node.js。
+2. **安装工作台依赖**。在项目根目录双击 [install-deps.bat](install-deps.bat)。uv 会准备独立的 Python 3.10 环境，无需手动安装 Python 或 Node.js。检测到 NVIDIA 显卡时默认安装[主体识别的 GPU 加速依赖](PREPROCESS.md#主体识别的-gpu-加速)。只用 CPU 时可在 PowerShell 运行 `.\install-deps.bat --cpu`。
 3. **启动工作台**。双击 [start-webui.bat](start-webui.bat)，浏览器会自动打开[工作台](http://127.0.0.1:8765/)。以后直接运行这个脚本即可。
 
 首次打开时，跟随新手引导了解导入、裁切、打标、编辑和导出。可以随时跳过，之后在顶栏点击 **新手引导** 重看。整理已有 TXT 无需配置 Forge。使用期间请保持启动窗口打开，结束时在窗口中按 `Ctrl+C`。

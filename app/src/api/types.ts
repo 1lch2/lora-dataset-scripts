@@ -192,9 +192,14 @@ export interface AuditModelUsage {
   model: string;
   count: number;
 }
+export interface DetectionDevice {
+  providers: Partial<Record<'person' | 'head' | 'pose', 'CUDA' | 'CPU'>>;
+  fallback: boolean;
+}
 export interface JobInfo {
   incremental?: boolean;
   singleSource?: boolean;
+  detectionDevice?: DetectionDevice;
   id?: string;
   status: string;
   action?: string;

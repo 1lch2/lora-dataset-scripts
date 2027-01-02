@@ -17,7 +17,7 @@ from PIL import Image, ImageOps
 
 from dataset_pipeline.audit_geometry import needs_detection
 from dataset_pipeline.audit_evidence import resume_key
-from dataset_pipeline.vision import model_cache
+from dataset_pipeline.vision import detection_device, model_cache
 from dataset_pipeline.core import DANBOORU_DATES, DEFAULTS, Run, asset, caption_tags, digest, run_lock
 from dataset_pipeline.costume_audit import prepare_costume_reference, validate_costume_description
 from dataset_pipeline.datasets import (
@@ -913,6 +913,7 @@ def make_server(directory=None, port=8765, config=None, model_setup=None, settin
                 elif route.path == "/api/job":
                     with mutex:
                         data = dict(job)
+                        data['detectionDevice'] = detection_device()
                         if data.get('action') == 'start_audit' and data['status'] == 'running':
                             data['stopping'] = audit_stop.is_set()
                         else:

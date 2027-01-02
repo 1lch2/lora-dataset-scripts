@@ -1,7 +1,6 @@
 """只读复用裁切检测，缺少记录时在最终训练图上补做本地检测。"""
 import json
 import logging
-from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image, ImageOps
 
@@ -9,10 +8,6 @@ from . import vision
 from .core import asset, atomic_json
 from .feature_audit import image_version
 from .geometry import full_body_conflict, iou
-
-
-# imgutils 按线程缓存人物和头部模型，固定使用同一线程，避免按 LLM 并发数重复加载。
-_DETECTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix='audit-geometry')
 
 
 def _cached_detection(run, source, candidate):
@@ -133,7 +128,7 @@ def geometry_details(run, source, candidate, stop=None):
         if detection and detection['persons']:
             bounds = candidate['box'] or (0, 0, *source['working_size'])
             return _evidence(detection, source['working_size'], candidate['box']), detection, bounds
-        result = _DETECTOR.submit(_training_detection, run, source, candidate, stop).result()
+        result = vision.detection_worker.submit(_training_detection, run, source, candidate, stop).result()
         if result is None:
             return ('neutral', ''), None, None
         return _evidence(result['detection'], result['size'], None), result['detection'], None
